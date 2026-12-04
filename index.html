@@ -46,6 +46,32 @@
             color: var(--text); padding: 0 12px; font-size: 14.5px; outline: none; }
         .qf input:focus { border-color: var(--yellow); }
         .qf.oculto { display: none; }
+        .qf { display: flex; gap: 6px; }
+        .qf input { flex: 1; min-width: 0; }
+        .btn-fil { flex: none; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+        .btn-fil.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255,230,0,.07); }
+        .btn-fil i { font-style: normal; font-family: 'Space Mono', monospace; font-size: 11px; background: var(--yellow); color: #000;
+            border-radius: 9px; padding: 0 6px; line-height: 17px; }
+        .btn-fil i:empty, .btn-fil[hidden] { display: none; }
+        .fil-act { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+        .fil-act button { height: 28px; border-radius: 16px; border: 1px solid rgba(255,230,0,.5); background: rgba(255,230,0,.07);
+            color: var(--yellow); font-size: 12px; font-weight: 700; padding: 0 10px; }
+        .cv-chips { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; margin-top: 6px; }
+        .cv-chips:empty { display: none; }
+        .falta { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; color: var(--orange); background: rgba(255,152,0,.12); flex: none; }
+        .hoja h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted-2); margin: 4px 0 8px; font-weight: 700; }
+        .hoja .chips { margin-bottom: 14px; }
+        .hoja .chipf { height: 36px; padding: 0 14px; font-size: 14px; }
+        .hoja-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+        .pub-lista { flex: 1; min-height: 220px; overflow-y: auto; }
+        .pub-it { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 7px; margin-bottom: 6px; border-radius: 12px;
+            border: 1px solid var(--border); background: var(--surface-2); color: var(--text); }
+        .pub-it:active { border-color: var(--yellow); }
+        .pub-it img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
+        .pub-it .pt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .pub-it b { font-size: 13px; font-weight: 600; line-height: 1.3; }
+        .pub-it small { font-size: 12px; color: var(--muted-2); }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
         .fil.on { color: #000; background: var(--yellow); border-color: var(--yellow); }
@@ -329,11 +355,11 @@
         <button class="fil Chaya" data-c="Chaya">Chaya</button>
         <button class="hdr-btn" id="btnRef" title="Actualizar">↻</button>
     </div>
-    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Filtrar: nombre, mensaje o artículo…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Buscar: nombre, mensaje, artículo o N° de venta" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn-fil" id="btnFil">⚙ Filtrar<i id="nFil"></i></button></div>
     <nav class="tabs" id="tabs">
-        <button class="tab on" data-t="sinleer">Sin responder<i id="nSin"></i></button>
+        <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
         <button class="tab" data-t="recientes">Recientes</button>
-        <button class="tab" data-t="buscar">Buscar</button>
     </nav>
 </header>
 <main id="main"></main>
@@ -347,7 +373,7 @@
 // ══════════════════════════════════════════════════════════════════════════
 //  MENSAJES — Mikra + Chaya (mensajes de las ventas de Mercado Libre)
 //  LEER: con los permisos de solo lectura de siempre (proxies de cada cuenta, igual
-//  que Cambios y el Resumen). Abrir una conversación NO la marca como leída en ML.
+//  que Cambios y el Resumen). Abrir una conversación la marca como leída (acá y en ML).
 //  RESPONDER: por el worker ecomm-token-proxy (/ml-mensaje) con la app de ML aparte
 //  "Mikra Mensajes" (permiso SOLO de mensajes; su token vive en Cloudflare, nunca en el
 //  celu) y la misma clave que cambiar stock. Si esa app no está conectada, se avisa.
@@ -516,17 +542,32 @@ function tipoEnvio(ship) {
     if (lt === 'cross_docking') return { txt: '🚚 COLECTA', cls: 'correo', ia: 'Colecta de Mercado Libre (lo retira ML y lo entrega el correo)' };
     return { txt: '📮 CORREO', cls: 'correo', ia: 'Correo (se despacha en el correo)' };
 }
-// ¿Se le puede escribir? (conversation_status de ML: blocked_by_claim = reclamo abierto)
+// ¿Se le puede escribir? (conversation_status de ML)
 function bloqueo(e) {
-    if (!e) return null;
-    if (e.status && e.status !== 'active') {
-        if (/claim|mediation/.test(e.substatus || '')) return { txt: '🔒 RECLAMO', cls: 'rec', largo: '🔒 Tiene un RECLAMO abierto: Mercado Libre no deja escribirle por acá mientras siga el reclamo.' };
-        if (/initiated_by_seller/.test(e.substatus || '')) return { txt: '🔒', cls: 'lock', largo: '🔒 Mercado Libre no deja escribirle hasta que el comprador mande un mensaje.' };
-        return { txt: '🔒 BLOQUEADA', cls: 'lock', largo: '🔒 Mercado Libre no deja mandar mensajes en esta venta.' };
-    }
-    if ((e.claim_ids || []).length) return { txt: '⚠ reclamo', cls: 'tuvo', abierta: true };
-    return null;
+    if (!e || !e.status || e.status === 'active') return null;
+    const s = e.substatus || '';
+    if (/claim|mediation/.test(s)) return { txt: '🔒', largo: '🔒 Tiene un RECLAMO abierto: Mercado Libre no deja escribirle por acá mientras siga el reclamo.' };
+    if (/cancel/.test(s)) return { txt: '🔒', largo: '🔒 La venta está cancelada: Mercado Libre ya no deja escribirle.' };
+    if (/initiated_by_seller/.test(s)) return { txt: '🔒', largo: '🔒 Mercado Libre no deja escribirle hasta que el comprador mande un mensaje.' };
+    return { txt: '🔒', largo: '🔒 Mercado Libre no deja mandar mensajes en esta venta.' };
 }
+// Reclamo: de la conversación (claim_ids) y de las órdenes (mediations) → abierto / cerrado
+const RECL = new Map();            // id → status (closed no cambia más)
+async function estadoReclamo(cuenta, estado, info, prev) {
+    const ids = [...new Set([...((estado || {}).claim_ids || []),
+        ...((info && info.orders) || []).flatMap(o => (o.mediations || []).map(x => x.id))].map(String))];
+    if (!ids.length) return prev || '';
+    if (prev === 'cerrado') return prev;
+    let abierto = false, dudas = false;
+    for (const id of ids.slice(0, 3)) {
+        let st = RECL.get(id);
+        if (!st) { const d = await mlGet(ctaDe(cuenta), `/api/post-purchase/v1/claims/${id}`).catch(() => null); st = (d && d.status) || ''; if (st) RECL.set(id, st); }
+        if (!st) dudas = true; else if (st !== 'closed') abierto = true;
+    }
+    return abierto ? 'abierto' : dudas ? 'hay' : 'cerrado';
+}
+const chipReclamo = r => r === 'abierto' ? '<span class="bloq rec">⚠ Reclamo abierto</span>' : r === 'hay' ? '<span class="bloq rec">⚠ Reclamo</span>'
+    : r === 'cerrado' ? '<span class="bloq tuvo">Reclamo cerrado</span>' : '';
 // Zona de entrega: la MISMA clasificación del programa de Envíos Flex (Envios Flex.html, copiada textual)
 const BARRIOS_CABA_SET = new Set(['agronomia','almagro','balvanera','barracas','belgrano','boedo','caballito','chacarita','coghlan','colegiales','constitucion','flores','floresta','la boca','liniers','mataderos','monte castro','monserrat','nueva pompeya','nunez','palermo','parque avellaneda','parque chacabuco','parque patricios','paternal','recoleta','retiro','saavedra','san cristobal','san nicolas','san telmo','velez sarsfield','versailles','villa crespo','villa devoto','villa general mitre','villa lugano','villa luro','villa ortuzar','villa pueyrredon','villa real','villa santa rita','villa urquiza']);
 function normalizar(t){ return (t||'').toLowerCase().trim().replace(/á/g,'a').replace(/é/g,'e').replace(/í/g,'i').replace(/ó/g,'o').replace(/ú/g,'u').replace(/ñ/g,'n'); }
@@ -563,11 +604,9 @@ function estadoEnvio(ship, order) {
     if (!ship) return order && order.status === 'cancelled' ? { txt: 'Cancelada', cls: 'bad' } : { txt: '', cls: '' };
     const st = ship.status, sub = ship.substatus;
     if (st === 'delivered') return { txt: 'Entregado', cls: 'ok' };
-    if (st === 'cancelled') return { txt: 'Cancelado', cls: 'bad' };
+    if (st === 'cancelled') return { txt: 'Cancelada', cls: 'bad' };
     if (st === 'not_delivered') return { txt: 'No entregado', cls: 'bad' };
     if (st === 'shipped') return { txt: sub === 'out_for_delivery' ? 'En reparto' : 'En camino', cls: 'ok' };
-    if (sub === 'ready_to_print') return { txt: 'Para imprimir', cls: 'warn' };
-    if (sub === 'printed') return { txt: 'Impreso', cls: 'warn' };
     return { txt: 'En preparación', cls: 'warn' };
 }
 
@@ -611,44 +650,39 @@ async function mensajesDe(cuenta, venta, marcarLeido = false) {
     return { cta, uid: String(user_id), msgs, estado, maxLargo: maxLargo || 350 };
 }
 
-// ── Pendientes propios de la app ("Sin responder") ───────────────────────────
-// Cada conversación con mensajes sin leer en ML queda anotada en el celu hasta que se le
-// responda (desde acá o desde la PC: si lo último es nuestro, sale sola) o se marque "Listo".
-// "Todo leído desde ahora" = solo cuenta lo que el cliente escriba después de ese momento.
-const PEND_LS = 'mensajes_pendientes_v1', DESDE_LS = 'mensajes_desde_v1';
-const pend = {
-    leer() { try { return JSON.parse(localStorage.getItem(PEND_LS) || '{}'); } catch (e) { return {}; } },
-    guardar(o) { try { localStorage.setItem(PEND_LS, JSON.stringify(o)); } catch (e) {} },
+// ── Conversaciones que sigue la app ──────────────────────────────────────────
+// SIN LEER = lo último lo escribió el cliente DESPUÉS de la última vez que la abriste acá.
+// Al abrirla queda leída (acá y en ML) y pasa a RECIENTES. Si el cliente vuelve a escribir,
+// vuelve sola a SIN LEER (aunque la haya leído otro programa: se revisan de nuevo las de los
+// últimos días). Recientes = todas las demás, por fecha del último mensaje.
+const CONV_LS = 'mensajes_convs_v2', DESDE_LS = 'mensajes_desde_v1';
+const kConv = c => `${c.cuenta}|${c.venta}`;
+const convs = {
+    leer() { try { return JSON.parse(localStorage.getItem(CONV_LS) || '{}'); } catch (e) { return {}; } },
+    guardar(o) {
+        const lim = Date.now() - 40 * 86400000;
+        Object.keys(o).sort((a, b) => (o[b].t || 0) - (o[a].t || 0)).forEach((k, i) => { if (i >= 160 || ((o[k].t || 0) < lim && !o[k].n)) delete o[k]; });
+        try { localStorage.setItem(CONV_LS, JSON.stringify(o)); } catch (e) {}
+    },
+    poner(c) { const o = convs.leer(), k = kConv(c); o[k] = { ...(o[k] || {}), ...c }; convs.guardar(o); return o[k]; },
     desde() { try { return Number(localStorage.getItem(DESDE_LS) || 0); } catch (e) { return 0; } },
 };
-function anotarPendientes(lista) {
-    const o = pend.leer(), ahora = Date.now();
-    lista.forEach(c => { const k = `${c.cuenta}|${c.venta}`; if (!o[k]) o[k] = { cuenta: c.cuenta, venta: c.venta, visto: ahora, listo: 0 }; });
-    for (const k in o) if (ahora - o[k].visto > 20 * 86400000) delete o[k];          // 20 días y se olvida
-    pend.guardar(o);
-}
-function sacarPendiente(cuenta, venta) { const o = pend.leer(); delete o[`${cuenta}|${venta}`]; pend.guardar(o); }
-function marcarListo(cuenta, venta) {
-    const o = pend.leer(), k = `${cuenta}|${venta}`;
-    o[k] = { ...(o[k] || { cuenta, venta, visto: Date.now() }), listo: Date.now() };
-    pend.guardar(o);
-}
-// ¿Se muestra? Solo si lo último lo escribió el cliente, después del "desde" y del "listo"
-function sigueSinResponder(c) {
-    const u = c.ult; if (!u) return true;                    // todavía cargando
+(function migrar() {        // de la versión anterior (recientes + pendientes)
+    if (localStorage.getItem(CONV_LS)) return;
+    const o = {};
+    try { JSON.parse(localStorage.getItem('mensajes_recientes_v1') || '[]').forEach(x => { o[kConv(x)] = { cuenta: x.cuenta, venta: x.venta, nick: x.nick, img: x.img,
+        resumen: x.resumen, ult: x.ult, est: x.est, tipo: x.tipo, estado: x.estado, visto: x.t, t: new Date((x.ult || {}).fecha || 0).getTime() || x.t }; }); } catch (e) {}
+    try { Object.values(JSON.parse(localStorage.getItem('mensajes_pendientes_v1') || '{}')).forEach(p => { if (!o[kConv(p)]) o[kConv(p)] = { cuenta: p.cuenta, venta: p.venta, visto: p.listo || 0, t: p.visto }; }); } catch (e) {}
+    convs.guardar(o);
+})();
+const tCliente = c => c.ult ? (new Date(c.ult.fechaCliente || c.ult.fecha).getTime() || 0) : 0;
+function esSinLeer(c) {
+    if (c.manual) return true;                                // "Dejar sin leer"
+    const u = c.ult; if (!u) return !!c.n;                    // todavía cargando: lo que dice ML
     if (u.yo || u.respondido) return false;
-    const t = new Date(u.fechaCliente || u.fecha).getTime() || 0;
-    const p = pend.leer()[`${c.cuenta}|${c.venta}`];
-    return t > pend.desde() && !(p && p.listo && t <= p.listo);
+    return tCliente(c) > Math.max(c.visto || 0, convs.desde());
 }
-function todoLeidoDesdeAhora() {
-    if (!confirm('¿Marcar todo como leído? Desde ahora solo van a aparecer los mensajes NUEVOS que escriban los clientes.')) return;
-    try { localStorage.setItem(DESDE_LS, String(Date.now())); } catch (e) {}
-    pend.guardar({});
-    SINLEER = [];
-    pintar();
-    toast('✓ Listo: desde ahora solo lo nuevo');
-}
+const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido);
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 function ultimos(msgs, uid) {
@@ -663,113 +697,162 @@ function ultimos(msgs, uid) {
 
 // ── Estado de la app ─────────────────────────────────────────────────────────
 let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '', QF = '';
-let ENV_F = '', LEI_F = '', TIPO_F = '';      // tipo: '' | 'flex' | 'correo'          // envío: '' | 'ent' | 'noent' · leído (recientes): '' | 'sin' | 'leid' 
+const FIL_LS = 'mensajes_filtros_v1';
+const FIL = (() => { try { return { rec: '', tipo: '', est: '', resp: '', ...JSON.parse(localStorage.getItem(FIL_LS) || '{}') }; } catch (e) { return { rec: '', tipo: '', est: '', resp: '' }; } })();
+const guardarFil = () => { try { localStorage.setItem(FIL_LS, JSON.stringify(FIL)); } catch (e) {} };
 const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
 let VER_VIEJAS = false;
 const PREG_DIAS = 15;
 let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
-let SINLEER = [];                  // [{cuenta, venta, n, ult:{texto, fecha, yo}, info}]
-let CARGANDO = false, ERRORES = [];
+const RT = new Map();              // "Cuenta|venta" → { r: mensajes, info: venta, iaKey } (solo en memoria)
+let CARGANDO = false, ERRORES = [], ULT_COMPLETO = 0;
 let APP_ML = null;                 // estado de la app "Mikra Mensajes" (para responder)
-const recientes = {
-    leer() { try { return JSON.parse(localStorage.getItem(RECIENTES_LS) || '[]'); } catch (e) { return []; } },
-    poner(c) {
-        const a = recientes.leer().filter(x => !(x.cuenta === c.cuenta && x.venta === c.venta));
-        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, estado: c.estado || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null, tipo: c.tipo || null });
-        try { localStorage.setItem(RECIENTES_LS, JSON.stringify(a.slice(0, 80))); } catch (e) {}
-    },
-};
 
-// Conversaciones con mensajes SIN LEER de las dos cuentas (lo que ML marca como no leído)
-async function cargarSinLeer() {
+// Lo que se guarda de la venta para pintar la tarjeta sin volver a pedirla
+function resumenInfo(info) {
+    const arts = articulosDe(info.orders);
+    return { nick: info.nick, img: (arts[0] || {}).img || '', fotos: arts.map(a => a.img).filter(Boolean).slice(0, 3),
+        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · '),
+        est: estadoEnvio(info.ship, info.orders[0]), tipo: tipoEnvio(info.ship), zona: zonaDe(info.ship),
+        cancelada: !!info.orders.length && info.orders.every(o => o.status === 'cancelled') };
+}
+// Trae los mensajes de una conversación (y la venta si hace falta) y la actualiza
+async function revisar(c, completo) {
+    const k = kConv(c);
+    const m = await mensajesDe(c.cuenta, c.venta);
+    const u = m.msgs[m.msgs.length - 1];
+    const datos = { cuenta: c.cuenta, venta: c.venta, ult: ultimos(m.msgs, m.uid), estado: m.estado,
+        t: (u && new Date(cuandoMsg(u)).getTime()) || c.t || Date.now() };
+    const final = c.est && /Entregado|Cancelada|No entregado/.test(c.est.txt || '');
+    let info = (RT.get(k) || {}).info;
+    if (!info && (esSinLeer({ ...c, ...datos }) || !c.est || !c.nick || (completo && !final))) info = await infoVenta(c.cuenta, c.venta).catch(() => null);
+    if (info) Object.assign(datos, resumenInfo(info));
+    datos.rec = await estadoReclamo(c.cuenta, m.estado, info, c.rec).catch(() => c.rec || '');
+    convs.poner(datos);
+    RT.set(k, { r: m, info, iaKey: claveMsj(c.cuenta, c.venta, m.msgs) });
+}
+// completo = también revisa las conversaciones de los últimos 10 días (por si el cliente volvió a escribir)
+async function cargarMensajes(completo) {
     if (CARGANDO) return;
     CARGANDO = true; $('btnRef').classList.add('girando');
     ERRORES = [];
-    const lista = [];
+    const enML = new Map();
     await Promise.all(CUENTAS.map(async cta => {
         try {
             const d = await mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`);
             if (!d) throw new Error('sin respuesta');
             (d.results || []).forEach(r => {
                 const m = String(r.resource || '').match(/\/packs\/(\d+)/);
-                if (m) lista.push({ cuenta: cta.nombre, venta: m[1], n: r.count || 1 });
+                if (m) enML.set(`${cta.nombre}|${m[1]}`, { cuenta: cta.nombre, venta: m[1], n: r.count || 1 });
             });
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
-    // + las que quedaron anotadas en el celu (leídas en la PC pero sin responder)
-    if (!ERRORES.length || lista.length) anotarPendientes(lista);
-    const ya = new Set(lista.map(c => `${c.cuenta}|${c.venta}`));
-    Object.values(pend.leer()).forEach(p => { if (!ya.has(`${p.cuenta}|${p.venta}`)) lista.push({ cuenta: p.cuenta, venta: p.venta, n: 0, guardada: true }); });
-    // los datos de cada una (último mensaje + qué compró), de a 4
-    const viejos = new Map(SINLEER.map(c => [`${c.cuenta}|${c.venta}`, c]));
-    lista.forEach(c => { const v = viejos.get(`${c.cuenta}|${c.venta}`); if (v) { c.ult = v.ult; c.info = v.info; } });
-    SINLEER = lista;
+    const o = convs.leer();
+    enML.forEach((x, k) => { o[k] = { ...(o[k] || { cuenta: x.cuenta, venta: x.venta, visto: 0, t: Date.now() }), n: x.n }; });
+    for (const k in o) if (!enML.has(k) && !ERRORES.includes(o[k].cuenta)) o[k].n = 0;
+    convs.guardar(o);
     pintar();
+    if (completo) ULT_COMPLETO = Date.now();
+    const lim = Date.now() - 10 * 86400000;
+    const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || (completo && (c.t || 0) >= lim))
+        .sort((a, b) => (enML.has(kConv(b)) ? 1 : 0) - (enML.has(kConv(a)) ? 1 : 0) || (b.t || 0) - (a.t || 0)).slice(0, 45);
     let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
-        while (i < lista.length) {
-            const c = lista[i++];
-            try {
-                const [info, m] = await Promise.all([infoVenta(c.cuenta, c.venta), mensajesDe(c.cuenta, c.venta)]);
-                c.info = info;
-                c.ult = ultimos(m.msgs, m.uid);
-                c.r = m; c.iaKey = claveMsj(c.cuenta, c.venta, m.msgs); c.estado = m.estado;
-                if (c.ult && (c.ult.yo || c.ult.respondido)) sacarPendiente(c.cuenta, c.venta);   // ya se respondió
-            } catch (e) {}
-            pintar();
+        while (i < rev.length) {
+            const c = rev[i++];
+            try { await revisar(c, completo); } catch (e) {}
+            if (!ABIERTA) pintar();
         }
     }));
-    SINLEER.sort((a, b) => String((b.ult || {}).fecha || '').localeCompare(String((a.ult || {}).fecha || '')));
     CARGANDO = false; $('btnRef').classList.remove('girando');
     pintar();
-    SINLEER.filter(sigueSinResponder).filter(c => c.r && c.info && !(bloqueo(c.estado) && !bloqueo(c.estado).abierta)).slice(0, IA_PRECARGA)
-        .forEach(c => encolarIA(c.iaKey, () => casoMensaje(c.cuenta, c.venta, c.info, c.r, true)));
+    // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
+    Object.values(convs.leer()).filter(esSinLeer).sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
+        const rt = RT.get(kConv(c));
+        if (rt && rt.r && rt.info && !bloqueo(c.estado) && COLA_IA.length + IA_EN_CURSO.size < IA_PRECARGA)
+            encolarIA(rt.iaKey, () => casoMensaje(c.cuenta, c.venta, rt.info, rt.r, true));
+    });
+}
+
+// ── Filtros ──────────────────────────────────────────────────────────────────
+const FIL_OPS = {
+    rec: ['Reclamos', [['', 'Todos'], ['1', '⚠ Con reclamo']]],
+    tipo: ['Tipo de envío', [['', 'Todos'], ['flex', '🏍 Flex'], ['colecta', '🚚 Colecta']]],
+    est: ['Estado del envío', [['', 'Todos'], ['prep', '📦 En preparación'], ['camino', '🛵 En camino'], ['ent', '✅ Entregado'], ['canc', '✖ Cancelada']]],
+    resp: ['Respuesta', [['', 'Todas'], ['falta', '💬 Falta responder'], ['resp', '✓ Respondidas']]],
+};
+function pasaFiltros(c) {
+    const est = (c.est || {}).txt || '', tipo = c.tipo || {};
+    if (FIL.rec && !c.rec) return false;
+    if (FIL.tipo === 'flex' && tipo.cls !== 'flex') return false;
+    if (FIL.tipo === 'colecta' && !/COLECTA/.test(tipo.txt || '')) return false;
+    if (FIL.est === 'prep' && est !== 'En preparación') return false;
+    if (FIL.est === 'camino' && !/En camino|En reparto/.test(est)) return false;
+    if (FIL.est === 'ent' && est !== 'Entregado') return false;
+    if (FIL.est === 'canc' && !(c.cancelada || est === 'Cancelada')) return false;
+    if (FIL.resp === 'falta' && !faltaResp(c)) return false;
+    if (FIL.resp === 'resp' && faltaResp(c)) return false;
+    return true;
+}
+function abrirFiltros() {
+    const o = document.createElement('div');
+    o.className = 'conf';
+    const dibujar = () => {
+        o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="flex:1;font-size:17px">Filtrar mensajes</b></div><div class="hoja-scroll">` +
+            Object.entries(FIL_OPS).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
+                ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
+            `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
+    };
+    dibujar();
+    o.onclick = e => {
+        const ch = e.target.closest('[data-g]');
+        if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
+        if (e.target.closest('[data-limpiar]')) { Object.keys(FIL_OPS).forEach(g => FIL[g] = ''); guardarFil(); dibujar(); pintar(); return; }
+        if (e.target.closest('[data-listo]') || e.target === o) o.remove();
+    };
+    document.body.appendChild(o);
 }
 
 // ── Pintar ───────────────────────────────────────────────────────────────────
 function tarjeta(c, sinleer) {
-    const info = c.info || {};
-    const arts = info.orders ? articulosDe(info.orders) : [];
-    const est = estadoEnvio(info.ship, (info.orders || [])[0]);
-    const nick = info.nick || c.nick || `venta ${c.venta}`;
-    const ult = c.ult;
-    const fotos = arts.slice(0, 3).map(a => a.img ? `<img src="${esc(a.img)}" loading="lazy" alt="">` : '').join('');
-    const resumen = arts.length ? arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') : (c.resumen || '');
-    if (!pasaQF(nick, ult && ult.texto, resumen, c.venta)) return '';
-    const estT = est.txt || (c.est && c.est.txt) || '';
-    const tipo = tipoEnvio(info.ship) || c.tipo || null;
-    if (TIPO_F === 'flex' && (!tipo || tipo.cls !== 'flex')) return '';
-    if (TIPO_F === 'correo' && (!tipo || tipo.cls !== 'correo')) return '';
-    if (ENV_F === 'ent' && estT !== 'Entregado') return '';
-    if (ENV_F === 'noent' && (!estT || estT === 'Entregado')) return '';
-    const noLeida = !sinleer && SINLEER.some(x => x.cuenta === c.cuenta && x.venta === c.venta);
-    if (!sinleer && LEI_F === 'sin' && !noLeida) return '';
-    if (!sinleer && LEI_F === 'leid' && noLeida) return '';
-    if (!est.txt && c.est) { est.txt = c.est.txt; est.cls = c.est.cls; }
+    const rt = RT.get(kConv(c)) || {};
+    const nick = c.nick || `venta ${c.venta}`, ult = c.ult;
+    if (!pasaQF(nick, ult && ult.texto, c.resumen, c.venta)) return '';
+    if (!pasaFiltros(c)) return '';
+    const fotos = (c.fotos && c.fotos.length ? c.fotos : c.img ? [c.img] : []).map(u => `<img src="${esc(u)}" loading="lazy" alt="">`).join('');
+    const tipo = c.tipo, est = c.est || {}, b = bloqueo(c.estado);
+    const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
+    const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">🤖 lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">🤖 …</span>` : '') : '';
+    const chips = (!sinleer && faltaResp(c) ? '<span class="falta">💬 Falta responder</span>' : '') +
+        (!sinleer && ult && ult.respondido ? '<span class="resp">✓ respondiste</span>' : '') + ia + chipReclamo(c.rec) +
+        (b ? `<span class="bloq lock">🔒</span>` : '') +
+        (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
+        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         `<span class="cv-nick">${esc(nick)}</span>` +
-        ((b => b ? `<span class="bloq ${b.cls}">${b.txt}</span>` : '')(bloqueo(c.estado))) +
-        (zonaDe(info.ship) ? `<span class="zona" style="max-width:120px">📍 ${esc(zonaDe(info.ship).replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, ''))}</span>` : '') +
+        (zona ? `<span class="zona" style="max-width:120px">📍 ${esc(zona)}</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
-        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (sinleer && c.guardada ? `<span class="cv-sl" style="color:var(--muted-2)">leído, sin responder</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
+        (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
         (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
-        `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span class="tx">${esc(resumen)}</span>` +
-        (ult && ult.respondido ? `<span class="resp">✓ respondiste</span>` : '') +
-        (sinleer && c.iaKey ? (iaCache.get(c.iaKey) ? `<span class="ia-lista">🤖 lista</span>` : IA_EN_CURSO.has(c.iaKey) ? `<span class="ia-lista" style="opacity:.6">🤖 …</span>` : '') : '') +
-        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</div></div>`;
+        `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
+        `<div class="cv-chips">${chips}</div></div>`;
 }
 function pintar() {
     const m = $('main');
     const pasa = c => !FILTRO || c.cuenta === FILTRO;
-    const nSin = SINLEER.filter(pasa).filter(sigueSinResponder).length;
-    $('nSin').textContent = nSin || '';
-    $('nSecMsg').textContent = nSin || '';
+    const todas = Object.values(convs.leer()).filter(pasa).sort((a, b) => (b.t || 0) - (a.t || 0));
+    const sin = todas.filter(esSinLeer);
+    $('nSin').textContent = sin.length || '';
+    $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
+    const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
+    $('nFil').textContent = activos.length || '';
+    $('btnFil').classList.toggle('on', !!activos.length);
+    $('btnFil').hidden = SECCION !== 'mensajes';
     $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
-    $('qfBox').classList.toggle('oculto', SECCION === 'mensajes' && TAB === 'buscar');
     document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
     if (SECCION === 'preguntas') return pintarPreguntas();
     let html = '';
@@ -777,31 +860,26 @@ function pintar() {
         html += `<div class="aviso-app">✍️ Para <b>responder desde acá</b> falta conectar la app de Mercado Libre "Mikra Mensajes"` +
             (APP_ML.app ? ` en ${esc(APP_ML.faltan.join(' y '))}` : '') + `. Mientras tanto podés leer todo y responder desde ML.</div>`;
     }
-    const chip = (grupo, v, txt, actual) => `<button class="chipf ${actual === v ? 'on' : ''}" data-${grupo}="${v}">${txt}</button>`;
-    if (TAB !== 'buscar') {
-        html += `<div class="chips">` + chip('tipo', '', 'Todas', TIPO_F) + chip('tipo', 'flex', '🏍 Flex', TIPO_F) + chip('tipo', 'correo', '📮 Correo', TIPO_F) + `</div>` +
-            `<div class="chips">` + chip('env', '', 'Todas', ENV_F) + chip('env', 'ent', '📦 Entregadas', ENV_F) + chip('env', 'noent', '🚚 Sin entregar', ENV_F) +
-            (TAB === 'recientes' ? `<span style="width:8px"></span>` + chip('lei', '', 'Todas', LEI_F) + chip('lei', 'sin', '● Sin leer', LEI_F) + chip('lei', 'leid', '✓ Leídas', LEI_F) : '') + `</div>`;
-    }
-    if (TAB === 'sinleer') {
-        if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
-        const l = SINLEER.filter(pasa).filter(sigueSinResponder);
-        if (!l.length) html += CARGANDO ? '<div class="cargando">Buscando mensajes sin responder…</div>'
-            : '<div class="vacio"><big>✅</big>No hay mensajes sin responder.</div>';
-        else html += l.map(c => tarjeta(c, true)).join('') +
-            `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído desde ahora</button>`;
-    } else if (TAB === 'recientes') {
-        const l = recientes.leer().filter(pasa);
-        html += l.length ? l.map(c => tarjeta(c, false)).join('')
-            : '<div class="vacio"><big>🕘</big>Acá van quedando las conversaciones que abriste.</div>';
-    } else {
-        html += `<form class="busq" id="frmBuscar"><input id="inpBuscar" inputmode="numeric" placeholder="N° de venta, pack o envío" autocomplete="off"><button>Buscar</button></form>` +
-            `<div class="ayuda">Pegá o escribí el número y te abro la conversación (busca en Mikra y en Chaya).</div><div id="resBuscar"></div>`;
-    }
+    if (activos.length) html += `<div class="fil-act">` + activos.map(g => `<button data-quitar="${g}">${esc(FIL_OPS[g][1].find(x => x[0] === FIL[g])[1])} ✕</button>`).join('') + `</div>`;
+    const num = (QF.match(/\d{8,}/) || [])[0];
+    if (num) html += `<button class="btn2 amarillo" data-buscarnum="${num}" style="width:100%;height:42px;margin:0 0 10px">🔎 Abrir la venta / envío ${num}</button><div id="resBuscar"></div>`;
+    if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
+    const lista = TAB === 'sinleer' ? sin : todas.filter(c => c.ult && !esSinLeer(c)).slice(0, 80);
+    const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
+    if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
+        : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
+        : TAB === 'sinleer' ? '<div class="vacio"><big>✅</big>No hay mensajes sin leer.</div>'
+        : '<div class="vacio"><big>🕘</big>Acá quedan las conversaciones ya leídas.</div>';
+    else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
     m.innerHTML = html;
-    if (TAB === 'buscar') {
-        $('frmBuscar').onsubmit = e => { e.preventDefault(); buscar($('inpBuscar').value); };
-    }
+}
+async function todoLeido() {
+    const l = Object.values(convs.leer()).filter(c => (!FILTRO || c.cuenta === FILTRO) && esSinLeer(c));
+    if (!l.length || !confirm(`¿Marcar como leídas las ${l.length} conversaciones? Pasan a Recientes (y si vuelven a escribir, vuelven acá).`)) return;
+    const o = convs.leer(), ahora = Date.now();
+    l.forEach(c => { const x = o[kConv(c)]; if (x) { x.visto = ahora; x.manual = false; x.n = 0; } });
+    convs.guardar(o); pintar(); toast('✓ Todo leído');
+    for (const c of l) await mensajesDe(c.cuenta, c.venta, true).catch(() => {});      // y en ML también
 }
 
 // ── Buscar por número (venta, pack o envío) ──────────────────────────────────
@@ -1201,11 +1279,61 @@ function relojIA(out, t0) {
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
 // Caja de escribir fija abajo (estilo chat del celu): indicación + 🤖, y el texto con ➤ al lado
 function compositorHTML(max, placeholder, extra) {
-    return `<div class="compositor"><div class="comp-ia"><input id="iaNota" placeholder="Indicación para la IA (opcional)" autocomplete="off">` +
+    return `<div class="compositor"><div class="comp-ia"><button class="btn2" id="pubBtn" title="Compartir una publicación" style="flex:none;padding:0 11px">🔗</button>` +
+        `<input id="iaNota" placeholder="Indicación para la IA (opcional)" autocomplete="off">` +
         `<button class="btn2 ia-btn" id="iaBtn">🤖 Sugerir</button></div>` +
         `<div class="comp-fila"><textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
         `<div class="comp-pie"><span id="msgCont">0/${max}</span>${extra || ''}</div></div>`;
+}
+// 🔗 Elegir una publicación para mandarle el link (índice de publicaciones en Cloudflare)
+const PUBS_URL = 'https://mikra-publicaciones.rafaelassir.workers.dev';
+const linkPub = id => `https://articulo.mercadolibre.com.ar/MLA-${String(id).replace(/^MLA-?/i, '')}-_JM`;
+function insertarTexto(txt, s) {
+    const a = txt.selectionStart != null ? txt.selectionStart : txt.value.length, b = txt.selectionEnd != null ? txt.selectionEnd : a;
+    const antes = txt.value.slice(0, a), despues = txt.value.slice(b);
+    txt.value = antes + (antes && !/\s$/.test(antes) ? ' ' : '') + s + (despues && !/^\s/.test(despues) ? ' ' : '') + despues;
+    txt.dispatchEvent(new Event('input')); toast('🔗 Link agregado al mensaje');
+}
+function elegirPublicacion(cuenta, base) {
+    return new Promise(res => {
+        const o = document.createElement('div');
+        o.className = 'conf';
+        o.innerHTML = `<div class="conf-in hoja" style="height:88dvh"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(cuenta.toUpperCase())}</span>` +
+            `<b style="flex:1">🔗 Mandar una publicación</b><button class="hdr-btn" data-x>✕</button></div>` +
+            `<div class="qf" style="margin:0 0 8px"><input id="pubQ" type="search" placeholder="Buscar: nombre, color, talle o MLA…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` +
+            `<div class="pub-lista" id="pubLista"><div class="cargando">Buscando…</div></div></div>`;
+        const lista = o.querySelector('#pubLista'), inp = o.querySelector('#pubQ');
+        const fin = v => { o.remove(); res(v); };
+        let n = 0;
+        const pintarL = (items, ayuda) => {
+            lista.innerHTML = (ayuda ? `<div class="ayuda" style="margin:0 2px 8px">${esc(ayuda)}</div>` : '') + (items.length ? items.slice(0, 60).map(it =>
+                `<button class="pub-it" data-id="${esc(it.id)}">${it.thumbnail ? `<img src="${esc(it.thumbnail)}" loading="lazy" alt="">` : ''}<span class="pt"><b>${esc(it.title)}</b>` +
+                `<small>$${Number(it.price || 0).toLocaleString('es-AR')} · ${it.available_quantity > 0 ? `stock ${it.available_quantity}` : '<span style="color:var(--red)">sin stock</span>'}` +
+                `${it.status && it.status !== 'active' ? ' · ' + esc(it.status === 'paused' ? 'pausada' : it.status) : ''}</small></span></button>`).join('')
+                : '<div class="vacio" style="padding:18px 8px">No encontré publicaciones.</div>');
+        };
+        const traer = async (url, opts, ayuda) => {
+            const yo = ++n; lista.innerHTML = '<div class="cargando">Buscando…</div>';
+            try {
+                const d = await fetchT(url, opts, 15000).then(r => r.json());
+                if (yo === n) pintarL((d && d.items) || [], ayuda);
+            } catch (e) { if (yo === n) lista.innerHTML = '<div class="error">😕 No pude buscar. Probá de nuevo.</div>'; }
+        };
+        const buscarQ = q => traer(`${PUBS_URL}/buscar?cuenta=${cuenta}&q=${encodeURIComponent(q)}&lim=60`, {});
+        const inicial = () => (base.skus || []).length
+            ? traer(`${PUBS_URL}/por-skus`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta, skus: base.skus }) }, base.ayuda)
+            : base.q ? buscarQ(base.q) : (lista.innerHTML = '<div class="ayuda">Escribí arriba qué publicación buscás.</div>');
+        let tm = null;
+        inp.oninput = () => { clearTimeout(tm); const q = inp.value.trim(); tm = setTimeout(() => q.length >= 2 ? buscarQ(q) : inicial(), 300); };
+        o.onclick = e => {
+            const it = e.target.closest('[data-id]');
+            if (it) return fin(linkPub(it.dataset.id));
+            if (e.target.closest('[data-x]') || e.target === o) fin('');
+        };
+        document.body.appendChild(o);
+        inicial();
+    });
 }
 function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(140, Math.max(46, t.scrollHeight + 2)) + 'px'; }
 const alFondo = () => { const c = $('cuerpo'); if (c) c.scrollTop = c.scrollHeight; };
@@ -1363,6 +1491,11 @@ async function abrirPregunta(id) {
         const t = e.target;
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('#iaBtn')) return correrIA(() => casoPregunta(q), txt);
+        if (t.closest('#pubBtn')) {
+            const l = await elegirPublicacion(q.cuenta, { skus: it.skus || [], q: it.titulo || '', ayuda: 'Esta publicación y sus variantes (o buscá otra arriba):' });
+            if (l) insertarTexto(txt, l);
+            return;
+        }
         if (t.closest('[data-stock]')) {
             if (!CAT) await cargarCatalogo().catch(() => {});
             const arts = artsDePub(it);
@@ -1398,22 +1531,23 @@ async function abrirConversacion(cuenta, venta, recargar) {
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
     sub.classList.add('open');
     let info, r;
-    try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta)]); }
+    const antes = convs.leer()[`${cuenta}|${venta}`];
+    try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
     if (ABIERTA !== `${cuenta}|${venta}`) return;
     const { uid, msgs, estado, maxLargo } = r;
     const arts = articulosDe(info.orders);
     const est = estadoEnvio(info.ship, info.orders[0]);
     const tipo = tipoEnvio(info.ship);
-    const sinLeer = SINLEER.find(c => c.cuenta === cuenta && c.venta === venta);
-    const nNuevos = sinLeer ? sinLeer.n : 0;
+    // los nuevos (desde la última vez que la abriste) quedan resaltados
+    const nNuevos = antes && esSinLeer(antes) ? msgs.filter(m => String((m.from || {}).user_id) !== uid && new Date(cuandoMsg(m)).getTime() > Math.max(antes.visto || 0, convs.desde())).length : 0;
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
 
     const compra = `<details class="compra" open><summary><span class="comp-lbl">🛍 COMPRÓ${arts.length > 1 ? ` (${arts.reduce((n, a) => n + a.q, 0)})` : ''}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
-        ((b => b ? `<span class="bloq ${b.cls}">${b.txt}</span>` : '')(bloqueo(estado))) +
+        ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -1443,7 +1577,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
     si.innerHTML = hd(info.nick) +
         `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
-        (sinLeer ? `<button class="btn2 verde" data-leido>✓ Marcar leído</button>` : '') +
+        `<button class="btn2" data-noleido>● Dejar sin leer</button>` +
         `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
         `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a>` +
         `</div>` +
@@ -1452,9 +1586,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
         `<div id="iaOut"></div>`;
     si.innerHTML = si.innerHTML.replace('<div class="sub-sub">', '<div class="cuerpo" id="cuerpo"><div class="sub-sub">') + `</div>` + escribir;
-    recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
-        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est, tipo, estado });
-    { const c = SINLEER.find(x => x.cuenta === cuenta && x.venta === venta); if (c) c.estado = estado; }
+    { const u = msgs[msgs.length - 1];
+      convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
+          t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
+      RT.set(`${cuenta}|${venta}`, { r, info, iaKey: claveMsj(cuenta, venta, msgs) });
+      estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
     si.querySelectorAll('[data-foto]').forEach(async el => {
@@ -1478,7 +1614,13 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
-        if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
+        if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
+        if (t.closest('#pubBtn')) {
+            const skus = [...new Set([...arts.map(a => a.sku), ...info.orders.flatMap(o => (o.order_items || []).map(x => String((x.item || {}).seller_sku || '')))].filter(Boolean))];
+            const l = await elegirPublicacion(cuenta, { skus, ayuda: 'Lo que compró (o buscá otra arriba):' });
+            if (l) insertarTexto(txt, l);
+            return;
+        }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
@@ -1491,7 +1633,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
                 await mandarMensaje(cuenta, venta, texto, buyerId);
                 toast('✓ Mensaje enviado');
                 $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
-                await marcarLeido(cuenta, venta, null, true);          // si respondiste, ya lo leíste
+                convs.poner({ cuenta, venta, visto: Date.now(), manual: false });      // si respondiste, ya lo leíste
                 await sleep(1200);
                 // se recarga la conversación: queda a la vista el mensaje enviado
                 if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta, true);
@@ -1565,20 +1707,6 @@ function mostrarStock(arts, btn, leyenda) {
         const st = $('stEst' + k); if (st) st.textContent = '✓ stock real de Ecom';
     });
 }
-async function marcarLeido(cuenta, venta, btn, callado) {
-    if (btn) { btn.disabled = true; btn.textContent = 'Marcando…'; }
-    try {
-        marcarListo(cuenta, venta);                                // en la app: listo
-        await mensajesDe(cuenta, venta, true);                      // y en ML: leído
-        SINLEER = SINLEER.filter(c => !(c.cuenta === cuenta && c.venta === venta));
-        if (btn) { btn.textContent = '✓ Leído'; }
-        if (!callado) toast('✓ Marcado como leído');
-        pintar();
-    } catch (e) {
-        if (btn) { btn.disabled = false; btn.textContent = '✓ Marcar leído'; }
-        if (!callado) toast('No se pudo marcar: ' + (e.message || e));
-    }
-}
 const ADJ = new Map();             // archivo → [url, tipo] (no se vuelve a bajar)
 async function verAdjunto(cta, b) {
     // las fotos van por la nube (el proxy rompe los archivos); necesita la clave del historial
@@ -1606,13 +1734,12 @@ new MutationObserver(() => { if ($('sub').classList.contains('open')) document.b
 window.addEventListener('popstate', () => { if ($('sub').classList.contains('open')) cerrarSub(); });
 $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
 $('main').addEventListener('click', e => {
-    if (e.target.closest('[data-todoleido]')) return todoLeidoDesdeAhora();
+    if (e.target.closest('[data-todoleido]')) return todoLeido();
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
-    const fe = e.target.closest('[data-env]'), fl = e.target.closest('[data-lei]');
-    if (fe) { ENV_F = fe.dataset.env; return pintar(); }
-    const ft = e.target.closest('[data-tipo]');
-    if (ft) { TIPO_F = ft.dataset.tipo; return pintar(); }
-    if (fl) { LEI_F = fl.dataset.lei; return pintar(); }
+    const fq = e.target.closest('[data-quitar]');
+    if (fq) { FIL[fq.dataset.quitar] = ''; guardarFil(); return pintar(); }
+    const bn = e.target.closest('[data-buscarnum]');
+    if (bn) return buscar(bn.dataset.buscarnum);
     const c = e.target.closest('.conv');
     if (!c) return;
     if (c.dataset.preg) abrirPregunta(c.dataset.preg);
@@ -1635,20 +1762,29 @@ document.querySelectorAll('.fil').forEach(b => b.onclick = () => {
     document.querySelectorAll('.fil').forEach(x => x.classList.toggle('on', x === b));
     pintar();
 });
+$('btnFil').onclick = abrirFiltros;
 $('btnRef').onclick = () => {
     if (SECCION === 'preguntas') return cargarPreguntas();
-    INFO.clear(); cargarSinLeer(); estadoAppML();
+    INFO.clear(); RT.clear(); cargarMensajes(true); estadoAppML();
 };
+// las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
+const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !ABIERTA) { cargarSinLeer(); if (SECCION === 'preguntas') cargarPreguntas(); }
+    if (document.visibilityState !== 'visible' || ABIERTA) return;
+    cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo();
 });
-setInterval(() => { if (document.visibilityState === 'visible' && !ABIERTA) cargarSinLeer(); }, 90000);
+setInterval(() => {
+    if (document.visibilityState !== 'visible' || ABIERTA) return;
+    cargarMensajes(Date.now() - ULT_COMPLETO > 5 * 60000);          // cada 90 s lo nuevo; cada 5 min revisa las recientes
+    if (Date.now() - PREG_T > 3 * 60000) pregDeFondo();
+}, 90000);
 
 (async () => {
     pintar();
     estadoAppML();
     await cargarCatalogo().catch(() => {});
-    cargarSinLeer();
+    cargarMensajes(true);
+    pregDeFondo();
 })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
