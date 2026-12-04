@@ -158,6 +158,14 @@
         .tipo.flex { color: #04120a; background: var(--green); }
         .tipo.correo { color: #1a1000; background: var(--orange); }
         .tipo.full { color: #fff; background: var(--purple); }
+        .zona { font-size: 11px; font-weight: 700; color: var(--blue); background: rgba(64,196,255,.12); padding: 2px 7px; border-radius: 6px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+        .hist .h-art { display: block; color: var(--text); }
+        .hist .h-art .tl { color: var(--yellow); font-weight: 700; }
+        .hist .h-hace { color: var(--muted-2); font-weight: 700; }
+        .hist details > summary { cursor: pointer; list-style: none; color: var(--blue); font-weight: 700; padding: 6px 0 2px; }
+        .hist details > summary::-webkit-details-marker { display: none; }
+        .hist details[open] > summary .fl { display: inline-block; transform: rotate(90deg); }
         @keyframes sube { from { transform: translateY(30px); opacity: 0; } }
         .sub-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
         .sub-hd b { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -474,7 +482,40 @@ function tipoEnvio(ship) {
     if (!lt) return null;
     if (lt === 'self_service') return { txt: '🏍 FLEX', cls: 'flex', ia: 'Flex (moto, entrega en el día o al siguiente)' };
     if (lt === 'fulfillment') return { txt: 'FULL', cls: 'full', ia: 'Full (lo despacha Mercado Libre desde su depósito)' };
-    return { txt: '📮 CORREO', cls: 'correo', ia: 'Correo / colecta de Mercado Libre' };
+    if (lt === 'cross_docking') return { txt: '🚚 COLECTA', cls: 'correo', ia: 'Colecta de Mercado Libre (lo retira ML y lo entrega el correo)' };
+    return { txt: '📮 CORREO', cls: 'correo', ia: 'Correo (se despacha en el correo)' };
+}
+// Zona de entrega: la MISMA clasificación del programa de Envíos Flex (Envios Flex.html, copiada textual)
+const BARRIOS_CABA_SET = new Set(['agronomia','almagro','balvanera','barracas','belgrano','boedo','caballito','chacarita','coghlan','colegiales','constitucion','flores','floresta','la boca','liniers','mataderos','monte castro','monserrat','nueva pompeya','nunez','palermo','parque avellaneda','parque chacabuco','parque patricios','paternal','recoleta','retiro','saavedra','san cristobal','san nicolas','san telmo','velez sarsfield','versailles','villa crespo','villa devoto','villa general mitre','villa lugano','villa luro','villa ortuzar','villa pueyrredon','villa real','villa santa rita','villa urquiza']);
+function normalizar(t){ return (t||'').toLowerCase().trim().replace(/á/g,'a').replace(/é/g,'e').replace(/í/g,'i').replace(/ó/g,'o').replace(/ú/g,'u').replace(/ñ/g,'n'); }
+function esBarrioCABA(n){ return BARRIOS_CABA_SET.has(normalizar(n)); }
+function esCABAPorCP(zip){ if(!zip)return false; const cp=parseInt(String(zip).replace(/\D/g,''),10); return !isNaN(cp)&&cp>=1000&&cp<=1499; }
+function getZonaDetallada(barrio,ciudad,zipCode){
+  const barrioNorm=(barrio||'').trim(), ciudadNorm=(ciudad||'').trim();
+  const esCABAporNombre = ciudadNorm==='CABA'||barrioNorm==='CABA'||ciudadNorm==='Buenos aires'||ciudadNorm==='Capital Federal'||esBarrioCABA(barrioNorm)||esBarrioCABA(ciudadNorm);
+  if(esCABAporNombre||esCABAPorCP(zipCode)){
+    if(barrioNorm&&barrioNorm!=='CABA'&&barrioNorm!=='Buenos aires'&&barrioNorm!=='Capital Federal') return `CABA - ${barrioNorm}`;
+    if(ciudadNorm&&ciudadNorm!=='CABA'&&ciudadNorm!=='Buenos aires'&&ciudadNorm!=='Capital Federal'&&esBarrioCABA(ciudadNorm)) return `CABA - ${ciudadNorm}`;
+    return 'CABA - Otros';
+  }
+  const zonaNorte=['San Isidro','Vicente López','San Fernando','Tigre','Olivos','Martínez','Acassuso','Beccar','La Lucila','Villa Adelina'];
+  if(zonaNorte.some(z=>normalizar(z)===normalizar(ciudadNorm)||normalizar(z)===normalizar(barrioNorm))) return `GBA Norte - ${ciudadNorm||barrioNorm}`;
+  const zonaOeste=['La Reja','Morón','Hurlingham','Ituzaingó','Ramos Mejía','Ciudadela','Santos Lugares','Villa Luzuriaga','Luzuriaga','Ingeniero Allan','Castelar','El Palomar','Ciudad Jardin Del Palomar','Caseros','San Justo','San justo','Villa Sarmiento','villa sarmiento'];
+  if(zonaOeste.some(z=>normalizar(z)===normalizar(ciudadNorm)||normalizar(z)===normalizar(barrioNorm))) return `GBA Oeste - ${ciudadNorm||barrioNorm}`;
+  const zonaSur=['Lomas de Zamora','Banfield','Lanús','Avellaneda','Quilmes','Sarandi','Sarandí','Tristán Suárez','Carlos Spegazzini','Bernal Oeste','Temperley','Remedios De Escalada','Valentin Alsina','Berazategui','Florencio Varela','Wilde'];
+  if(zonaSur.some(z=>normalizar(z)===normalizar(ciudadNorm)||normalizar(z)===normalizar(barrioNorm))) return `GBA Sur - ${ciudadNorm||barrioNorm}`;
+  const interior=['Zárate','Campana','La Plata','Mar del Plata','Bahía Blanca'];
+  if(interior.some(z=>normalizar(z)===normalizar(ciudadNorm)||normalizar(z)===normalizar(barrioNorm))) return `Buenos Aires - ${ciudadNorm||barrioNorm}`;
+  return ciudadNorm||barrioNorm||'Otras zonas';
+}
+function _addrName(x){ return (x&&typeof x==='object'&&x.name)?x.name:(typeof x==='string'?x:''); }
+function zonaDe(sh){ const ra=(sh&&sh.receiver_address)||{}; if(!ra.city&&!ra.neighborhood&&!ra.zip_code) return ''; return getZonaDetallada(_addrName(ra.neighborhood),_addrName(ra.city),ra.zip_code||''); }
+// "hoy" / "ayer" / "hace 5 días" (días de calendario, hora Argentina)
+function haceDias(iso) {
+    const dia = x => new Date(new Date(x).toLocaleDateString('sv-SE', { timeZone: TZ }) + 'T00:00:00Z').getTime();
+    const n = Math.round((dia(Date.now()) - dia(iso)) / 86400000);
+    if (isNaN(n)) return '';
+    return n <= 0 ? 'hoy' : n === 1 ? 'ayer' : n < 60 ? `hace ${n} días` : n < 730 ? `hace ${Math.round(n / 30)} meses` : `hace ${Math.round(n / 365)} años`;
 }
 function estadoEnvio(ship, order) {
     if (!ship) return order && order.status === 'cancelled' ? { txt: 'Cancelada', cls: 'bad' } : { txt: '', cls: '' };
@@ -668,6 +709,7 @@ function tarjeta(c, sinleer) {
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         `<span class="cv-nick">${esc(nick)}</span>` +
+        (zonaDe(info.ship) ? `<span class="zona" style="max-width:120px">📍 ${esc(zonaDe(info.ship).replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, ''))}</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (sinleer && c.guardada ? `<span class="cv-sl" style="color:var(--muted-2)">leído, sin responder</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
         (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
@@ -878,15 +920,19 @@ function histHTML(d, nick, sinPregunta) {
     const f = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { timeZone: TZ, day: 'numeric', month: 'numeric', year: '2-digit' }); };
     return `<div class="hist"><h5>🕘 Historial de ${esc(nick || 'esta persona')}</h5>` +
         (comp.length ? `<div style="margin-bottom:4px"><b>Compras (${comp.length})</b></div>` + comp.slice(0, 6).map(c =>
-            `<div class="h-it"><span class="h-f">${esc(f(c.fecha))}${c.estado === 'cancelled' ? ' · cancelada' : ''}</span>` +
-            (c.reclamo ? ` <span class="h-rec">⚠ tuvo reclamo</span>` : '') + `<br>${esc((c.articulos || []).join(' · '))}</div>`).join('') : '') +
-        (preg.length ? `<div style="margin:6px 0 4px"><b>Preguntas anteriores (${preg.length})</b></div>` + preg.slice(0, 8).map(p =>
-            `<div class="h-it"><span class="h-f">${esc(f(p.fecha))} · ${esc(p.publicacion || '')}</span><br>“${esc(p.texto)}”` +
-            (p.respuesta ? `<br><span class="h-r">↳ ${esc(p.respuesta)}</span>` : '') + `</div>`).join('') : '') + `</div>`;
+            `<div class="h-it"><span class="h-f"><span class="h-hace">${esc(haceDias(c.fecha))}</span> · ${esc(f(c.fecha))}${c.estado === 'cancelled' ? ' · cancelada' : ''}</span>` +
+            (c.reclamo ? ` <span class="h-rec">⚠ tuvo reclamo</span>` : '') +
+            (c.items ? articulosDe([{ order_items: c.items }]).map(a => `<span class="h-art"><b>${esc(a.n)}</b>${a.c ? ` · ${esc(a.c)}` : ''}` +
+                `${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''} · ×${a.q}</span>`).join('')
+                : `<br>${esc((c.articulos || []).join(' · '))}`) + `</div>`).join('') : '') +
+        (preg.length ? `<details><summary><span class="fl">▸</span> Ver preguntas anteriores (${preg.length})</summary>` + preg.slice(0, 8).map(p =>
+            `<div class="h-it"><span class="h-f">${esc(haceDias(p.fecha))} · ${esc(p.publicacion || '')}</span><br>“${esc(p.texto)}”` +
+            (p.respuesta ? `<br><span class="h-r">↳ ${esc(p.respuesta)}</span>` : '') + `</div>`).join('') + `</details>` : '') + `</div>`;
 }
+const artsTexto = c => c.items ? articulosDe([{ order_items: c.items }]).map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`) : c.articulos;
 const histParaIA = d => d ? {
     historial_preguntas: (d.preguntas || []).slice(0, 10).map(p => ({ fecha: p.fecha, publicacion: p.publicacion, pregunta: p.texto, respuesta: p.respuesta })),
-    compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, estado: c.estado, reclamo: c.reclamo, articulos: c.articulos })),
+    compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, hace: haceDias(c.fecha), estado: c.estado, reclamo: c.reclamo, articulos: artsTexto(c) })),
 } : {};
 async function sugerirIA(datos, nota) {
     // la IA piensa antes de escribir: 20–50 s (antes se cortaba a los 30 s y daba error)
@@ -954,10 +1000,13 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         conversacion: msgs.slice(-30).map(m => `[${cuando(cuandoMsg(m))}] ${esMio(m) ? 'VENDEDOR' : 'COMPRADOR'}: ${(m.text || '').trim() || '(adjunto)'}`),
         charla_en_curso: msgs.some(m => esMio(m) && diaDe(m) === hoy),
         compro: arts.map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`),
-        envio: preguntoEnvio ? { estado: est.txt, tipo: tipo ? tipo.ia : '' } : { estado: est.txt },
+        envio: preguntoEnvio ? { estado: est.txt, tipo: tipo ? tipo.ia : '', zona: zonaDe(info.ship) } : { estado: est.txt },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
+// Zona del que pregunta: la ciudad que tiene en su cuenta de ML (misma clasificación que Flex)
+const zonaUsuario = u => (u && (u.ciudad || u.provincia)) ? (/buenos aires|capital|caba/i.test(u.provincia || '') || !u.provincia
+    ? getZonaDetallada('', u.ciudad, '') : `${u.ciudad ? u.ciudad + ', ' : ''}${u.provincia}`) : '';
 async function casoPregunta(q) {
     const it = q.item || {};
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
@@ -965,9 +1014,10 @@ async function casoPregunta(q) {
     (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
     const ctx = await contextoDe(q.cuenta, q.usuario.id).catch(() => null);
     return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
+        zona_del_que_pregunta: zonaUsuario(q.usuario) || 'no se sabe',
         otras_preguntas_suyas_ahora: anteriores,
         publicacion: { titulo: it.titulo, precio: it.precio, ficha: it.ficha, envio_gratis: it.envio_gratis,
-            envio: it.flex ? 'Flex (moto) y correo' : 'Correo' },
+            envio: (it.flex ? 'Flex (moto, en el día o al siguiente) y ' : '') + (it.logistica === 'cross_docking' ? 'colecta de Mercado Libre' : 'correo') },
         stock_por_articulo: { [it.titulo || 'publicación']: por }, ...histParaIA(ctx) };
 }
 // Relojito mientras piensa: segundos + barrita (llega al 95 % a los ~35 s)
@@ -1086,7 +1136,9 @@ async function abrirPregunta(id) {
         `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
         `<span style="-webkit-line-clamp:3"><b style="color:var(--text)">${esc(it.titulo || it.id)}</b>${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
-        `<div style="display:flex;gap:6px;margin-top:6px">${it.flex ? '<span class="tipo flex">🏍 TIENE FLEX</span>' : '<span class="tipo correo">📮 SOLO CORREO</span>'}` +
+        `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">${it.flex ? '<span class="tipo flex">🏍 FLEX</span>' : ''}` +
+        (it.logistica === 'cross_docking' ? '<span class="tipo correo">🚚 COLECTA</span>' : (it.logistica || !it.flex) ? '<span class="tipo correo">📮 CORREO</span>' : '') +
+        (zonaUsuario(q.usuario) ? `<span class="zona">📍 ${esc(zonaUsuario(q.usuario))}</span>` : '') +
         `${it.envio_gratis ? '<span class="est ok">Envío gratis</span>' : ''}</div>` +
         tablaVariantes(it) +
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none;margin-top:6px" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') + `</div>` +
@@ -1148,6 +1200,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
 
     const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
+        (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="">` : '<div class="sinf">👕</div>'}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span>${esc(a.c)}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
