@@ -1168,7 +1168,12 @@ function envioIA(s) {
     if (['ready_to_ship', 'handling', 'pending', 'shipped'].includes(s.status) && est)
         e[s.logistic_type === 'self_service' ? 'llega_estimado' : 'ml_estima_llegada'] = fechaTxt(est);
     if (hist.date_shipped) e.salio = fechaTxt(hist.date_shipped);
-    if (hist.date_delivered) e.entregado = fechaTxt(hist.date_delivered);
+    if (hist.date_delivered) {   // con la hora (AR): la moto del cambio pasa más o menos a esa hora
+        const dd = new Date(hist.date_delivered);
+        e.entregado = isNaN(dd) ? fechaTxt(hist.date_delivered)
+            : `${fechaTxt(dd.toLocaleDateString('sv-SE', { timeZone: TZ }))} ${dd.toLocaleTimeString('es-AR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false })}`;
+    }
+    if (s.status === 'delivered') e.cambio_moto_se_hace = diaDespacho('self_service');   // corte 14 hs, como "Confirmar cambio (moto)"
     return e;
 }
 // El "caso" que va a la IA para un mensaje (lo mismo que arma la PC)
@@ -1191,7 +1196,9 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         charla_en_curso: msgs.some(m => esMio(m) && diaDe(m) === hoy),
         compro: arts.map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`),
         // como la PC: si no preguntó por el envío, solo si salió o no (para saber si se puede cambiar algo)
-        envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) } : { estado: envio.estado || est.txt },
+        envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) }
+            : envio.cambio_moto_se_hace ? { estado: envio.estado, tipo: envio.tipo, entregado: envio.entregado, cambio_moto_se_hace: envio.cambio_moto_se_hace }
+            : { estado: envio.estado || est.txt },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
