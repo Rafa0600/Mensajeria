@@ -699,6 +699,9 @@ function esSinLeer(c) {
     if (u.yo || u.respondido) return false;
     return tCliente(c) > Math.max(c.visto || 0, convs.desde());
 }
+// Archivada: no se muestra hasta que el cliente vuelva a escribir (mensaje suyo posterior al archivo)
+const esArchivada = c => !!c.arch && !c.manual && tCliente(c) <= c.arch;
+let VER_ARCH = false;
 const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido);
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
@@ -708,8 +711,9 @@ function ultimos(msgs, uid) {
     if (!u) return null;
     const delCliente = [...msgs].reverse().find(m => String((m.from || {}).user_id) !== uid);
     const base = delCliente || u;
+    const resp = !!delCliente && String((u.from || {}).user_id) === uid;
     return { texto: txt(base), fecha: cuandoMsg(u), yo: !delCliente, fechaCliente: delCliente ? cuandoMsg(delCliente) : '',
-             respondido: !!delCliente && String((u.from || {}).user_id) === uid };
+             respondido: resp, mio: resp ? txt(u) : '' };
 }
 
 // ── Estado de la app ─────────────────────────────────────────────────────────
@@ -835,7 +839,7 @@ function abrirFiltros() {
 function tarjeta(c, sinleer) {
     const rt = RT.get(kConv(c)) || {};
     const nick = c.nick || `venta ${c.venta}`, ult = c.ult;
-    if (!pasaQF(nick, ult && ult.texto, c.resumen, c.venta)) return '';
+    if (!pasaQF(nick, ult && ult.texto, ult && ult.mio, c.resumen, c.venta)) return '';
     if (!pasaFiltros(c)) return '';
     const fotos = (c.fotos && c.fotos.length ? c.fotos : c.img ? [c.img] : []).map(u => `<img src="${esc(u)}" loading="lazy" alt="">`).join('');
     const tipo = c.tipo, est = c.est || {}, b = bloqueo(c.estado);
@@ -851,7 +855,9 @@ function tarjeta(c, sinleer) {
         `<span class="cv-nick">${esc(nick)}</span>` +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
-        (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
+        (!ult ? `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`
+            : ult.respondido && ult.mio ? `<div class="cv-msg yo">${esc(ult.mio)}</div>`   // ya le contestaste: se ve tu respuesta
+            : `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>`) +
         `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
         `<div class="cv-chips">${tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : ''}${zona ? `<span class="zona">📍 ${esc(zona)}</span>` : ''}${chips}</div></div>`;
 }
@@ -879,13 +885,17 @@ function pintar() {
     const num = (QF.match(/\d{8,}/) || [])[0];
     if (num) html += `<button class="btn2 amarillo" data-buscarnum="${num}" style="width:100%;height:42px;margin:0 0 10px">🔎 Abrir la venta / envío ${num}</button><div id="resBuscar"></div>`;
     if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
-    const lista = TAB === 'sinleer' ? sin : todas.filter(c => c.ult && !esSinLeer(c)).slice(0, 80);
+    const recientes = todas.filter(c => c.ult && !esSinLeer(c));
+    const arch = recientes.filter(esArchivada);
+    const lista = TAB === 'sinleer' ? sin : (VER_ARCH ? arch : recientes.filter(c => QF || !esArchivada(c))).slice(0, 80);   // buscando: también las archivadas
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
     if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
         : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
         : TAB === 'sinleer' ? '<div class="vacio"><big>✅</big>No hay mensajes sin leer.</div>'
         : '<div class="vacio"><big>🕘</big>Acá quedan las conversaciones ya leídas.</div>';
     else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
+    if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
+        html += `<button class="btn2" data-verarch style="width:100%;height:42px;margin:6px 0 14px">${VER_ARCH ? '← Volver a Recientes' : `🗄 Archivadas (${arch.length})`}</button>`;
     m.innerHTML = html;
 }
 async function todoLeido() {
@@ -1615,6 +1625,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     si.innerHTML = hd(info.nick) +
         `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
         `<button class="btn2" data-noleido>● Dejar sin leer</button>` +
+        (esArchivada(convs.leer()[`${cuenta}|${venta}`] || {}) ? `<button class="btn2" data-desarch>↩ Desarchivar</button>` : `<button class="btn2" data-arch>🗄 Archivar</button>`) +
         `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
         `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a>` +
         `</div>` +
@@ -1651,6 +1662,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
+        if (t.closest('[data-arch]')) { convs.poner({ cuenta, venta, arch: Date.now(), manual: false }); toast('🗄 Archivada · vuelve si te escribe de nuevo'); return history.back(); }
+        if (t.closest('[data-desarch]')) { convs.poner({ cuenta, venta, arch: 0 }); toast('↩ Vuelve a Recientes'); return history.back(); }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('#pubBtn')) {
             const skus = [...new Set([...arts.map(a => a.sku), ...info.orders.flatMap(o => (o.order_items || []).map(x => String((x.item || {}).seller_sku || '')))].filter(Boolean))];
@@ -1772,6 +1785,7 @@ window.addEventListener('popstate', () => { if ($('sub').classList.contains('ope
 $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
 $('main').addEventListener('click', e => {
     if (e.target.closest('[data-todoleido]')) return todoLeido();
+    if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     const fq = e.target.closest('[data-quitar]');
     if (fq) { FIL[fq.dataset.quitar] = ''; guardarFil(); return pintar(); }
