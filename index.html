@@ -1198,7 +1198,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         // como la PC: si no preguntó por el envío, solo si salió o no (para saber si se puede cambiar algo)
         envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) }
             : envio.cambio_moto_se_hace ? { estado: envio.estado, tipo: envio.tipo, entregado: envio.entregado, cambio_moto_se_hace: envio.cambio_moto_se_hace }
-            : { estado: envio.estado || est.txt },
+            : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '' },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
