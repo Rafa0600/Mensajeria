@@ -305,6 +305,15 @@
         .ia-esp .barra { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: 7px 0 5px; overflow: hidden; }
         .ia-esp .barra i { display: block; height: 100%; width: 0; background: var(--yellow); border-radius: 3px; transition: width 1s linear; }
         .ia-esp small { color: var(--muted-2); font-size: 12px; }
+        .preg-stock { margin: 6px 0 4px; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 8px 10px; }
+        .preg-stock h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); margin: 0 0 6px; font-weight: 700; }
+        .preg-stock .ps { display: inline-flex; gap: 6px; align-items: baseline; margin: 0 6px 6px 0; padding: 5px 9px; border-radius: 9px;
+            background: rgba(0,230,118,.12); color: var(--text); font-size: 14px; }
+        .preg-stock .ps b { font-family: 'Space Mono', monospace; font-size: 16px; color: var(--green); }
+        .preg-stock .ps.poco b { color: var(--orange); } .preg-stock .ps.poco { background: rgba(255,152,0,.12); }
+        .preg-stock .ps.cero b { color: var(--red); } .preg-stock .ps.cero { background: rgba(255,77,94,.12); }
+        .preg-stock .ps-no { font-size: 12.5px; color: var(--orange); margin: 2px 0 6px; }
+        .preg-stock small { color: var(--muted); font-size: 11px; }
         .ia-lista { font-size: 11px; font-weight: 700; color: var(--yellow); white-space: nowrap; }
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
@@ -895,13 +904,14 @@ async function cargarPreguntas() {
         } catch (e) { errores.push(cta.nombre); if (/Sin clave/.test(e.message || '')) break; }
     }
     PREG = todas.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    // las que la nube ya preparó quedan listas para abrir al instante
+    PREG.forEach(q => { if (q.ia && q.ia.d && !iaCache.get('preg|' + q.id)) iaCache.poner('preg|' + q.id, q.ia.d, q.ia.caso); });
     PREG_FALTA_APP = faltaApp && !todas.length;
     PREG_ERR = errores.length ? `No pude leer ${errores.join(' y ')}.` : '';
     PREG_CARGANDO = false; PREG_T = Date.now(); $('btnRef').classList.remove('girando');
     pintar();
     const limite = Date.now() - PREG_DIAS * 86400000;
-    PREG.filter(q => new Date(q.fecha).getTime() >= limite).slice(0, IA_PRECARGA)
-        .forEach(q => encolarIA('preg|' + q.id, () => casoPregunta(q)));
+    void limite;     // las preguntas las prepara la nube (cron del worker), no el celu
 }
 function pintarPreguntas() {
     const pasa = c => !FILTRO || c.cuenta === FILTRO;
@@ -999,10 +1009,25 @@ function iaPara(key, datosFn) {
     if (c) return { p: Promise.resolve(c), t0: 0, lista: true };
     if (IA_EN_CURSO.has(key)) return IA_EN_CURSO.get(key);
     const j = { t0: Date.now() };
-    j.p = (async () => { const caso = await datosFn(); const d = await sugerirIA(caso, ''); iaCache.poner(key, d, caso); return { d, caso }; })();
+    const propia = (async () => { const caso = await datosFn(); const d = await sugerirIA(caso, ''); return { d, caso }; })();
+    // preguntas: la nube las prepara sola cada minuto → si termina antes, se usa esa
+    const nube = key.startsWith('preg|') ? esperarNube(key.slice(5), j) : null;
+    j.p = (nube ? Promise.any([propia, nube]).catch(e => { throw (e.errors && e.errors[0]) || e; }) : propia)
+        .then(r => { j.listo = true; iaCache.poner(key, r.d, r.caso); return r; });
     IA_EN_CURSO.set(key, j);
     j.p.then(() => { if (!ABIERTA) pintar(); }, () => {}).finally(() => IA_EN_CURSO.delete(key));
     return j;
+}
+async function esperarNube(id, j) {
+    for (let k = 0; k < 16 && !j.listo; k++) {
+        await sleep(k ? 7000 : 1500);
+        if (j.listo) break;
+        try {
+            const d = await fetchConClave(`${ECOMM_PROXY}/ml-ia-pre?id=${encodeURIComponent(id)}`).then(r => r.json());
+            if (d && d.ia && d.ia.d) return { d: d.ia.d, caso: d.ia.caso };
+        } catch (e) {}
+    }
+    throw new Error('la nube no la tiene');
 }
 const COLA_IA = []; let COLA_N = 0;
 function encolarIA(key, datosFn) {
@@ -1101,6 +1126,49 @@ async function stockPub(it) {
         out[n] = Object.keys(cols).length ? cols : 'SIN STOCK';
     });
     return { stock: out, vende: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()) };
+}
+// Lo que nombra la pregunta (colores y talles del artículo) con su stock: para chequear a ojo
+function loPreguntado(q, arts) {
+    const titulos = [...new Set(arts.map(a => a.n))];
+    if (!titulos.length) return null;
+    const norm = t => ' ' + sinAcento(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    let txt = norm(q.texto);
+    const celdas = titulos.flatMap(n => { const g = grillaDe(n); return g.vs.map(e => ({ ...e, n })); });
+    const colores = [...new Set(celdas.map(e => e.color))].sort((a, b) => b.length - a.length);
+    const talles = [...new Set(celdas.map(e => String(e.talle)))];
+    const cols = [];
+    colores.forEach(c => { const k = norm(c); if (k.trim() && txt.includes(k)) { cols.push(c); txt = txt.split(k).join(' '); } });
+    const tls = talles.filter(t => t && txt.includes(norm(t)));
+    // palabras que parecen un color pero no coinciden con ninguno ("rosa pétalo" → hay Rosa Claro, Rosa Viejo…)
+    const parecidos = [];
+    txt.trim().split(' ').filter(w => w.length >= 4).forEach(w => {
+        const sim = colores.filter(c => !cols.includes(c) && norm(c).includes(' ' + w));
+        if (sim.length && sim.length < 8) parecidos.push({ w, sim });
+    });
+    if (!cols.length && !tls.length && !parecidos.length) return null;
+    return { celdas, cols, tls, parecidos };
+}
+function pintarLoPreguntado(q, arts) {
+    const box = $('stockPreg'); if (!box) return;
+    const lp = loPreguntado(q, arts); if (!lp) { box.innerHTML = ''; return; }
+    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const vivo = e => !!ECOM_VIVO.get(e.sku);
+    const chip = (txt, n, enVivo) => `<span class="ps ${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''}">${esc(txt)} <b>${n}</b>${enVivo ? '' : '<small>nube</small>'}</span>`;
+    let h = '';
+    const de = (c, t) => lp.celdas.filter(e => e.color === c && String(e.talle) === String(t));
+    const enTalles = c => lp.celdas.filter(e => e.color === c && (!lp.tls.length || lp.tls.includes(String(e.talle))));
+    if (lp.cols.length) lp.cols.forEach(c => {
+        const es = enTalles(c).filter(e => lp.tls.length || num(e) > 0);
+        if (!es.length) h += chip(`${c}${lp.tls.length ? ' ' + lp.tls.join('/') : ''}`, 0, true);
+        es.forEach(e => { h += chip(`${c} ${e.talle}`, num(e), vivo(e)); });
+    });
+    else if (lp.tls.length) lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).slice(0, 16).forEach(e => { h += chip(`${e.color} ${e.talle}`, num(e), vivo(e)); });
+    lp.parecidos.forEach(p => {
+        h += `<div class="ps-no">“${esc(p.w)}…”: parecidos →</div>`;
+        p.sim.forEach(c => enTalles(c).filter(e => lp.tls.length || num(e) > 0).forEach(e => { h += chip(`${c} ${e.talle}`, num(e), vivo(e)); }));
+    });
+    void de;
+    box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real de lo que pregunta</h6>${h}</div>` : '';
 }
 async function casoPregunta(q) {
     const it = q.item || {};
@@ -1265,7 +1333,7 @@ async function abrirPregunta(id) {
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') +
         `<button class="btn2 amarillo" data-stock style="flex:1">📦 Ver stock real</button></div></div><div id="stockBox"></div>` +
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
-        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div>` +
+        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
         `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta…');
     $('sub').classList.add('open');
@@ -1274,7 +1342,22 @@ async function abrirPregunta(id) {
     const ctxP = contextoDe(q.cuenta, q.usuario.id).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     IA_KEY_ABIERTA = 'preg|' + q.id;
-    if (CAT) precargarStock(artsDePub(it));            // de fondo: stock real de todo el artículo
+    // de fondo: stock real de todo el artículo; primero lo que nombra la pregunta (y se va pintando)
+    (async () => {
+        if (!CAT) await cargarCatalogo().catch(() => {});
+        const arts = artsDePub(it);
+        if (!arts.length || ABIERTA !== 'preg|' + id) return;
+        pintarLoPreguntado(q, arts);
+        const lp = loPreguntado(q, arts);
+        if (lp) {
+            const skus = lp.celdas.filter(e => (lp.cols.includes(e.color) || lp.parecidos.some(p => p.sim.includes(e.color)) || !lp.cols.length) &&
+                (!lp.tls.length || lp.tls.includes(String(e.talle)))).map(e => e.sku).slice(0, 40);
+            let i = 0;
+            await Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); }));
+            if (ABIERTA === 'preg|' + id) pintarLoPreguntado(q, arts);
+        }
+        precargarStock(arts);
+    })();
     if (claveStock()) correrIA(() => casoPregunta(q), txt, IA_KEY_ABIERTA);       // arranca sola (o ya estaba lista)
     $('subIn').onclick = async e => {
         const t = e.target;
