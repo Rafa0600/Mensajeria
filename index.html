@@ -1453,7 +1453,7 @@ function precargarStock(arts) {
     return Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); }));
 }
 // Stock REAL de Ecom del artículo comprado (todos sus colores y talles), como lo arma la PC
-const PREGUNTA_ENVIO = /lleg|demor|tard[aeo]|despach|seguimiento|ma[nñ]ana|cu[aá]ndo|d[oó]nde est|en camino|colecta|correo|retir|horario|no (me )?(vino|lleg)/i;
+const PREGUNTA_ENVIO = /lleg|demor|tard[aeo]|despach|seguimiento|ma[nñ]ana|cu[aá]ndo|d[oó]nde est|en camino|colecta|correo|retir|horario|no (me )?(vino|lleg)|entreg|direcci[oó]n|domicilio/i;
 async function stockReal(arts) {
     const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n)).slice(0, 3);
     const stock_disponible = [], colores_con_stock_por_talle = {};
