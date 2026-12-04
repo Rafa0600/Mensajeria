@@ -233,6 +233,19 @@
         .ia-op { display: block; width: 100%; text-align: left; margin-top: 6px; background: var(--surface-2); border: 1px solid var(--border-bright);
             border-radius: 12px; padding: 9px 11px; color: var(--text); font-size: 13.5px; line-height: 1.4; }
         .ia-op:active { border-color: var(--purple); }
+        .ia-caja { border-radius: 12px; padding: 8px 10px; margin: 6px 0; font-size: 13px; line-height: 1.5; }
+        .ia-caja h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
+        .ia-caja.que { background: rgba(197,139,255,.09); border: 1px solid rgba(197,139,255,.3); }
+        .ia-caja.que h6 { color: var(--purple); }
+        .ia-caja.conv { background: rgba(255,230,0,.06); border: 1px solid rgba(255,230,0,.25); }
+        .ia-caja.conv h6 { color: var(--yellow); }
+        .ia-caja b { color: var(--text); }
+        .ia-opc { display: flex; gap: 8px; align-items: flex-start; margin-top: 7px; }
+        .ia-opc input { width: 22px; height: 22px; margin-top: 10px; accent-color: var(--purple); flex: none; }
+        .ia-opc .ia-op { margin-top: 0; }
+        .ia-op em { display: block; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--purple); margin-bottom: 3px; }
+        .ia-acc { display: flex; gap: 6px; margin-top: 8px; }
+        .ia-duda { background: rgba(64,196,255,.08); border: 1px solid rgba(64,196,255,.3); border-radius: 12px; padding: 8px 10px; margin-top: 6px; font-size: 13px; }
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
             font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
@@ -256,7 +269,7 @@
     </div>
     <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Filtrar: nombre, mensaje o artículo…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <nav class="tabs" id="tabs">
-        <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
+        <button class="tab on" data-t="sinleer">Sin responder<i id="nSin"></i></button>
         <button class="tab" data-t="recientes">Recientes</button>
         <button class="tab" data-t="buscar">Buscar</button>
     </nav>
@@ -466,6 +479,7 @@ async function infoVenta(cuenta, venta) {
     const sid = (o0.shipping || {}).id;
     const ship = sid ? await mlGet(cta, `/api/shipments/${sid}`) : null;
     const res = { orders, ship, nick: (o0.buyer || {}).nickname || '', buyerId: String((o0.buyer || {}).id || ''),
+                  nombre: (o0.buyer || {}).first_name || '',
                   fecha: o0.date_created || '' };
     INFO.set(k, res);
     return res;
@@ -487,6 +501,45 @@ async function mensajesDe(cuenta, venta, marcarLeido = false) {
     return { cta, uid: String(user_id), msgs, estado, maxLargo: maxLargo || 350 };
 }
 
+// ── Pendientes propios de la app ("Sin responder") ───────────────────────────
+// Cada conversación con mensajes sin leer en ML queda anotada en el celu hasta que se le
+// responda (desde acá o desde la PC: si lo último es nuestro, sale sola) o se marque "Listo".
+// "Todo leído desde ahora" = solo cuenta lo que el cliente escriba después de ese momento.
+const PEND_LS = 'mensajes_pendientes_v1', DESDE_LS = 'mensajes_desde_v1';
+const pend = {
+    leer() { try { return JSON.parse(localStorage.getItem(PEND_LS) || '{}'); } catch (e) { return {}; } },
+    guardar(o) { try { localStorage.setItem(PEND_LS, JSON.stringify(o)); } catch (e) {} },
+    desde() { try { return Number(localStorage.getItem(DESDE_LS) || 0); } catch (e) { return 0; } },
+};
+function anotarPendientes(lista) {
+    const o = pend.leer(), ahora = Date.now();
+    lista.forEach(c => { const k = `${c.cuenta}|${c.venta}`; if (!o[k]) o[k] = { cuenta: c.cuenta, venta: c.venta, visto: ahora, listo: 0 }; });
+    for (const k in o) if (ahora - o[k].visto > 20 * 86400000) delete o[k];          // 20 días y se olvida
+    pend.guardar(o);
+}
+function sacarPendiente(cuenta, venta) { const o = pend.leer(); delete o[`${cuenta}|${venta}`]; pend.guardar(o); }
+function marcarListo(cuenta, venta) {
+    const o = pend.leer(), k = `${cuenta}|${venta}`;
+    o[k] = { ...(o[k] || { cuenta, venta, visto: Date.now() }), listo: Date.now() };
+    pend.guardar(o);
+}
+// ¿Se muestra? Solo si lo último lo escribió el cliente, después del "desde" y del "listo"
+function sigueSinResponder(c) {
+    const u = c.ult; if (!u) return true;                    // todavía cargando
+    if (u.yo || u.respondido) return false;
+    const t = new Date(u.fechaCliente || u.fecha).getTime() || 0;
+    const p = pend.leer()[`${c.cuenta}|${c.venta}`];
+    return t > pend.desde() && !(p && p.listo && t <= p.listo);
+}
+function todoLeidoDesdeAhora() {
+    if (!confirm('¿Marcar todo como leído? Desde ahora solo van a aparecer los mensajes NUEVOS que escriban los clientes.')) return;
+    try { localStorage.setItem(DESDE_LS, String(Date.now())); } catch (e) {}
+    pend.guardar({});
+    SINLEER = [];
+    pintar();
+    toast('✓ Listo: desde ahora solo lo nuevo');
+}
+
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 function ultimos(msgs, uid) {
     const txt = m => m.text || (m.message_attachments && m.message_attachments.length ? '📎 Adjunto' : '');
@@ -494,7 +547,7 @@ function ultimos(msgs, uid) {
     if (!u) return null;
     const delCliente = [...msgs].reverse().find(m => String((m.from || {}).user_id) !== uid);
     const base = delCliente || u;
-    return { texto: txt(base), fecha: cuandoMsg(u), yo: !delCliente,
+    return { texto: txt(base), fecha: cuandoMsg(u), yo: !delCliente, fechaCliente: delCliente ? cuandoMsg(delCliente) : '',
              respondido: !!delCliente && String((u.from || {}).user_id) === uid };
 }
 
@@ -503,6 +556,8 @@ let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '', QF = '';
 let ENV_F = '', LEI_F = '', TIPO_F = '';      // tipo: '' | 'flex' | 'correo'          // envío: '' | 'ent' | 'noent' · leído (recientes): '' | 'sin' | 'leid' 
 const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
+let VER_VIEJAS = false;
+const PREG_DIAS = 15;
 let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
 let SINLEER = [];                  // [{cuenta, venta, n, ult:{texto, fecha, yo}, info}]
 let CARGANDO = false, ERRORES = [];
@@ -532,6 +587,10 @@ async function cargarSinLeer() {
             });
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
+    // + las que quedaron anotadas en el celu (leídas en la PC pero sin responder)
+    if (!ERRORES.length || lista.length) anotarPendientes(lista);
+    const ya = new Set(lista.map(c => `${c.cuenta}|${c.venta}`));
+    Object.values(pend.leer()).forEach(p => { if (!ya.has(`${p.cuenta}|${p.venta}`)) lista.push({ cuenta: p.cuenta, venta: p.venta, n: 0, guardada: true }); });
     // los datos de cada una (último mensaje + qué compró), de a 4
     const viejos = new Map(SINLEER.map(c => [`${c.cuenta}|${c.venta}`, c]));
     lista.forEach(c => { const v = viejos.get(`${c.cuenta}|${c.venta}`); if (v) { c.ult = v.ult; c.info = v.info; } });
@@ -545,6 +604,7 @@ async function cargarSinLeer() {
                 const [info, m] = await Promise.all([infoVenta(c.cuenta, c.venta), mensajesDe(c.cuenta, c.venta)]);
                 c.info = info;
                 c.ult = ultimos(m.msgs, m.uid);
+                if (c.ult && (c.ult.yo || c.ult.respondido)) sacarPendiente(c.cuenta, c.venta);   // ya se respondió
             } catch (e) {}
             pintar();
         }
@@ -579,7 +639,7 @@ function tarjeta(c, sinleer) {
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
-        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
+        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (sinleer && c.guardada ? `<span class="cv-sl" style="color:var(--muted-2)">leído, sin responder</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
         (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
         `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span class="tx">${esc(resumen)}</span>` +
         (ult && ult.respondido ? `<span class="resp">✓ respondiste</span>` : '') +
@@ -588,10 +648,10 @@ function tarjeta(c, sinleer) {
 function pintar() {
     const m = $('main');
     const pasa = c => !FILTRO || c.cuenta === FILTRO;
-    const nSin = SINLEER.filter(pasa).length;
+    const nSin = SINLEER.filter(pasa).filter(sigueSinResponder).length;
     $('nSin').textContent = nSin || '';
     $('nSecMsg').textContent = nSin || '';
-    $('nSecPreg').textContent = PREG.filter(pasa).length || '';
+    $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
     $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
     $('qfBox').classList.toggle('oculto', SECCION === 'mensajes' && TAB === 'buscar');
     document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
@@ -609,10 +669,11 @@ function pintar() {
     }
     if (TAB === 'sinleer') {
         if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
-        const l = SINLEER.filter(pasa);
-        if (!l.length) html += CARGANDO ? '<div class="cargando">Buscando mensajes sin leer…</div>'
-            : '<div class="vacio"><big>✅</big>No hay mensajes sin leer.</div>';
-        else html += l.map(c => tarjeta(c, true)).join('');
+        const l = SINLEER.filter(pasa).filter(sigueSinResponder);
+        if (!l.length) html += CARGANDO ? '<div class="cargando">Buscando mensajes sin responder…</div>'
+            : '<div class="vacio"><big>✅</big>No hay mensajes sin responder.</div>';
+        else html += l.map(c => tarjeta(c, true)).join('') +
+            `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído desde ahora</button>`;
     } else if (TAB === 'recientes') {
         const l = recientes.leer().filter(pasa);
         html += l.length ? l.map(c => tarjeta(c, false)).join('')
@@ -719,7 +780,9 @@ function pintarPreguntas() {
     let html = '';
     if (PREG_FALTA_APP) html += `<div class="aviso-app">❓ Para ver y responder las preguntas falta conectar la app de Mercado Libre "Mikra Mensajes" (en Mikra la app de siempre no tiene permiso de preguntas).</div>`;
     if (PREG_ERR) html += `<div class="error">😕 ${esc(PREG_ERR)} Tocá ↻.</div>`;
-    const l = PREG.filter(pasa);
+    const limite = Date.now() - PREG_DIAS * 86400000;
+    const todas = PREG.filter(pasa), viejas = todas.filter(q => new Date(q.fecha).getTime() < limite);
+    const l = VER_VIEJAS ? todas : todas.filter(q => new Date(q.fecha).getTime() >= limite);
     if (!l.length) html += PREG_CARGANDO ? '<div class="cargando">Buscando preguntas sin responder…</div>'
         : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.</div>');
     html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} sinleer" data-preg="${esc(q.id)}">` +
@@ -727,6 +790,8 @@ function pintarPreguntas() {
         `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span></div>` +
         `<div class="cv-msg">${esc(q.texto)}</div>` +
         `<div class="preg-item">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span>${esc(q.item.titulo || q.item.id)}</span></div></div>`).join('');
+    if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
+        ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
     $('main').innerHTML = html;
 }
 // Lo que hay de la publicación, por color: "Negro: S M ~~L~~ XL"
@@ -788,23 +853,76 @@ function compositorHTML(max, placeholder, extra) {
 }
 function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(140, Math.max(46, t.scrollHeight + 2)) + 'px'; }
 const alFondo = () => { const c = $('cuerpo'); if (c) c.scrollTop = c.scrollHeight; };
-async function correrIA(datosFn, txt, contador) {
+// "Etiqueta: dato" → <b>Etiqueta:</b> dato
+const renglon = t => { const m = String(t).match(/^([^:]{2,22}):\s*(.*)$/); return m ? `<b>${esc(m[1])}:</b> ${esc(m[2])}` : esc(t); };
+async function correrIA(datosFn, txt) {
     const out = $('iaOut'), b = $('iaBtn');
     b.disabled = true; b.textContent = '🤖 Pensando…';
-    out.innerHTML = '<div class="cargando">🤖 Pensando respuestas…</div>';
+    out.innerHTML = '<div class="cargando">🤖 Mirando la conversación y el stock real…</div>';
     alFondo();
-    try {
-        const d = await sugerirIA(await datosFn(), $('iaNota').value.trim());
-        out.innerHTML = `<div class="ia">` + (d.resumen ? `<div class="ia-res">🧠 ${esc(d.resumen)}</div>` : '') +
-            d.opciones.map((o, k) => `<button class="ia-op" data-op="${k}">${esc(o)}</button>`).join('') +
-            `<div class="ayuda">Tocá una y queda escrita abajo para corregirla antes de mandar.</div></div>`;
-        out.onclick = e => {
-            const op = e.target.closest('[data-op]'); if (!op) return;
-            txt.value = d.opciones[+op.dataset.op]; txt.dispatchEvent(new Event('input'));
+    let caso;
+    const pintarRes = d => {
+        out.innerHTML = `<div class="ia">` +
+            ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(renglon).join('<br>')}</div>` : '') +
+            ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(renglon).join('<br>')}</div>` : '') +
+            (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b> — elegí la respuesta que corresponde:</div>` : '') +
+            d.opciones.map((o, k) => `<div class="ia-opc">${d.opciones.length > 1 ? `<input type="checkbox" data-sel="${k}" title="Marcar para combinar">` : ''}` +
+                `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)} · ${o.texto.length}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
+            (d.opciones.length > 1 ? `<div class="ia-acc"><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar marcadas</button></div>` : '') +
+            `<div class="ayuda">Tocá una y queda escrita abajo para corregirla antes de mandar.${d.opciones.length > 1 ? ' Marcá 2 o más ☑ y combinalas en una.' : ''}</div></div>`;
+        out.onchange = () => { const cb = out.querySelector('[data-combinar]'); if (cb) cb.disabled = out.querySelectorAll('[data-sel]:checked').length < 2; };
+        out.onclick = async e => {
+            const op = e.target.closest('[data-op]');
+            if (op) { txt.value = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return; }
+            const cb = e.target.closest('[data-combinar]');
+            if (!cb) return;
+            const sel = [...out.querySelectorAll('[data-sel]:checked')].map(x => d.opciones[+x.dataset.sel].texto);
+            cb.disabled = true; cb.textContent = '🔀 Combinando…';
+            try {
+                const r = await sugerirIA({ ...caso, combinar: sel }, $('iaNota').value.trim());
+                if (r.opciones[0]) { txt.value = r.opciones[0].texto; txt.dispatchEvent(new Event('input')); toast('✓ Combinada: quedó escrita abajo'); }
+            } catch (err) { toast('No se pudo combinar: ' + (err.message || err)); }
+            cb.disabled = false; cb.textContent = '🔀 Combinar marcadas';
         };
         alFondo();
+    };
+    try {
+        caso = await datosFn();
+        pintarRes(await sugerirIA(caso, $('iaNota').value.trim()));
     } catch (e) { out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
     b.disabled = false; b.textContent = '🤖 Sugerir';
+}
+// De fondo, al abrir una conversación: el stock real de TODO el artículo (para la IA y la grilla)
+function precargarStock(arts) {
+    const skus = [...new Set(arts.map(a => a.n))].flatMap(n => grillaDe(n).vs.map(e => e.sku)).slice(0, 200);
+    let i = 0;
+    Array.from({ length: 6 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); });
+}
+// Stock REAL de Ecom del artículo comprado (todos sus colores y talles), como lo arma la PC
+const PREGUNTA_ENVIO = /lleg|demor|tard[aeo]|despach|seguimiento|ma[nñ]ana|cu[aá]ndo|d[oó]nde est|en camino|colecta|correo|retir|horario|no (me )?(vino|lleg)/i;
+async function stockReal(arts) {
+    const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n)).slice(0, 3);
+    const stock_disponible = [], colores_con_stock_por_talle = {};
+    for (const n of titulos) {
+        const g = grillaDe(n);
+        const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c));
+        // se espera solo el color que compró (rápido); el resto ya se fue trayendo de fondo
+        // al abrir la conversación (precargarStock) y, si no llegó, va el de la nube
+        const skus = g.vs.filter(e => compCol.has(e.color)).map(e => e.sku);
+        let i = 0;
+        await Promise.all(Array.from({ length: 8 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); }));
+        const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+        const por_color = {}, por_talle = {};
+        g.colores.forEach(c => {
+            const ts = g.talles.map(t => g.celda(c, t)).filter(Boolean);
+            if (compCol.has(c) || ts.some(e => num(e) > 0)) por_color[c] = ts.filter(e => compCol.has(c) || num(e) > 0).map(e => `T${e.talle}: ${num(e)}`).join(', ');
+            ts.forEach(e => { if (num(e) > 0) (por_talle[e.talle] = por_talle[e.talle] || []).push(c); });
+        });
+        stock_disponible.push({ articulo: n, por_color });
+        colores_con_stock_por_talle[n] = por_talle;
+    }
+    return titulos.length ? { stock_disponible, colores_con_stock_por_talle }
+        : { aviso: 'No se pudo leer el stock: no afirmes disponibilidad.' };
 }
 async function abrirPregunta(id) {
     const q = PREG.find(x => String(x.id) === String(id)); if (!q) return;
@@ -833,9 +951,15 @@ async function abrirPregunta(id) {
     $('subIn').onclick = async e => {
         const t = e.target;
         if (t.closest('[data-cerrar]')) return history.back();
-        if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'pregunta', pregunta: q.texto, usuario: q.usuario.nick, anteriores,
-            item: { titulo: it.titulo, precio: it.precio, variantes: it.variantes, ficha: it.ficha, envio_gratis: it.envio_gratis, flex: it.flex },
-            ...histParaIA(await ctxP) }), txt);
+        if (t.closest('#iaBtn')) return correrIA(async () => {
+            const por = {};
+            (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
+            return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
+                otras_preguntas_suyas_ahora: anteriores,
+                publicacion: { titulo: it.titulo, precio: it.precio, ficha: it.ficha, envio_gratis: it.envio_gratis,
+                    envio: it.flex ? 'Flex (moto) y correo' : 'Correo' },
+                stock_por_color_con_stock: por, ...histParaIA(await ctxP) };
+        }, txt);
         if (t.closest('#msgEnviar')) {
             const texto = txt.value.trim();
             if (!texto) return toast('Escribí la respuesta');
@@ -921,6 +1045,7 @@ async function abrirConversacion(cuenta, venta) {
     recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
         resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est, tipo });
     alFondo();
+    if (activa) precargarStock(arts);
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
 
@@ -932,12 +1057,20 @@ async function abrirConversacion(cuenta, venta) {
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
-        if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'mensaje', comprador: info.nick,
-            ...histParaIA(await contextoDe(cuenta, buyerId).catch(() => null)),
-            envio: est.txt, tipo_de_envio: tipo ? tipo.ia : '', compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
-            stock_del_articulo: stockParaIA(arts),
-            conversacion: msgs.slice(-15).map(m => ({ de: String((m.from || {}).user_id) === uid ? 'vendedor' : 'comprador',
-                texto: m.text || '(adjunto)', fecha: cuando(cuandoMsg(m)) })) }), txt);
+        if (t.closest('#iaBtn')) return correrIA(async () => {
+            const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+            const esMio = m => String((m.from || {}).user_id) === uid;
+            const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
+            const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
+            const [stock, ctx] = await Promise.all([stockReal(arts), contextoDe(cuenta, buyerId).catch(() => null)]);
+            return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
+                conversacion: msgs.slice(-30).map(m => `[${cuando(cuandoMsg(m))}] ${esMio(m) ? 'VENDEDOR' : 'COMPRADOR'}: ${(m.text || '').trim() || '(adjunto)'}`),
+                charla_en_curso: msgs.some(m => esMio(m) && diaDe(m) === hoy),
+                compro: arts.map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`),
+                envio: preguntoEnvio ? { estado: est.txt, tipo: tipo ? tipo.ia : '' } : { estado: est.txt },
+                comprador_pregunto_por_envio: preguntoEnvio,
+                ...stock, ...histParaIA(ctx) };
+        }, txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
             if (!texto) return toast('Escribí el mensaje');
@@ -977,14 +1110,6 @@ function grillaDe(titulo) {
     const talles = [...new Set(vs.map(e => e.talle))].sort((a, b) => talleOrden(a) - talleOrden(b));
     const idx = new Map(vs.map(e => [`${e.color}|${e.talle}`, e]));
     return { vs, colores, talles, celda: (c, t) => idx.get(`${c}|${t}`) };
-}
-function stockParaIA(arts) {
-    const out = {};
-    [...new Set(arts.map(a => a.n))].slice(0, 3).forEach(n => {
-        const g = grillaDe(n);
-        out[n] = g.vs.map(e => { const v = ECOM_VIVO.get(e.sku); return { color: e.color, talle: e.talle, disponibles: v ? v[1] : e.stock }; });
-    });
-    return out;
 }
 function mostrarStock(arts, btn) {
     const box = $('stockBox');
@@ -1029,7 +1154,8 @@ function mostrarStock(arts, btn) {
 async function marcarLeido(cuenta, venta, btn, callado) {
     if (btn) { btn.disabled = true; btn.textContent = 'Marcando…'; }
     try {
-        await mensajesDe(cuenta, venta, true);                      // pedirlos marcando leído (ML)
+        marcarListo(cuenta, venta);                                // en la app: listo
+        await mensajesDe(cuenta, venta, true);                      // y en ML: leído
         SINLEER = SINLEER.filter(c => !(c.cuenta === cuenta && c.venta === venta));
         if (btn) { btn.textContent = '✓ Leído'; }
         if (!callado) toast('✓ Marcado como leído');
@@ -1062,6 +1188,8 @@ new MutationObserver(() => { if ($('sub').classList.contains('open')) document.b
 window.addEventListener('popstate', () => { if ($('sub').classList.contains('open')) cerrarSub(); });
 $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
 $('main').addEventListener('click', e => {
+    if (e.target.closest('[data-todoleido]')) return todoLeidoDesdeAhora();
+    if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     const fe = e.target.closest('[data-env]'), fl = e.target.closest('[data-lei]');
     if (fe) { ENV_F = fe.dataset.env; return pintar(); }
     const ft = e.target.closest('[data-tipo]');
