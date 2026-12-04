@@ -725,10 +725,10 @@ function pedirClaveStock(mal) {
         document.body.appendChild(o); setTimeout(() => inp.focus(), 60);
     });
 }
-async function fetchConClave(url, opts = {}) {
+async function fetchConClave(url, opts = {}, ms = 30000) {
     for (let i = 0; i < 4; i++) {
         if (!claveStock()) { if (!(await pedirClaveStock(i > 0))) throw new Error('Sin clave: no se mandó nada'); }
-        const r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Clave': claveStock() } }, 30000);
+        const r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Clave': claveStock() } }, ms);
         if (r.status !== 401) return r;
         guardarClaveStock('');
         if (!(await pedirClaveStock(true))) throw new Error('Sin clave: no se mandó nada');
@@ -836,8 +836,9 @@ const histParaIA = d => d ? {
     compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, estado: c.estado, reclamo: c.reclamo, articulos: c.articulos })),
 } : {};
 async function sugerirIA(datos, nota) {
+    // la IA piensa antes de escribir: 20–50 s (antes se cortaba a los 30 s y daba error)
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-sugerir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...datos, nota: nota || '' }) });
+        body: JSON.stringify({ ...datos, nota: nota || '' }) }, 110000);
     const d = await r.json().catch(() => null);
     if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
     return d;
@@ -858,7 +859,7 @@ const renglon = t => { const m = String(t).match(/^([^:]{2,22}):\s*(.*)$/); retu
 async function correrIA(datosFn, txt) {
     const out = $('iaOut'), b = $('iaBtn');
     b.disabled = true; b.textContent = '🤖 Pensando…';
-    out.innerHTML = '<div class="cargando">🤖 Mirando la conversación y el stock real…</div>';
+    out.innerHTML = '<div class="cargando">🤖 Mirando la conversación y el stock real… (tarda unos 30 segundos)</div>';
     alFondo();
     let caso;
     const pintarRes = d => {
