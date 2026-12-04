@@ -154,6 +154,10 @@
             font-size: 12.5px; font-weight: 600; padding: 0 12px; }
         .chipf.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255,230,0,.07); }
         .cv-sl { font-size: 10.5px; font-weight: 700; color: var(--yellow); flex: none; }
+        .tipo { font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 6px; flex: none; letter-spacing: .3px; }
+        .tipo.flex { color: #04120a; background: var(--green); }
+        .tipo.correo { color: #1a1000; background: var(--orange); }
+        .tipo.full { color: #fff; background: var(--purple); }
         @keyframes sube { from { transform: translateY(30px); opacity: 0; } }
         .sub-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
         .sub-hd b { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -424,6 +428,14 @@ function articulosDe(orders) {
     }));
     return [...grupos.values()].sort((a, b) => a.n.localeCompare(b.n, 'es') || a.c.localeCompare(b.c, 'es') || talleOrden(a.t) - talleOrden(b.t));
 }
+// Flex / Correo (colecta o despacho) / Full, según el tipo de logística del envío
+function tipoEnvio(ship) {
+    const lt = ship && ship.logistic_type;
+    if (!lt) return null;
+    if (lt === 'self_service') return { txt: '🏍 FLEX', cls: 'flex', ia: 'Flex (moto, entrega en el día o al siguiente)' };
+    if (lt === 'fulfillment') return { txt: 'FULL', cls: 'full', ia: 'Full (lo despacha Mercado Libre desde su depósito)' };
+    return { txt: '📮 CORREO', cls: 'correo', ia: 'Correo / colecta de Mercado Libre' };
+}
 function estadoEnvio(ship, order) {
     if (!ship) return order && order.status === 'cancelled' ? { txt: 'Cancelada', cls: 'bad' } : { txt: '', cls: '' };
     const st = ship.status, sub = ship.substatus;
@@ -488,7 +500,7 @@ function ultimos(msgs, uid) {
 
 // ── Estado de la app ─────────────────────────────────────────────────────────
 let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '', QF = '';
-let ENV_F = '', LEI_F = '';         // envío: '' | 'ent' | 'noent' · leído (recientes): '' | 'sin' | 'leid' 
+let ENV_F = '', LEI_F = '', TIPO_F = '';      // tipo: '' | 'flex' | 'correo'          // envío: '' | 'ent' | 'noent' · leído (recientes): '' | 'sin' | 'leid' 
 const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
 let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
@@ -499,7 +511,7 @@ const recientes = {
     leer() { try { return JSON.parse(localStorage.getItem(RECIENTES_LS) || '[]'); } catch (e) { return []; } },
     poner(c) {
         const a = recientes.leer().filter(x => !(x.cuenta === c.cuenta && x.venta === c.venta));
-        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null });
+        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null, tipo: c.tipo || null });
         try { localStorage.setItem(RECIENTES_LS, JSON.stringify(a.slice(0, 80))); } catch (e) {}
     },
 };
@@ -553,6 +565,9 @@ function tarjeta(c, sinleer) {
     const resumen = arts.length ? arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') : (c.resumen || '');
     if (!pasaQF(nick, ult && ult.texto, resumen, c.venta)) return '';
     const estT = est.txt || (c.est && c.est.txt) || '';
+    const tipo = tipoEnvio(info.ship) || c.tipo || null;
+    if (TIPO_F === 'flex' && (!tipo || tipo.cls !== 'flex')) return '';
+    if (TIPO_F === 'correo' && (!tipo || tipo.cls !== 'correo')) return '';
     if (ENV_F === 'ent' && estT !== 'Entregado') return '';
     if (ENV_F === 'noent' && (!estT || estT === 'Entregado')) return '';
     const noLeida = !sinleer && SINLEER.some(x => x.cuenta === c.cuenta && x.venta === c.venta);
@@ -561,6 +576,7 @@ function tarjeta(c, sinleer) {
     if (!est.txt && c.est) { est.txt = c.est.txt; est.cls = c.est.cls; }
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
+        (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
@@ -587,7 +603,8 @@ function pintar() {
     }
     const chip = (grupo, v, txt, actual) => `<button class="chipf ${actual === v ? 'on' : ''}" data-${grupo}="${v}">${txt}</button>`;
     if (TAB !== 'buscar') {
-        html += `<div class="chips">` + chip('env', '', 'Todas', ENV_F) + chip('env', 'ent', '📦 Entregadas', ENV_F) + chip('env', 'noent', '🚚 Sin entregar', ENV_F) +
+        html += `<div class="chips">` + chip('tipo', '', 'Todas', TIPO_F) + chip('tipo', 'flex', '🏍 Flex', TIPO_F) + chip('tipo', 'correo', '📮 Correo', TIPO_F) + `</div>` +
+            `<div class="chips">` + chip('env', '', 'Todas', ENV_F) + chip('env', 'ent', '📦 Entregadas', ENV_F) + chip('env', 'noent', '🚚 Sin entregar', ENV_F) +
             (TAB === 'recientes' ? `<span style="width:8px"></span>` + chip('lei', '', 'Todas', LEI_F) + chip('lei', 'sin', '● Sin leer', LEI_F) + chip('lei', 'leid', '✓ Leídas', LEI_F) : '') + `</div>`;
     }
     if (TAB === 'sinleer') {
@@ -800,6 +817,8 @@ async function abrirPregunta(id) {
         `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
         `<span style="-webkit-line-clamp:3"><b style="color:var(--text)">${esc(it.titulo || it.id)}</b>${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
+        `<div style="display:flex;gap:6px;margin-top:6px">${it.flex ? '<span class="tipo flex">🏍 TIENE FLEX</span>' : '<span class="tipo correo">📮 SOLO CORREO</span>'}` +
+        `${it.envio_gratis ? '<span class="est ok">Envío gratis</span>' : ''}</div>` +
         tablaVariantes(it) +
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none;margin-top:6px" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') + `</div>` +
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
@@ -852,12 +871,14 @@ async function abrirConversacion(cuenta, venta) {
     const { uid, msgs, estado, maxLargo } = r;
     const arts = articulosDe(info.orders);
     const est = estadoEnvio(info.ship, info.orders[0]);
+    const tipo = tipoEnvio(info.ship);
     const sinLeer = SINLEER.find(c => c.cuenta === cuenta && c.venta === venta);
     const nNuevos = sinLeer ? sinLeer.n : 0;
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
 
     const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
+        (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="">` : '<div class="sinf">👕</div>'}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span>${esc(a.c)}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -898,7 +919,7 @@ async function abrirConversacion(cuenta, venta) {
         `<div id="iaOut"></div>`;
     si.innerHTML = si.innerHTML.replace('<div class="sub-sub">', '<div class="cuerpo" id="cuerpo"><div class="sub-sub">') + `</div>` + escribir;
     recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
-        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est });
+        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est, tipo });
     alFondo();
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
@@ -913,7 +934,7 @@ async function abrirConversacion(cuenta, venta) {
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'mensaje', comprador: info.nick,
             ...histParaIA(await contextoDe(cuenta, buyerId).catch(() => null)),
-            envio: est.txt, compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
+            envio: est.txt, tipo_de_envio: tipo ? tipo.ia : '', compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
             stock_del_articulo: stockParaIA(arts),
             conversacion: msgs.slice(-15).map(m => ({ de: String((m.from || {}).user_id) === uid ? 'vendedor' : 'comprador',
                 texto: m.text || '(adjunto)', fecha: cuando(cuandoMsg(m)) })) }), txt);
@@ -1043,6 +1064,8 @@ $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.bac
 $('main').addEventListener('click', e => {
     const fe = e.target.closest('[data-env]'), fl = e.target.closest('[data-lei]');
     if (fe) { ENV_F = fe.dataset.env; return pintar(); }
+    const ft = e.target.closest('[data-tipo]');
+    if (ft) { TIPO_F = ft.dataset.tipo; return pintar(); }
     if (fl) { LEI_F = fl.dataset.lei; return pintar(); }
     const c = e.target.closest('.conv');
     if (!c) return;
