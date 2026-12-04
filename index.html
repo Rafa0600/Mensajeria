@@ -246,6 +246,22 @@
         .ia-op em { display: block; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--purple); margin-bottom: 3px; }
         .ia-acc { display: flex; gap: 6px; margin-top: 8px; }
         .ia-duda { background: rgba(64,196,255,.08); border: 1px solid rgba(64,196,255,.3); border-radius: 12px; padding: 8px 10px; margin-top: 6px; font-size: 13px; }
+        /* cartel de confirmar (en vez del confirm() de Chrome) */
+        .conf { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.72); display: flex; align-items: flex-end;
+            justify-content: center; animation: fundido .15s ease-out; }
+        @keyframes fundido { from { opacity: 0; } }
+        .conf-in { width: 100%; max-width: 560px; background: var(--surface); border-radius: 22px 22px 0 0; border-top: 1px solid var(--border-bright);
+            padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); animation: sube .2s ease-out; max-height: 92dvh; display: flex; flex-direction: column; }
+        .conf-hd { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted-2); margin-bottom: 12px; }
+        .conf-hd b { color: var(--text); }
+        .conf-msg { flex: 1; min-height: 0; overflow-y: auto; background: rgba(255,230,0,.1); border: 1px solid rgba(255,230,0,.35);
+            border-radius: 18px 18px 6px 18px; padding: 14px 16px; font-size: 19px; line-height: 1.45; white-space: pre-wrap;
+            overflow-wrap: anywhere; color: var(--text); }
+        .conf-pie { font-size: 12px; color: var(--muted); margin: 8px 4px 14px; font-family: 'Space Mono', monospace; }
+        .conf-bt { display: flex; gap: 10px; }
+        .conf-bt button { flex: 1; height: 56px; border-radius: 16px; font-size: 17px; font-weight: 700; border: 1px solid var(--border-bright); }
+        .conf-bt .editar { background: var(--surface-2); color: var(--text); }
+        .conf-bt .si { flex: 1.4; background: var(--yellow); color: #000; border: none; font-size: 18px; }
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
             font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
@@ -735,6 +751,24 @@ async function fetchConClave(url, opts = {}, ms = 30000) {
     }
     throw new Error('Clave incorrecta: no se mandó nada');
 }
+// Cartel lindo para confirmar el envío: el mensaje grande, "✓ Enviar" o "✏️ Editar"
+function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '✓ Enviar' }) {
+    return new Promise(res => {
+        const o = document.createElement('div');
+        o.className = 'conf';
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).toUpperCase())}</span>` +
+            `<span>¿Mandarle ${esc(que)} a <b>${esc(para || 'el comprador')}</b>?</span></div>` +
+            `<div class="conf-msg">${esc(texto)}</div><div class="conf-pie">${texto.length} caracteres · así le llega en Mercado Libre</div>` +
+            `<div class="conf-bt"><button class="editar" data-no>✏️ Editar</button><button class="si" data-si>${esc(boton)}</button></div></div>`;
+        const fin = v => { o.remove(); res(v); };
+        o.onclick = e => {
+            if (e.target.closest('[data-si]')) return fin(true);
+            if (e.target.closest('[data-no]') || e.target === o) return fin(false);
+        };
+        document.body.appendChild(o);
+        o.querySelector('[data-si]').focus();
+    });
+}
 async function mandarMensaje(cuenta, venta, texto, buyerId) {
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-mensaje`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, buyer_id: buyerId || '' }) });
@@ -964,7 +998,7 @@ async function abrirPregunta(id) {
         if (t.closest('#msgEnviar')) {
             const texto = txt.value.trim();
             if (!texto) return toast('Escribí la respuesta');
-            if (!confirm(`¿Responder a ${q.usuario.nick || 'esta pregunta'}?\n\n${texto}`)) return;
+            if (!(await confirmarEnvio({ cuenta: q.cuenta, para: q.usuario.nick, texto, que: 'esta respuesta', boton: '✓ Responder' }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
                 const r = await fetchConClave(`${ECOMM_PROXY}/ml-respuesta`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -981,10 +1015,10 @@ async function abrirPregunta(id) {
 
 // ── Abrir una conversación ───────────────────────────────────────────────────
 let ABIERTA = null;
-async function abrirConversacion(cuenta, venta) {
+async function abrirConversacion(cuenta, venta, recargar) {
     ABIERTA = `${cuenta}|${venta}`;
     const sub = $('sub'), si = $('subIn');
-    history.pushState({ conv: true }, '');
+    if (!recargar) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
     const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}">${esc(cuenta.toUpperCase())}</span><b>${esc(nick || 'Conversación')}</b>` +
         `<button class="hdr-btn" data-recargar title="Actualizar">↻</button><button class="hdr-btn" data-cerrar>✕</button></div>`;
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
@@ -1053,7 +1087,7 @@ async function abrirConversacion(cuenta, venta) {
     si.onclick = async e => {
         const t = e.target;
         if (t.closest('[data-cerrar]')) return history.back();
-        if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta); }
+        if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
@@ -1075,14 +1109,16 @@ async function abrirConversacion(cuenta, venta) {
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
             if (!texto) return toast('Escribí el mensaje');
-            if (!confirm(`¿Mandarle este mensaje a ${info.nick || 'el comprador'}?\n\n${texto}`)) return;
+            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
                 await mandarMensaje(cuenta, venta, texto, buyerId);
                 toast('✓ Mensaje enviado');
+                $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
                 await marcarLeido(cuenta, venta, null, true);          // si respondiste, ya lo leíste
                 await sleep(1200);
-                if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta);
+                // se recarga la conversación: queda a la vista el mensaje enviado
+                if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta, true);
             } catch (err) {
                 b.disabled = false; b.textContent = '➤';
                 toast('No se pudo mandar: ' + (err.message || err), 7000);
