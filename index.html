@@ -40,6 +40,11 @@
         .hdr-btn.girando { animation: gira .8s linear infinite; }
         @keyframes gira { to { transform: rotate(360deg); } }
         .filtros { display: flex; gap: 6px; margin: 12px auto 8px; }
+        .qf { max-width: 680px; margin: 0 auto 8px; }
+        .qf input { width: 100%; height: 38px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); padding: 0 12px; font-size: 14.5px; outline: none; }
+        .qf input:focus { border-color: var(--yellow); }
+        .qf.oculto { display: none; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
         .fil.on { color: #000; background: var(--yellow); border-color: var(--yellow); }
@@ -90,7 +95,8 @@
         .cv-msg.yo::before { content: 'Vos: '; color: var(--yellow); font-weight: 600; }
         .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
-        .cv-pie span { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cv-pie .tx { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .resp { font-size: 10.5px; font-weight: 700; color: var(--green); flex: none; }
         .est { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; flex: none; }
         .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
@@ -166,6 +172,15 @@
         .var-tabla { font-size: 12px; color: var(--muted-2); line-height: 1.6; margin: 6px 2px 0; }
         .var-tabla b { color: var(--text); font-weight: 600; }
         .var-tabla .sin { color: var(--red); text-decoration: line-through; }
+        .hist { margin-top: 8px; background: var(--surface-2); border-radius: 12px; padding: 8px 10px; font-size: 12.5px; }
+        .hist h5 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); margin: 2px 0 5px; font-weight: 700; }
+        .hist .h-it { padding: 5px 0; border-top: 1px solid var(--border); line-height: 1.4; }
+        .hist .h-it:first-of-type { border-top: none; }
+        .hist .h-f { color: var(--muted); font-size: 11px; }
+        .hist .h-r { color: var(--green); }
+        .hist .h-rec { color: var(--orange); font-weight: 700; }
+        details.vars summary { font-size: 12.5px; color: var(--blue); cursor: pointer; margin-top: 6px; list-style: none; font-weight: 600; }
+        details.vars summary::-webkit-details-marker { display: none; }
         /* ── IA ── */
         .ia { margin-top: 8px; }
         .ia-fila { display: flex; gap: 6px; }
@@ -197,6 +212,7 @@
         <button class="fil Mikra" data-c="Mikra">Mikra</button>
         <button class="fil Chaya" data-c="Chaya">Chaya</button>
     </div>
+    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Filtrar: nombre, mensaje o artículo…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <nav class="tabs" id="tabs">
         <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
         <button class="tab" data-t="recientes">Recientes</button>
@@ -421,8 +437,21 @@ async function mensajesDe(cuenta, venta, marcarLeido = false) {
     return { cta, uid: String(user_id), msgs, estado, maxLargo: maxLargo || 350 };
 }
 
+// Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
+function ultimos(msgs, uid) {
+    const txt = m => m.text || (m.message_attachments && m.message_attachments.length ? '📎 Adjunto' : '');
+    const u = msgs[msgs.length - 1];
+    if (!u) return null;
+    const delCliente = [...msgs].reverse().find(m => String((m.from || {}).user_id) !== uid);
+    const base = delCliente || u;
+    return { texto: txt(base), fecha: cuandoMsg(u), yo: !delCliente,
+             respondido: !!delCliente && String((u.from || {}).user_id) === uid };
+}
+
 // ── Estado de la app ─────────────────────────────────────────────────────────
-let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '';
+let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '', QF = '';
+const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
 let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
 let SINLEER = [];                  // [{cuenta, venta, n, ult:{texto, fecha, yo}, info}]
 let CARGANDO = false, ERRORES = [];
@@ -464,9 +493,7 @@ async function cargarSinLeer() {
             try {
                 const [info, m] = await Promise.all([infoVenta(c.cuenta, c.venta), mensajesDe(c.cuenta, c.venta)]);
                 c.info = info;
-                const u = m.msgs[m.msgs.length - 1];
-                if (u) c.ult = { texto: u.text || (u.message_attachments && u.message_attachments.length ? '📎 Adjunto' : ''), fecha: cuandoMsg(u),
-                                 yo: String((u.from || {}).user_id) === m.uid };
+                c.ult = ultimos(m.msgs, m.uid);
             } catch (e) {}
             pintar();
         }
@@ -485,13 +512,15 @@ function tarjeta(c, sinleer) {
     const ult = c.ult;
     const fotos = arts.slice(0, 3).map(a => a.img ? `<img src="${esc(a.img)}" loading="lazy" alt="">` : '').join('');
     const resumen = arts.length ? arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') : (c.resumen || '');
+    if (!pasaQF(nick, ult && ult.texto, resumen, c.venta)) return '';
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + `</div>` +
         (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
-        `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span>${esc(resumen)}</span>` +
+        `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span class="tx">${esc(resumen)}</span>` +
+        (ult && ult.respondido ? `<span class="resp">✓ respondiste</span>` : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</div></div>`;
 }
 function pintar() {
@@ -502,6 +531,7 @@ function pintar() {
     $('nSecMsg').textContent = nSin || '';
     $('nSecPreg').textContent = PREG.filter(pasa).length || '';
     $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
+    $('qfBox').classList.toggle('oculto', SECCION === 'mensajes' && TAB === 'buscar');
     document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
     if (SECCION === 'preguntas') return pintarPreguntas();
     let html = '';
@@ -624,7 +654,7 @@ function pintarPreguntas() {
     const l = PREG.filter(pasa);
     if (!l.length) html += PREG_CARGANDO ? '<div class="cargando">Buscando preguntas sin responder…</div>'
         : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.</div>');
-    html += l.map(q => `<div class="conv ${esc(q.cuenta)} sinleer" data-preg="${esc(q.id)}">` +
+    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} sinleer" data-preg="${esc(q.id)}">` +
         `<div class="cv-top"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span></div>` +
         `<div class="cv-msg">${esc(q.texto)}</div>` +
@@ -637,11 +667,41 @@ function tablaVariantes(it) {
     if (!vs.length) return it.disponibles != null ? `<div class="var-tabla">Disponibles: <b>${esc(it.disponibles)}</b></div>` : '';
     const porColor = new Map();
     vs.forEach(v => { const k = v.color || '—'; if (!porColor.has(k)) porColor.set(k, []); porColor.get(k).push(v); });
-    return `<div class="var-tabla">` + [...porColor].map(([c, l]) => `<b>${esc(c)}:</b> ` +
+    const conStock = vs.filter(v => v.disponibles > 0).length;
+    return `<details class="vars"><summary>📦 Talles y colores · ${conStock} de ${vs.length} con stock ▸</summary><div class="var-tabla">` + [...porColor].map(([c, l]) => `<b>${esc(c)}:</b> ` +
         l.sort((a, b) => talleOrden(a.talle) - talleOrden(b.talle))
          .map(v => v.disponibles > 0 ? esc(v.talle || '·') : `<span class="sin">${esc(v.talle || '·')}</span>`).join(' ')).join('<br>') +
-        `<br><span style="font-size:11px">tachado = sin stock en la publicación</span></div>`;
+        `<br><span style="font-size:11px">tachado = sin stock en la publicación</span></div></details>`;
 }
+const CTX = new Map();      // "cuenta|usuario" → historial
+async function contextoDe(cuenta, usuario) {
+    const k = `${cuenta}|${usuario}`;
+    if (!usuario) return null;
+    if (CTX.has(k)) return CTX.get(k);
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-contexto?cuenta=${cuenta.toLowerCase()}&usuario=${encodeURIComponent(usuario)}`);
+    const d = await r.json().catch(() => null);
+    if (!d || !d.ok) return null;
+    CTX.set(k, d);
+    return d;
+}
+function histHTML(d, nick, sinPregunta) {
+    if (!d) return '';
+    const preg = (d.preguntas || []).filter(p => String(p.id) !== String(sinPregunta || ''));
+    const comp = d.compras || [];
+    if (!preg.length && !comp.length) return `<div class="hist"><h5>🕘 Historial de ${esc(nick || 'esta persona')}</h5>Es la primera vez: no compró ni preguntó antes.</div>`;
+    const f = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { timeZone: TZ, day: 'numeric', month: 'numeric', year: '2-digit' }); };
+    return `<div class="hist"><h5>🕘 Historial de ${esc(nick || 'esta persona')}</h5>` +
+        (comp.length ? `<div style="margin-bottom:4px"><b>Compras (${comp.length})</b></div>` + comp.slice(0, 6).map(c =>
+            `<div class="h-it"><span class="h-f">${esc(f(c.fecha))}${c.estado === 'cancelled' ? ' · cancelada' : ''}</span>` +
+            (c.reclamo ? ` <span class="h-rec">⚠ tuvo reclamo</span>` : '') + `<br>${esc((c.articulos || []).join(' · '))}</div>`).join('') : '') +
+        (preg.length ? `<div style="margin:6px 0 4px"><b>Preguntas anteriores (${preg.length})</b></div>` + preg.slice(0, 8).map(p =>
+            `<div class="h-it"><span class="h-f">${esc(f(p.fecha))} · ${esc(p.publicacion || '')}</span><br>“${esc(p.texto)}”` +
+            (p.respuesta ? `<br><span class="h-r">↳ ${esc(p.respuesta)}</span>` : '') + `</div>`).join('') : '') + `</div>`;
+}
+const histParaIA = d => d ? {
+    historial_preguntas: (d.preguntas || []).slice(0, 10).map(p => ({ fecha: p.fecha, publicacion: p.publicacion, pregunta: p.texto, respuesta: p.respuesta })),
+    compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, estado: c.estado, reclamo: c.reclamo, articulos: c.articulos })),
+} : {};
 async function sugerirIA(datos, nota) {
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-sugerir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...datos, nota: nota || '' }) });
@@ -659,7 +719,7 @@ async function correrIA(datosFn, txt, contador) {
     b.disabled = true; b.textContent = '🤖 Pensando…';
     out.innerHTML = '';
     try {
-        const d = await sugerirIA(datosFn(), $('iaNota').value.trim());
+        const d = await sugerirIA(await datosFn(), $('iaNota').value.trim());
         out.innerHTML = (d.resumen ? `<div class="ia-res">🧠 ${esc(d.resumen)}</div>` : '') +
             d.opciones.map((o, k) => `<button class="ia-op" data-op="${k}">${esc(o)}</button>`).join('');
         out.onclick = e => {
@@ -684,17 +744,21 @@ async function abrirPregunta(id) {
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none;margin-top:6px" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') + `</div>` +
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
         `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div>` +
+        `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
         `</div>` +
         `<div class="redactar"><textarea id="msgTxt" maxlength="2000" placeholder="Respuesta…"></textarea>` + iaHTML() +
         `<div class="redactar-pie"><span id="msgCont">0/2000</span><button class="btn2 enviar" id="msgEnviar">Responder</button></div></div>`;
     $('sub').classList.add('open');
     const txt = $('msgTxt');
     txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; };
+    const ctxP = contextoDe(q.cuenta, q.usuario.id).catch(() => null);
+    ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     $('subIn').onclick = async e => {
         const t = e.target;
         if (t.closest('[data-cerrar]')) return history.back();
-        if (t.closest('#iaBtn')) return correrIA(() => ({ tipo: 'pregunta', pregunta: q.texto, usuario: q.usuario.nick, anteriores,
-            item: { titulo: it.titulo, precio: it.precio, variantes: it.variantes, ficha: it.ficha, envio_gratis: it.envio_gratis, flex: it.flex } }), txt);
+        if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'pregunta', pregunta: q.texto, usuario: q.usuario.nick, anteriores,
+            item: { titulo: it.titulo, precio: it.precio, variantes: it.variantes, ficha: it.ficha, envio_gratis: it.envio_gratis, flex: it.flex },
+            ...histParaIA(await ctxP) }), txt);
         if (t.closest('#msgEnviar')) {
             const texto = txt.value.trim();
             if (!texto) return toast('Escribí la respuesta');
@@ -734,10 +798,9 @@ async function abrirConversacion(cuenta, venta) {
     const nNuevos = sinLeer ? sinLeer.n : 0;
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
-    const u = msgs[msgs.length - 1];
     recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
         resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '),
-        ult: u ? { texto: u.text || '📎 Adjunto', fecha: cuandoMsg(u), yo: String((u.from || {}).user_id) === uid } : null });
+        ult: ultimos(msgs, uid) });
 
     const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
@@ -772,7 +835,8 @@ async function abrirConversacion(cuenta, venta) {
     si.innerHTML = hd(info.nick) +
         `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
         (sinLeer ? `<button class="btn2 verde" data-leido>✓ Marcar leído</button>` : '') +
-        `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a></div>` +
+        `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
+        `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a></div>` +
         compra +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) + escribir;
@@ -787,7 +851,8 @@ async function abrirConversacion(cuenta, venta) {
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
-        if (t.closest('#iaBtn')) return correrIA(() => ({ tipo: 'mensaje', comprador: info.nick,
+        if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'mensaje', comprador: info.nick,
+            ...histParaIA(await contextoDe(cuenta, buyerId).catch(() => null)),
             envio: est.txt, compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
             conversacion: msgs.slice(-15).map(m => ({ de: String((m.from || {}).user_id) === uid ? 'vendedor' : 'comprador',
                 texto: m.text || '(adjunto)', fecha: cuando(cuandoMsg(m)) })) }), txt);
@@ -851,6 +916,7 @@ $('main').addEventListener('click', e => {
     if (c.dataset.preg) abrirPregunta(c.dataset.preg);
     else abrirConversacion(c.dataset.cuenta, c.dataset.venta);
 });
+$('qf').addEventListener('input', e => { QF = sinAcento(e.target.value.trim()); pintar(); });
 document.querySelectorAll('.sec').forEach(b => b.onclick = () => {
     SECCION = b.dataset.s;
     document.querySelectorAll('.sec').forEach(x => x.classList.toggle('on', x === b));
