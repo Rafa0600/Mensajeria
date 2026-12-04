@@ -700,8 +700,38 @@ function esSinLeer(c) {
     return tCliente(c) > Math.max(c.visto || 0, convs.desde());
 }
 // Archivada: no se muestra hasta que el cliente vuelva a escribir (mensaje suyo posterior al archivo)
-const esArchivada = c => !!c.arch && !c.manual && tCliente(c) <= c.arch;
+// Se comparte por la nube (PC y celu): vale el cambio más nuevo (el de acá o el de la nube).
+const ARCH_LS = 'mensajes_arch_nube_v1';
+const archNube = () => { try { return JSON.parse(localStorage.getItem(ARCH_LS) || '{}'); } catch (e) { return {}; } };
+function archDe(c) {
+    const n = archNube()[kConv(c)];
+    return n && (n.t || 0) > (c.archT || 0) ? n.arch : c.arch;
+}
+const esArchivada = c => { const a = archDe(c); return !!a && !c.manual && tCliente(c) <= a; };
 let VER_ARCH = false;
+async function bajarArchivados() {
+    if (!claveStock()) return;
+    try {
+        const r = await fetchT(`${ECOMM_PROXY}/ml-archivados`, { headers: { 'X-Clave': claveStock() } }, 15000);
+        if (!r.ok) return;
+        const o = await r.json(), antes = localStorage.getItem(ARCH_LS) || '{}', ahora = JSON.stringify(o);
+        if (antes === ahora) return;
+        localStorage.setItem(ARCH_LS, ahora);
+        if (!ABIERTA) pintar();
+    } catch (e) {}
+}
+async function archivar(cuenta, venta, arch) {
+    const archT = Date.now();
+    convs.poner({ cuenta, venta, arch, archT, ...(arch ? { manual: false } : {}) });
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ k: `${cuenta}|${venta}`, arch }) }, 15000);
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'error');
+        const o = archNube(); o[`${cuenta}|${venta}`] = { arch, t: j.t }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+        convs.poner({ cuenta, venta, archT: j.t });
+    } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
+}
 const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido);
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
@@ -1662,8 +1692,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
-        if (t.closest('[data-arch]')) { convs.poner({ cuenta, venta, arch: Date.now(), manual: false }); toast('🗄 Archivada · vuelve si te escribe de nuevo'); return history.back(); }
-        if (t.closest('[data-desarch]')) { convs.poner({ cuenta, venta, arch: 0 }); toast('↩ Vuelve a Recientes'); return history.back(); }
+        if (t.closest('[data-arch]')) { archivar(cuenta, venta, Date.now()); toast('🗄 Archivada · vuelve si te escribe de nuevo'); return history.back(); }
+        if (t.closest('[data-desarch]')) { archivar(cuenta, venta, 0); toast('↩ Vuelve a Recientes'); return history.back(); }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('#pubBtn')) {
             const skus = [...new Set([...arts.map(a => a.sku), ...info.orders.flatMap(o => (o.order_items || []).map(x => String((x.item || {}).seller_sku || '')))].filter(Boolean))];
@@ -1822,16 +1852,18 @@ $('btnRef').onclick = () => {
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
 document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
-    cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo();
+    cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
 });
 setInterval(() => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
     cargarMensajes(Date.now() - ULT_COMPLETO > 5 * 60000);          // cada 90 s lo nuevo; cada 5 min revisa las recientes
     if (Date.now() - PREG_T > 3 * 60000) pregDeFondo();
+    bajarArchivados();
 }, 90000);
 
 (async () => {
     pintar();
+    bajarArchivados();
     estadoAppML();
     await cargarCatalogo().catch(() => {});
     cargarMensajes(true);
