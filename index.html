@@ -185,6 +185,16 @@
         .compra summary { font-size: 12.5px; color: var(--muted-2); padding: 3px 4px; list-style: none; cursor: pointer; display: flex; gap: 6px; align-items: center; }
         .compra summary::-webkit-details-marker { display: none; }
         .compra summary b { color: var(--text); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .compra summary { flex-wrap: wrap; }
+        .compra .comp-lbl { font-size: 11px; font-weight: 800; letter-spacing: .5px; color: var(--muted-2); flex: none; }
+        .compra .it { padding: 8px; gap: 11px; }
+        .compra .it img, .compra .it .sinf { width: 66px; height: 66px; border-radius: 10px; cursor: zoom-in; }
+        .compra .it-tx b { white-space: normal; font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+        .compra .it-tx .ct { display: block; margin-top: 3px; font-size: 15px; color: var(--text); }
+        .compra .it-tx .ct .tl { font-size: 16px; }
+        .compra .it .q { font-size: 17px; color: var(--text); }
+        .compra .comp-acc { display: flex; gap: 6px; margin-top: 6px; }
+        .compra .comp-acc .btn2 { flex: 1; height: 38px; }
         .it { display: flex; align-items: center; gap: 9px; padding: 5px; border-radius: 9px; background: var(--surface-3); margin-top: 5px; }
         .it img, .it .sinf { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
         .it .sinf { background: var(--surface); display: grid; place-items: center; font-size: 18px; }
@@ -474,7 +484,7 @@ function articulosDe(orders) {
         } else filas = [{ sku, q }];
         filas.forEach(f => {
             const e = (CAT && CAT.bySku[f.sku]) || {};
-            const fila = { sku: f.sku, n: e.titulo || t.title || '—', c: e.color || (comps ? '' : de(/COLOR/i)), t: e.talle || (comps ? '' : de(/SIZE|TALLE/i)), img: fotoSku(f.sku), q: f.q };
+            const fila = { mla: t.id || '', sku: f.sku, n: e.titulo || t.title || '—', c: e.color || (comps ? '' : de(/COLOR/i)), t: e.talle || (comps ? '' : de(/SIZE|TALLE/i)), img: fotoSku(f.sku), q: f.q };
             const k = [fila.sku, fila.n, fila.c, fila.t].join('|');
             const ya = grupos.get(k); if (ya) ya.q += fila.q; else grupos.set(k, fila);
         });
@@ -1215,14 +1225,15 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
 
-    const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
+    const compra = `<details class="compra" open><summary><span class="comp-lbl">🛍 COMPRÓ${arts.length > 1 ? ` (${arts.reduce((n, a) => n + a.q, 0)})` : ''}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq ${b.cls}">${b.txt}</span>` : '')(bloqueo(estado))) +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
-        arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="">` : '<div class="sinf">👕</div>'}` +
-            `<div class="it-tx"><b>${esc(a.n)}</b><span>${esc(a.c)}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
-            `<span class="q">×${a.q}</span></div>`).join('') + `</details>`;
+        arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
+            `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
+            `<span class="q">×${a.q}</span></div>`).join('') +
+        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button></div></details>`;
     const burbuja = (m, k) => {
         const yo = String((m.from || {}).user_id) === uid;
         const md = m.message_date || {};
@@ -1250,7 +1261,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         (sinLeer ? `<button class="btn2 verde" data-leido>✓ Marcar leído</button>` : '') +
         `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
         `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a>` +
-        `<button class="btn2" data-stock>📦 Stock</button></div>` +
+        `</div>` +
         compra + `<div id="stockBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
@@ -1261,6 +1272,12 @@ async function abrirConversacion(cuenta, venta, recargar) {
     { const c = SINLEER.find(x => x.cuenta === cuenta && x.venta === venta); if (c) c.estado = estado; }
     alFondo();
     if (activa) precargarStock(arts);
+    si.querySelectorAll('[data-foto]').forEach(async el => {
+        if (!el.dataset.foto) return;
+        const it = await mlGet(ctaDe(cuenta), `/api/items/${el.dataset.foto}?attributes=thumbnail,pictures`).catch(() => null);
+        const u = it && ((it.pictures && it.pictures[0] && (it.pictures[0].secure_url || it.pictures[0].url)) || it.thumbnail);
+        if (u && el.isConnected) { const img = document.createElement('img'); img.src = u; img.alt = ''; img.dataset.zoom = ''; el.replaceWith(img); }
+    });
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
@@ -1278,6 +1295,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
+        if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
