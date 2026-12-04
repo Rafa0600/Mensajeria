@@ -113,9 +113,47 @@
         /* ── Hoja de la conversación ── */
         .sub { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; }
         .sub.open { display: flex; }
-        .sub-in { width: 100%; max-width: 560px; height: 94dvh; display: flex; flex-direction: column; background: var(--surface);
-            border-radius: 20px 20px 0 0; border-top: 1px solid var(--border-bright);
-            padding: 14px 14px calc(12px + env(safe-area-inset-bottom)); animation: sube .2s ease-out; }
+        .sub-in { width: 100%; max-width: 560px; height: 100dvh; display: flex; flex-direction: column; background: var(--surface);
+            padding: calc(10px + env(safe-area-inset-top)) 12px 0; animation: sube .2s ease-out; }
+        @media (min-width: 600px) { .sub-in { height: 94dvh; border-radius: 20px 20px 0 0; border-top: 1px solid var(--border-bright); } }
+        .cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 10px; }
+        .compositor { flex: none; border-top: 1px solid var(--border); background: var(--surface);
+            padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); }
+        .comp-ia { display: flex; gap: 6px; margin-bottom: 7px; }
+        .comp-ia input { flex: 1; min-width: 0; height: 36px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); padding: 0 10px; font-size: 14px; outline: none; }
+        .comp-fila { display: flex; gap: 8px; align-items: flex-end; }
+        .comp-fila textarea { flex: 1; min-width: 0; height: 46px; min-height: 46px; max-height: 140px; resize: none; border-radius: 14px;
+            border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 11px 12px; font-size: 15.5px;
+            line-height: 1.35; outline: none; }
+        .comp-fila textarea:focus { border-color: var(--yellow); }
+        .btn-env { flex: none; width: 52px; height: 46px; border-radius: 14px; border: none; background: var(--yellow); color: #000;
+            font-size: 21px; font-weight: 800; }
+        .btn-env:disabled { opacity: .4; }
+        .comp-pie { display: flex; gap: 8px; align-items: center; margin-top: 4px; font-size: 11px; color: var(--muted);
+            font-family: 'Space Mono', monospace; min-height: 14px; }
+        .comp-pie .aviso { font-family: 'Space Grotesk', sans-serif; color: var(--orange); }
+        /* stock (colores × talles) */
+        .stock { background: var(--surface-2); border-radius: 12px; padding: 8px; margin-bottom: 8px; }
+        .stock h5 { font-size: 12.5px; margin: 2px 2px 6px; display: flex; gap: 6px; align-items: center; }
+        .stock h5 span { margin-left: auto; font-weight: 500; color: var(--muted-2); font-size: 11px; }
+        .st-wrap { overflow-x: auto; }
+        table.st { border-collapse: separate; border-spacing: 3px; font-size: 12px; }
+        table.st th { color: var(--muted-2); font-weight: 600; padding: 2px 4px; white-space: nowrap; text-align: left; }
+        table.st td { min-width: 34px; height: 28px; text-align: center; border-radius: 7px; font-family: 'Space Mono', monospace; font-weight: 700;
+            background: rgba(0,230,118,.12); color: var(--green); }
+        table.st td.poco { background: rgba(255,170,68,.15); color: var(--orange); }
+        table.st td.cero { background: rgba(255,77,94,.13); color: var(--red); }
+        table.st td.nada { background: none; color: var(--muted); font-weight: 400; }
+        table.st td.compro { box-shadow: 0 0 0 2px var(--yellow) inset; }
+        table.st td.vivo { text-decoration: none; }
+        table.st td.nube { opacity: .55; }
+        .st-ley { font-size: 10.5px; color: var(--muted); margin: 4px 2px 0; }
+        .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+        .chipf { height: 30px; border-radius: 20px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--muted-2);
+            font-size: 12.5px; font-weight: 600; padding: 0 12px; }
+        .chipf.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255,230,0,.07); }
+        .cv-sl { font-size: 10.5px; font-weight: 700; color: var(--yellow); flex: none; }
         @keyframes sube { from { transform: translateY(30px); opacity: 0; } }
         .sub-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
         .sub-hd b { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,7 +177,7 @@
         .it-tx .tl { color: var(--yellow); font-weight: 700; }
         .it .q { font-family: 'Space Mono', monospace; font-weight: 700; font-size: 14px; color: var(--muted-2); padding-right: 4px; }
 
-        .chat { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 2px 2px 6px; min-height: 0; }
+        .chat { display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 6px; }
         .msg { display: flex; flex-direction: column; max-width: 86%; }
         .msg.el { align-self: flex-start; }
         .msg.yo { align-self: flex-end; align-items: flex-end; }
@@ -333,7 +371,7 @@ async function idbSet(k, v) { try { (await idb()).transaction('kv', 'readwrite')
 function armarCatalogo(sSku, sPk, sImg) {
     try {
         const pSku = JSON.parse(sSku), bySku = {};
-        (pSku.products || []).forEach(p => { if (p.codigo) bySku[String(p.codigo)] = { sku: String(p.codigo), titulo: p.titulo || '', color: p.color || '', talle: p.talle || '' }; });
+        (pSku.products || []).forEach(p => { if (p.codigo) bySku[String(p.codigo)] = { sku: String(p.codigo), titulo: p.titulo || '', color: p.color || '', talle: p.talle || '', stock: p.stock }; });
         CAT = { bySku, packs: JSON.parse(sPk).packs || {}, imgs: JSON.parse(sImg).images || {} };
     } catch (e) {}
 }
@@ -450,6 +488,7 @@ function ultimos(msgs, uid) {
 
 // ── Estado de la app ─────────────────────────────────────────────────────────
 let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '', QF = '';
+let ENV_F = '', LEI_F = '';         // envío: '' | 'ent' | 'noent' · leído (recientes): '' | 'sin' | 'leid' 
 const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
 let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
@@ -460,7 +499,7 @@ const recientes = {
     leer() { try { return JSON.parse(localStorage.getItem(RECIENTES_LS) || '[]'); } catch (e) { return []; } },
     poner(c) {
         const a = recientes.leer().filter(x => !(x.cuenta === c.cuenta && x.venta === c.venta));
-        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '' });
+        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null });
         try { localStorage.setItem(RECIENTES_LS, JSON.stringify(a.slice(0, 80))); } catch (e) {}
     },
 };
@@ -513,11 +552,18 @@ function tarjeta(c, sinleer) {
     const fotos = arts.slice(0, 3).map(a => a.img ? `<img src="${esc(a.img)}" loading="lazy" alt="">` : '').join('');
     const resumen = arts.length ? arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') : (c.resumen || '');
     if (!pasaQF(nick, ult && ult.texto, resumen, c.venta)) return '';
+    const estT = est.txt || (c.est && c.est.txt) || '';
+    if (ENV_F === 'ent' && estT !== 'Entregado') return '';
+    if (ENV_F === 'noent' && (!estT || estT === 'Entregado')) return '';
+    const noLeida = !sinleer && SINLEER.some(x => x.cuenta === c.cuenta && x.venta === c.venta);
+    if (!sinleer && LEI_F === 'sin' && !noLeida) return '';
+    if (!sinleer && LEI_F === 'leid' && noLeida) return '';
+    if (!est.txt && c.est) { est.txt = c.est.txt; est.cls = c.est.cls; }
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
-        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + `</div>` +
+        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
         (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
         `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span class="tx">${esc(resumen)}</span>` +
         (ult && ult.respondido ? `<span class="resp">✓ respondiste</span>` : '') +
@@ -538,6 +584,11 @@ function pintar() {
     if (APP_ML && !APP_ML.listo) {
         html += `<div class="aviso-app">✍️ Para <b>responder desde acá</b> falta conectar la app de Mercado Libre "Mikra Mensajes"` +
             (APP_ML.app ? ` en ${esc(APP_ML.faltan.join(' y '))}` : '') + `. Mientras tanto podés leer todo y responder desde ML.</div>`;
+    }
+    const chip = (grupo, v, txt, actual) => `<button class="chipf ${actual === v ? 'on' : ''}" data-${grupo}="${v}">${txt}</button>`;
+    if (TAB !== 'buscar') {
+        html += `<div class="chips">` + chip('env', '', 'Todas', ENV_F) + chip('env', 'ent', '📦 Entregadas', ENV_F) + chip('env', 'noent', '🚚 Sin entregar', ENV_F) +
+            (TAB === 'recientes' ? `<span style="width:8px"></span>` + chip('lei', '', 'Todas', LEI_F) + chip('lei', 'sin', '● Sin leer', LEI_F) + chip('lei', 'leid', '✓ Leídas', LEI_F) : '') + `</div>`;
     }
     if (TAB === 'sinleer') {
         if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
@@ -710,22 +761,31 @@ async function sugerirIA(datos, nota) {
     return d;
 }
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
-function iaHTML() {
-    return `<div class="ia"><div class="ia-fila"><input id="iaNota" placeholder="Indicación para la IA (opcional)">` +
-        `<button class="btn2 ia-btn" id="iaBtn">🤖 Sugerir</button></div><div id="iaOut"></div></div>`;
+// Caja de escribir fija abajo (estilo chat del celu): indicación + 🤖, y el texto con ➤ al lado
+function compositorHTML(max, placeholder, extra) {
+    return `<div class="compositor"><div class="comp-ia"><input id="iaNota" placeholder="Indicación para la IA (opcional)" autocomplete="off">` +
+        `<button class="btn2 ia-btn" id="iaBtn">🤖 Sugerir</button></div>` +
+        `<div class="comp-fila"><textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
+        `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
+        `<div class="comp-pie"><span id="msgCont">0/${max}</span>${extra || ''}</div></div>`;
 }
+function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(140, Math.max(46, t.scrollHeight + 2)) + 'px'; }
+const alFondo = () => { const c = $('cuerpo'); if (c) c.scrollTop = c.scrollHeight; };
 async function correrIA(datosFn, txt, contador) {
     const out = $('iaOut'), b = $('iaBtn');
     b.disabled = true; b.textContent = '🤖 Pensando…';
-    out.innerHTML = '';
+    out.innerHTML = '<div class="cargando">🤖 Pensando respuestas…</div>';
+    alFondo();
     try {
         const d = await sugerirIA(await datosFn(), $('iaNota').value.trim());
-        out.innerHTML = (d.resumen ? `<div class="ia-res">🧠 ${esc(d.resumen)}</div>` : '') +
-            d.opciones.map((o, k) => `<button class="ia-op" data-op="${k}">${esc(o)}</button>`).join('');
+        out.innerHTML = `<div class="ia">` + (d.resumen ? `<div class="ia-res">🧠 ${esc(d.resumen)}</div>` : '') +
+            d.opciones.map((o, k) => `<button class="ia-op" data-op="${k}">${esc(o)}</button>`).join('') +
+            `<div class="ayuda">Tocá una y queda escrita abajo para corregirla antes de mandar.</div></div>`;
         out.onclick = e => {
             const op = e.target.closest('[data-op]'); if (!op) return;
-            txt.value = d.opciones[+op.dataset.op]; txt.dispatchEvent(new Event('input')); txt.focus();
+            txt.value = d.opciones[+op.dataset.op]; txt.dispatchEvent(new Event('input'));
         };
+        alFondo();
     } catch (e) { out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
     b.disabled = false; b.textContent = '🤖 Sugerir';
 }
@@ -737,7 +797,7 @@ async function abrirPregunta(id) {
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
     $('subIn').innerHTML = `<div class="sub-hd"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
         `<b>${esc(q.usuario.nick || 'Pregunta')}</b><button class="hdr-btn" data-cerrar>✕</button></div>` +
-        `<div style="flex:1;overflow-y:auto;min-height:0">` +
+        `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
         `<span style="-webkit-line-clamp:3"><b style="color:var(--text)">${esc(it.titulo || it.id)}</b>${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
         tablaVariantes(it) +
@@ -745,12 +805,10 @@ async function abrirPregunta(id) {
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
         `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
-        `</div>` +
-        `<div class="redactar"><textarea id="msgTxt" maxlength="2000" placeholder="Respuesta…"></textarea>` + iaHTML() +
-        `<div class="redactar-pie"><span id="msgCont">0/2000</span><button class="btn2 enviar" id="msgEnviar">Responder</button></div></div>`;
+        `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta…');
     $('sub').classList.add('open');
     const txt = $('msgTxt');
-    txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; };
+    txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; autoAlto(txt); };
     const ctxP = contextoDe(q.cuenta, q.usuario.id).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     $('subIn').onclick = async e => {
@@ -763,7 +821,7 @@ async function abrirPregunta(id) {
             const texto = txt.value.trim();
             if (!texto) return toast('Escribí la respuesta');
             if (!confirm(`¿Responder a ${q.usuario.nick || 'esta pregunta'}?\n\n${texto}`)) return;
-            const b = $('msgEnviar'); b.disabled = true; b.textContent = 'Enviando…';
+            const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
                 const r = await fetchConClave(`${ECOMM_PROXY}/ml-respuesta`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ cuenta: q.cuenta.toLowerCase(), question_id: q.id, texto }) });
@@ -772,7 +830,7 @@ async function abrirPregunta(id) {
                 PREG = PREG.filter(x => x.id !== q.id);
                 toast('✓ Respondida');
                 history.back();
-            } catch (err) { b.disabled = false; b.textContent = 'Responder'; toast('No se pudo responder: ' + (err.message || err), 7000); }
+            } catch (err) { b.disabled = false; b.textContent = '➤'; toast('No se pudo responder: ' + (err.message || err), 7000); }
         }
     };
 }
@@ -798,9 +856,6 @@ async function abrirConversacion(cuenta, venta) {
     const nNuevos = sinLeer ? sinLeer.n : 0;
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
-    recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
-        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '),
-        ult: ultimos(msgs, uid) });
 
     const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
@@ -826,23 +881,27 @@ async function abrirConversacion(cuenta, venta) {
             : 'Mercado Libre no deja mandar mensajes en esta venta.'}</div>`;
     } else {
         const ok = puedeMandar(cuenta);
-        escribir = `<div class="redactar"><textarea id="msgTxt" maxlength="${maxLargo}" placeholder="Escribile a ${esc(info.nick || 'el comprador')}…"></textarea>` + iaHTML() +
-            `<div class="redactar-pie"><span id="msgCont">0/${maxLargo}</span>` +
-            `<button class="btn2 enviar" id="msgEnviar" ${ok ? '' : 'disabled'}>Enviar</button></div>` +
-            (ok ? '' : `<div class="ayuda" style="color:var(--orange)">Para mandar desde acá falta conectar la app "Mikra Mensajes" en ${esc(cuenta)}. Podés escribir y copiar el texto.</div>`) +
-            `</div>`;
+        escribir = compositorHTML(maxLargo, `Escribile a ${info.nick || 'el comprador'}…`,
+            ok ? '' : `<span class="aviso">Falta conectar la app de mensajes en ${esc(cuenta)}</span>`);
+        if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
+    if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
     si.innerHTML = hd(info.nick) +
         `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
         (sinLeer ? `<button class="btn2 verde" data-leido>✓ Marcar leído</button>` : '') +
         `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
-        `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a></div>` +
-        compra +
+        `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a>` +
+        `<button class="btn2" data-stock>📦 Stock</button></div>` +
+        compra + `<div id="stockBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
-            : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) + escribir;
-    const ch = $('chat'); if (ch) ch.scrollTop = ch.scrollHeight;
+            : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
+        `<div id="iaOut"></div>`;
+    si.innerHTML = si.innerHTML.replace('<div class="sub-sub">', '<div class="cuerpo" id="cuerpo"><div class="sub-sub">') + `</div>` + escribir;
+    recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
+        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est });
+    alFondo();
     const txt = $('msgTxt');
-    if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; };
+    if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
 
     si.onclick = async e => {
         const t = e.target;
@@ -851,16 +910,18 @@ async function abrirConversacion(cuenta, venta) {
         const cp = t.closest('[data-copiar]');
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
+        if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.closest('#iaBtn')) return correrIA(async () => ({ tipo: 'mensaje', comprador: info.nick,
             ...histParaIA(await contextoDe(cuenta, buyerId).catch(() => null)),
             envio: est.txt, compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
+            stock_del_articulo: stockParaIA(arts),
             conversacion: msgs.slice(-15).map(m => ({ de: String((m.from || {}).user_id) === uid ? 'vendedor' : 'comprador',
                 texto: m.text || '(adjunto)', fecha: cuando(cuandoMsg(m)) })) }), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
             if (!texto) return toast('Escribí el mensaje');
             if (!confirm(`¿Mandarle este mensaje a ${info.nick || 'el comprador'}?\n\n${texto}`)) return;
-            const b = $('msgEnviar'); b.disabled = true; b.textContent = 'Enviando…';
+            const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
                 await mandarMensaje(cuenta, venta, texto, buyerId);
                 toast('✓ Mensaje enviado');
@@ -868,7 +929,7 @@ async function abrirConversacion(cuenta, venta) {
                 await sleep(1200);
                 if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta);
             } catch (err) {
-                b.disabled = false; b.textContent = 'Enviar';
+                b.disabled = false; b.textContent = '➤';
                 toast('No se pudo mandar: ' + (err.message || err), 7000);
             }
             return;
@@ -876,6 +937,73 @@ async function abrirConversacion(cuenta, venta) {
         const ad = t.closest('[data-adj]');
         if (ad) return verAdjunto(ctaDe(cuenta), ad);
     };
+}
+const ECOM_VIVO = new Map();       // sku → [cuándo, stock real de Ecom]
+async function ecomVivo(sku) {
+    const c = ECOM_VIVO.get(sku);
+    if (c && Date.now() - c[0] < 180000) return c[1];
+    try {
+        const d = await fetchT(`${ECOMM_PROXY}/get-stock?sku=${encodeURIComponent(sku)}`, {}, 12000).then(r => r.json());
+        const n = (d && d.stock != null && !d.error) ? Number(d.stock) : null;
+        ECOM_VIVO.set(sku, [Date.now(), n]);
+        return n;
+    } catch (e) { return null; }
+}
+// Variantes del mismo artículo (por nombre del catálogo) → {colores, talles, celda(color,talle)}
+function grillaDe(titulo) {
+    const vs = Object.values((CAT && CAT.bySku) || {}).filter(e => e.titulo === titulo);
+    const colores = [...new Set(vs.map(e => e.color))].sort((a, b) => a.localeCompare(b, 'es'));
+    const talles = [...new Set(vs.map(e => e.talle))].sort((a, b) => talleOrden(a) - talleOrden(b));
+    const idx = new Map(vs.map(e => [`${e.color}|${e.talle}`, e]));
+    return { vs, colores, talles, celda: (c, t) => idx.get(`${c}|${t}`) };
+}
+function stockParaIA(arts) {
+    const out = {};
+    [...new Set(arts.map(a => a.n))].slice(0, 3).forEach(n => {
+        const g = grillaDe(n);
+        out[n] = g.vs.map(e => { const v = ECOM_VIVO.get(e.sku); return { color: e.color, talle: e.talle, disponibles: v ? v[1] : e.stock }; });
+    });
+    return out;
+}
+function mostrarStock(arts, btn) {
+    const box = $('stockBox');
+    if (box.innerHTML) { box.innerHTML = ''; btn.textContent = '📦 Stock'; return; }
+    btn.textContent = '📦 Ocultar stock';
+    const compro = new Set(arts.map(a => a.sku));
+    const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n));
+    if (!titulos.length) { box.innerHTML = '<div class="stock">No encontré este artículo en el catálogo.</div>'; return; }
+    const clase = n => n == null ? 'nada' : n <= 0 ? 'cero' : n < 5 ? 'poco' : '';
+    box.innerHTML = titulos.map((n, k) => {
+        const g = grillaDe(n);
+        // primero los colores de lo que compró
+        const cs = [...g.colores].sort((a, b) => (arts.some(x => x.n === n && x.c === b) ? 1 : 0) - (arts.some(x => x.n === n && x.c === a) ? 1 : 0));
+        return `<div class="stock"><h5>📦 ${esc(n)}<span id="stEst${k}">nube · buscando Ecom…</span></h5><div class="st-wrap"><table class="st"><tr><th></th>` +
+            g.talles.map(t => `<th>${esc(t)}</th>`).join('') + `</tr>` +
+            cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
+                const e = g.celda(c, t);
+                if (!e) return `<td class="nada">·</td>`;
+                const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
+                return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${compro.has(e.sku) ? 'compro' : ''}" data-sku="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
+            }).join('') + `</tr>`).join('') + `</table></div>` +
+            `<div class="st-ley">Recuadro amarillo = lo que compró · rojo 0 · naranja menos de 5 · claro = de la nube, fuerte = real de Ecom</div></div>`;
+    }).join('');
+    // stock REAL de Ecom, de a 6, primero lo que compró
+    titulos.forEach(async (n, k) => {
+        const g = grillaDe(n);
+        const skus = g.vs.map(e => e.sku).sort((a, b) => (compro.has(b) ? 1 : 0) - (compro.has(a) ? 1 : 0)).slice(0, 120);
+        let i = 0, hechos = 0;
+        await Promise.all(Array.from({ length: 6 }, async () => {
+            while (i < skus.length) {
+                const sku = skus[i++];
+                const num = await ecomVivo(sku);
+                hechos++;
+                const td = box.querySelector(`td[data-sku="${CSS.escape(sku)}"]`);
+                if (td && num != null) { td.textContent = num; td.className = `${clase(num)} vivo ${compro.has(sku) ? 'compro' : ''}`; }
+                const st = $('stEst' + k); if (st) st.textContent = `Ecom ${hechos}/${skus.length}`;
+            }
+        }));
+        const st = $('stEst' + k); if (st) st.textContent = '✓ stock real de Ecom';
+    });
 }
 async function marcarLeido(cuenta, venta, btn, callado) {
     if (btn) { btn.disabled = true; btn.textContent = 'Marcando…'; }
@@ -907,10 +1035,15 @@ async function verAdjunto(cta, b) {
 }
 
 // ── Eventos ──────────────────────────────────────────────────────────────────
-function cerrarSub() { $('sub').classList.remove('open'); ABIERTA = null; $('subIn').innerHTML = ''; pintar(); }
+function cerrarSub() { $('sub').classList.remove('open'); document.body.style.overflow = ''; ABIERTA = null; $('subIn').innerHTML = ''; pintar(); }
+new MutationObserver(() => { if ($('sub').classList.contains('open')) document.body.style.overflow = 'hidden'; })
+    .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('popstate', () => { if ($('sub').classList.contains('open')) cerrarSub(); });
 $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
 $('main').addEventListener('click', e => {
+    const fe = e.target.closest('[data-env]'), fl = e.target.closest('[data-lei]');
+    if (fe) { ENV_F = fe.dataset.env; return pintar(); }
+    if (fl) { LEI_F = fl.dataset.lei; return pintar(); }
     const c = e.target.closest('.conv');
     if (!c) return;
     if (c.dataset.preg) abrirPregunta(c.dataset.preg);
