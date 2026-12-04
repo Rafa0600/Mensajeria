@@ -958,7 +958,7 @@ async function abrirPregunta(id) {
                 otras_preguntas_suyas_ahora: anteriores,
                 publicacion: { titulo: it.titulo, precio: it.precio, ficha: it.ficha, envio_gratis: it.envio_gratis,
                     envio: it.flex ? 'Flex (moto) y correo' : 'Correo' },
-                stock_por_color_con_stock: por, ...histParaIA(await ctxP) };
+                stock_por_articulo: { [it.titulo || 'publicación']: por }, ...histParaIA(await ctxP) };
         }, txt);
         if (t.closest('#msgEnviar')) {
             const texto = txt.value.trim();
