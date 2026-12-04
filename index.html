@@ -157,6 +157,17 @@
             border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 9px 10px; font-size: 15px;
             line-height: 1.35; outline: none; font-family: inherit; }
         .comp-ia textarea:focus { border-color: var(--purple); }
+        .comp-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; min-width: 0; }
+        .comp-bar .mini { flex: none; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border-bright);
+            background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 600; font-family: inherit; }
+        .comp-bar .mini.ia-btn { background: rgba(197,139,255,.14); border-color: rgba(197,139,255,.5); color: var(--purple); font-weight: 700; }
+        .comp-bar .mini:disabled { opacity: .6; }
+        .comp-bar .cont { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; }
+        .comp-bar .aviso { font-size: 11px; color: var(--orange); }
+        .nota-chip { min-width: 0; flex: 1 1 auto; display: flex; gap: 4px; align-items: center; height: 32px; padding: 0 4px 0 8px;
+            border-radius: 9px; background: rgba(160,120,255,.15); color: var(--text); font-size: 12px; }
+        .nota-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .nota-chip b { flex: none; padding: 4px 6px; cursor: pointer; color: var(--muted-2); }
         .comp-fila { display: flex; gap: 8px; align-items: flex-end; }
         .comp-fila textarea { flex: 1; min-width: 0; height: 46px; min-height: 46px; max-height: 140px; resize: none; border-radius: 14px;
             border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 11px 12px; font-size: 15.5px;
@@ -1282,13 +1293,15 @@ function relojIA(out, t0) {
 }
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
 // Caja de escribir fija abajo (estilo chat del celu): indicación + 🤖, y el texto con ➤ al lado
+// UNA sola caja: lo que escribís + ➤ = se manda; lo que escribís + 🤖 = indicación para la IA (queda en el chip 📝)
 function compositorHTML(max, placeholder, extra) {
-    return `<div class="compositor"><div class="comp-ia"><button class="btn2" id="pubBtn" title="Compartir una publicación" style="flex:none;padding:0 11px">🔗</button>` +
-        `<textarea id="iaNota" rows="1" placeholder="Indicación para la IA (opcional)" autocomplete="off"></textarea>` +
-        `<button class="btn2 ia-btn" id="iaBtn">🤖 Sugerir</button></div>` +
+    return `<div class="compositor"><div class="comp-bar"><button class="mini" id="pubBtn" title="Compartir una publicación">🔗 Link</button>` +
+        `<button class="mini ia-btn" id="iaBtn" title="Sugerir con IA. Si escribiste algo en la caja, la IA lo usa como indicación">🤖 Sugerir</button>` +
+        `<span class="nota-chip" id="notaChip" hidden></span><input type="hidden" id="iaNota">` +
+        `<span class="cont" id="msgCont">0/${max}</span>${extra || ''}</div>` +
         `<div class="comp-fila"><textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
-        `<div class="comp-pie"><span id="msgCont">0/${max}</span>${extra || ''}</div></div>`;
+        `</div>`;
 }
 // 🔗 Elegir una publicación para mandarle el link (índice de publicaciones en Cloudflare)
 const PUBS_URL = 'https://mikra-publicaciones.rafaelassir.workers.dev';
@@ -1344,12 +1357,28 @@ function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(140, M
 const alFondo = () => { const c = $('cuerpo'); if (c) c.scrollTop = c.scrollHeight; };
 // "Etiqueta: dato" → <b>Etiqueta:</b> dato
 const renglon = t => { const m = String(t).match(/^([^:]{2,22}):\s*(.*)$/); return m ? `<b>${esc(m[1])}:</b> ${esc(m[2])}` : esc(t); };
+// Lo escrito en la caja (si no es una sugerencia que tocaste) pasa a ser la indicación para la IA
+function tomarNota(txt) {
+    const v = txt.value.trim(), h = $('iaNota'), chip = $('notaChip');
+    if (v && v !== (txt.dataset.ia || '').trim()) {
+        h.value = v; txt.value = ''; txt.dispatchEvent(new Event('input'));
+    }
+    if (chip) {
+        chip.hidden = !h.value;
+        chip.innerHTML = h.value ? `📝 <span>${esc(h.value)}</span><b data-sinnota title="Sacar la indicación">✕</b>` : '';
+    }
+    return h.value.trim();
+}
+document.addEventListener('click', e => {
+    if (!e.target.closest('[data-sinnota]')) return;
+    $('iaNota').value = ''; const c = $('notaChip'); c.hidden = true; c.innerHTML = '';
+});
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
     // key = sugerencia preparada (al abrir); sin key = el botón 🤖: pide una nueva
     const out = $('iaOut'), b = $('iaBtn');
-    const nota = $('iaNota').value.trim();
+    const nota = tomarNota(txt);
     const j = key && !nota ? iaPara(key, datosFn) : null;
     b.disabled = true; b.textContent = '🤖 Pensando…';
     if (!(j && j.lista)) { relojIA(out, j ? j.t0 : Date.now()); alFondo(); }
@@ -1387,7 +1416,7 @@ async function correrIA(datosFn, txt, key) {
             if (op) {
                 if (largo) { largo = false; return; }                       // fue el mantener apretado
                 if (modo) return alternar(+op.dataset.op);
-                txt.value = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return;
+                txt.value = txt.dataset.ia = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return;
             }
             if (e.target.closest('[data-salir]')) { sel.clear(); refrescar(); return; }
             const cb = e.target.closest('[data-combinar]');
@@ -1396,7 +1425,7 @@ async function correrIA(datosFn, txt, key) {
             cb.disabled = true; cb.textContent = '🔀 Combinando…';
             try {
                 const r = await sugerirIA({ ...caso, combinar: textos }, $('iaNota').value.trim());
-                if (r.opciones[0]) { txt.value = r.opciones[0].texto; txt.dispatchEvent(new Event('input')); toast('✓ Combinada: quedó escrita abajo'); sel.clear(); }
+                if (r.opciones[0]) { txt.value = txt.dataset.ia = r.opciones[0].texto; txt.dispatchEvent(new Event('input')); toast('✓ Combinada: quedó escrita abajo'); sel.clear(); }
             } catch (err) { toast('No se pudo combinar: ' + (err.message || err)); }
             refrescar();
         };
@@ -1468,7 +1497,7 @@ async function abrirPregunta(id) {
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
         `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
-        `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta…');
+        `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta, o qué querés decir + 🤖');
     $('sub').classList.add('open');
     const txt = $('msgTxt');
     txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; autoAlto(txt); };
@@ -1575,7 +1604,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         escribir = `<div class="chat-aviso">${esc((bloqueo(estado) || {}).largo || '🔒 Mercado Libre no deja mandar mensajes en esta venta.')}</div>`;
     } else {
         const ok = puedeMandar(cuenta);
-        escribir = compositorHTML(maxLargo, `Escribile a ${info.nick || 'el comprador'}…`,
+        escribir = compositorHTML(maxLargo, 'Respuesta, o qué querés decir + 🤖',
             ok ? '' : `<span class="aviso">Falta conectar la app de mensajes en ${esc(cuenta)}</span>`);
         if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
