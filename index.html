@@ -1026,11 +1026,13 @@ function tablaVariantes(it) {
         `<br><span style="font-size:11px">tachado = sin stock en la publicación</span></div></details>`;
 }
 const CTX = new Map();      // "cuenta|usuario" → historial
-async function contextoDe(cuenta, usuario) {
-    const k = `${cuenta}|${usuario}`;
+async function contextoDe(cuenta, usuario, items) {
+    // items = publicaciones donde buscar sus preguntas (ML ya no deja buscarlas en toda la cuenta)
+    const its = [...new Set((items || []).filter(Boolean).map(String))].slice(0, 6).join(',');
+    const k = `${cuenta}|${usuario}|${its}`;
     if (!usuario) return null;
     if (CTX.has(k)) return CTX.get(k);
-    const r = await fetchConClave(`${ECOMM_PROXY}/ml-contexto?cuenta=${cuenta.toLowerCase()}&usuario=${encodeURIComponent(usuario)}`);
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-contexto?cuenta=${cuenta.toLowerCase()}&usuario=${encodeURIComponent(usuario)}&items=${encodeURIComponent(its)}`);
     const d = await r.json().catch(() => null);
     if (!d || !d.ok) return null;
     CTX.set(k, d);
@@ -1071,7 +1073,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v4', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v5', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -1168,7 +1170,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const esMio = m => String((m.from || {}).user_id) === uid;
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
-    const [stock, ctx] = await Promise.all([stockReal(arts), contextoDe(cuenta, buyerId).catch(() => null)]);
+    const [stock, ctx] = await Promise.all([stockReal(arts), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null)]);
     const a = arAhora(), envio = envioIA(info.ship);
     return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
         ahora: `${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1} ${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`,
@@ -1255,7 +1257,7 @@ async function casoPregunta(q) {
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
     const por = {};
     (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
-    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id).catch(() => null), stockPub(it).catch(() => null)]);
+    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it).catch(() => null)]);
     return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
         zona_del_que_pregunta: zonaUsuario(q.usuario) || 'no se sabe',
         otras_preguntas_suyas_ahora: anteriores,
@@ -1470,7 +1472,7 @@ async function abrirPregunta(id) {
     $('sub').classList.add('open');
     const txt = $('msgTxt');
     txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; autoAlto(txt); };
-    const ctxP = contextoDe(q.cuenta, q.usuario.id).catch(() => null);
+    const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     IA_KEY_ABIERTA = 'preg|' + q.id;
     // de fondo: stock real de todo el artículo; primero lo que nombra la pregunta (y se va pintando)
