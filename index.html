@@ -158,6 +158,11 @@
         .tipo.flex { color: #04120a; background: var(--green); }
         .tipo.correo { color: #1a1000; background: var(--orange); }
         .tipo.full { color: #fff; background: var(--purple); }
+        .bloq { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; white-space: nowrap; flex: none; }
+        .bloq.rec { color: #fff; background: var(--red); }
+        .bloq.lock { color: var(--text); background: var(--surface-3); border: 1px solid var(--border-bright); }
+        .bloq.tuvo { color: var(--orange); background: rgba(255,152,0,.12); }
+        .adj-img { cursor: zoom-in; }
         .zona { font-size: 11px; font-weight: 700; color: var(--blue); background: rgba(64,196,255,.12); padding: 2px 7px; border-radius: 6px;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
         .hist .h-art { display: block; color: var(--text); }
@@ -485,6 +490,17 @@ function tipoEnvio(ship) {
     if (lt === 'cross_docking') return { txt: '🚚 COLECTA', cls: 'correo', ia: 'Colecta de Mercado Libre (lo retira ML y lo entrega el correo)' };
     return { txt: '📮 CORREO', cls: 'correo', ia: 'Correo (se despacha en el correo)' };
 }
+// ¿Se le puede escribir? (conversation_status de ML: blocked_by_claim = reclamo abierto)
+function bloqueo(e) {
+    if (!e) return null;
+    if (e.status && e.status !== 'active') {
+        if (/claim|mediation/.test(e.substatus || '')) return { txt: '🔒 RECLAMO', cls: 'rec', largo: '🔒 Tiene un RECLAMO abierto: Mercado Libre no deja escribirle por acá mientras siga el reclamo.' };
+        if (/initiated_by_seller/.test(e.substatus || '')) return { txt: '🔒', cls: 'lock', largo: '🔒 Mercado Libre no deja escribirle hasta que el comprador mande un mensaje.' };
+        return { txt: '🔒 BLOQUEADA', cls: 'lock', largo: '🔒 Mercado Libre no deja mandar mensajes en esta venta.' };
+    }
+    if ((e.claim_ids || []).length) return { txt: '⚠ reclamo', cls: 'tuvo', abierta: true };
+    return null;
+}
 // Zona de entrega: la MISMA clasificación del programa de Envíos Flex (Envios Flex.html, copiada textual)
 const BARRIOS_CABA_SET = new Set(['agronomia','almagro','balvanera','barracas','belgrano','boedo','caballito','chacarita','coghlan','colegiales','constitucion','flores','floresta','la boca','liniers','mataderos','monte castro','monserrat','nueva pompeya','nunez','palermo','parque avellaneda','parque chacabuco','parque patricios','paternal','recoleta','retiro','saavedra','san cristobal','san nicolas','san telmo','velez sarsfield','versailles','villa crespo','villa devoto','villa general mitre','villa lugano','villa luro','villa ortuzar','villa pueyrredon','villa real','villa santa rita','villa urquiza']);
 function normalizar(t){ return (t||'').toLowerCase().trim().replace(/á/g,'a').replace(/é/g,'e').replace(/í/g,'i').replace(/ó/g,'o').replace(/ú/g,'u').replace(/ñ/g,'n'); }
@@ -634,7 +650,7 @@ const recientes = {
     leer() { try { return JSON.parse(localStorage.getItem(RECIENTES_LS) || '[]'); } catch (e) { return []; } },
     poner(c) {
         const a = recientes.leer().filter(x => !(x.cuenta === c.cuenta && x.venta === c.venta));
-        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null, tipo: c.tipo || null });
+        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, estado: c.estado || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '', est: c.est || null, tipo: c.tipo || null });
         try { localStorage.setItem(RECIENTES_LS, JSON.stringify(a.slice(0, 80))); } catch (e) {}
     },
 };
@@ -672,7 +688,7 @@ async function cargarSinLeer() {
                 const [info, m] = await Promise.all([infoVenta(c.cuenta, c.venta), mensajesDe(c.cuenta, c.venta)]);
                 c.info = info;
                 c.ult = ultimos(m.msgs, m.uid);
-                c.r = m; c.iaKey = claveMsj(c.cuenta, c.venta, m.msgs);
+                c.r = m; c.iaKey = claveMsj(c.cuenta, c.venta, m.msgs); c.estado = m.estado;
                 if (c.ult && (c.ult.yo || c.ult.respondido)) sacarPendiente(c.cuenta, c.venta);   // ya se respondió
             } catch (e) {}
             pintar();
@@ -681,7 +697,7 @@ async function cargarSinLeer() {
     SINLEER.sort((a, b) => String((b.ult || {}).fecha || '').localeCompare(String((a.ult || {}).fecha || '')));
     CARGANDO = false; $('btnRef').classList.remove('girando');
     pintar();
-    SINLEER.filter(sigueSinResponder).filter(c => c.r && c.info).slice(0, IA_PRECARGA)
+    SINLEER.filter(sigueSinResponder).filter(c => c.r && c.info && !(bloqueo(c.estado) && !bloqueo(c.estado).abierta)).slice(0, IA_PRECARGA)
         .forEach(c => encolarIA(c.iaKey, () => casoMensaje(c.cuenta, c.venta, c.info, c.r, true)));
 }
 
@@ -709,6 +725,7 @@ function tarjeta(c, sinleer) {
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         `<span class="cv-nick">${esc(nick)}</span>` +
+        ((b => b ? `<span class="bloq ${b.cls}">${b.txt}</span>` : '')(bloqueo(c.estado))) +
         (zonaDe(info.ship) ? `<span class="zona" style="max-width:120px">📍 ${esc(zonaDe(info.ship).replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, ''))}</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + (sinleer && c.guardada ? `<span class="cv-sl" style="color:var(--muted-2)">leído, sin responder</span>` : '') + (noLeida ? `<span class="cv-sl">● sin leer</span>` : '') + `</div>` +
@@ -1201,6 +1218,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
+        ((b => b ? `<span class="bloq ${b.cls}">${b.txt}</span>` : '')(bloqueo(estado))) +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="">` : '<div class="sinf">👕</div>'}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span>${esc(a.c)}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -1219,9 +1237,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const activa = !!(estado && estado.status === 'active');
     let escribir;
     if (!activa) {
-        escribir = `<div class="chat-aviso">🔒 ${estado && estado.substatus && /initiated_by_seller/.test(estado.substatus)
-            ? 'Mercado Libre no deja escribirle hasta que el comprador mande un mensaje.'
-            : 'Mercado Libre no deja mandar mensajes en esta venta.'}</div>`;
+        escribir = `<div class="chat-aviso">${esc((bloqueo(estado) || {}).largo || '🔒 Mercado Libre no deja mandar mensajes en esta venta.')}</div>`;
     } else {
         const ok = puedeMandar(cuenta);
         escribir = compositorHTML(maxLargo, `Escribile a ${info.nick || 'el comprador'}…`,
@@ -1241,9 +1257,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
         `<div id="iaOut"></div>`;
     si.innerHTML = si.innerHTML.replace('<div class="sub-sub">', '<div class="cuerpo" id="cuerpo"><div class="sub-sub">') + `</div>` + escribir;
     recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
-        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est, tipo });
+        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '), ult: ultimos(msgs, uid), est, tipo, estado });
+    { const c = SINLEER.find(x => x.cuenta === cuenta && x.venta === venta); if (c) c.estado = estado; }
     alFondo();
     if (activa) precargarStock(arts);
+    si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs);
@@ -1357,10 +1375,13 @@ async function marcarLeido(cuenta, venta, btn, callado) {
         if (!callado) toast('No se pudo marcar: ' + (e.message || e));
     }
 }
+const ADJ = new Map();             // archivo → [url, tipo] (no se vuelve a bajar)
 async function verAdjunto(cta, b) {
     // las fotos van por la nube (el proxy rompe los archivos); necesita la clave del historial
     const claveHist = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })();
     if (!claveHist) { b.textContent = '📎 Miralo en ML (falta la clave del historial en este celu)'; return; }
+    const ponerImg = url => { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; img.onclick = () => window.open(url, '_blank'); b.replaceWith(img); };
+    if (ADJ.has(b.dataset.adj)) { const [url, tipo] = ADJ.get(b.dataset.adj); if (/^image\//.test(tipo)) return ponerImg(url); }
     b.disabled = true; b.textContent = '📎 Bajando…';
     try {
         const { access_token } = await getToken(cta);
@@ -1368,7 +1389,8 @@ async function verAdjunto(cta, b) {
             { headers: { 'X-Clave': claveHist, 'X-ML-Token': access_token } }, 30000);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const blob = await resp.blob(), url = URL.createObjectURL(blob);
-        if (/^image\//.test(blob.type)) { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; b.replaceWith(img); }
+        ADJ.set(b.dataset.adj, [url, blob.type]);
+        if (/^image\//.test(blob.type)) ponerImg(url);
         else { window.open(url, '_blank'); b.textContent = '📎 Abierto'; }
     } catch (err) { b.textContent = '📎 No se pudo bajar (miralo en ML)'; }
 }
