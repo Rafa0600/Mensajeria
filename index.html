@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Mensajes · Mikra</title>
+    <meta name="theme-color" content="#080810">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Mensajes">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #080810; --surface: #0f0f1a; --surface-2: #16162a; --surface-3: #1d1d36;
+            --border: #1c1c2e; --border-bright: #2a2a40;
+            --text: #e0e0f0; --muted: #6a6a85; --muted-2: #8a8aa5;
+            --yellow: #FFE600; --green: #00e676; --blue: #40c4ff; --red: #ff4d5e;
+            --purple: #c58bff; --orange: #ffaa44;
+            --mikra: #2f7bff; --chaya: #e0408a;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body { overflow-x: hidden; }
+        body { font-family: 'Space Grotesk', sans-serif; background: var(--bg); color: var(--text);
+            min-height: 100vh; padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+        button { font-family: inherit; cursor: pointer; }
+        input, textarea { font-family: inherit; }
+
+        /* ── Header ── */
+        .hdr { position: sticky; top: 0; z-index: 50; background: rgba(8,8,16,.94);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border); padding: calc(12px + env(safe-area-inset-top)) 16px 0; }
+        .hdr-top, .filtros, .tabs { max-width: 680px; margin-left: auto; margin-right: auto; }
+        .hdr-top { display: flex; align-items: center; gap: 10px; }
+        .hdr h1 { font-size: 19px; font-weight: 700; letter-spacing: -.4px; flex: 1; }
+        .hdr h1 span { color: var(--yellow); }
+        .hdr-btn { width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--border-bright);
+            background: var(--surface-2); color: var(--text); font-size: 17px; display: grid; place-items: center; }
+        .hdr-btn.girando { animation: gira .8s linear infinite; }
+        @keyframes gira { to { transform: rotate(360deg); } }
+        .filtros { display: flex; gap: 6px; margin: 12px auto 8px; }
+        .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--muted-2); font-weight: 700; font-size: 13px; }
+        .fil.on { color: #000; background: var(--yellow); border-color: var(--yellow); }
+        .fil.on.Mikra { background: var(--mikra); border-color: var(--mikra); color: #fff; }
+        .fil.on.Chaya { background: var(--chaya); border-color: var(--chaya); color: #fff; }
+        .secc { display: flex; gap: 6px; max-width: 680px; margin: 12px auto 0; }
+        .sec { flex: 1; height: 40px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--muted-2); font-weight: 700; font-size: 14.5px; position: relative; }
+        .sec.on { background: var(--surface-3); color: var(--text); border-color: var(--yellow); }
+        .sec i { font-style: normal; font-family: 'Space Mono', monospace; font-size: 11px; background: var(--red); color: #fff;
+            border-radius: 20px; padding: 1px 6px; margin-left: 5px; }
+        .sec i:empty { display: none; }
+        .tabs { display: flex; gap: 4px; }
+        .tabs.oculto { display: none; }
+        .hdr.sin-tabs { padding-bottom: 10px; }
+        .tab { flex: 1; padding: 10px 0 11px; border: none; background: none; color: var(--muted-2);
+            font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent; }
+        .tab.on { color: var(--text); border-bottom-color: var(--yellow); }
+        .tab i { font-style: normal; font-family: 'Space Mono', monospace; font-size: 12px; background: var(--red); color: #fff;
+            border-radius: 20px; padding: 1px 7px; margin-left: 4px; }
+        .tab i:empty { display: none; }
+
+        main { padding: 10px 14px 0; max-width: 680px; margin: 0 auto; }
+        .aviso-app { font-size: 12.5px; line-height: 1.45; color: var(--orange); background: rgba(255,170,68,.08);
+            border: 1px solid rgba(255,170,68,.3); border-radius: 12px; padding: 9px 11px; margin-bottom: 10px; }
+        .vacio { text-align: center; color: var(--muted-2); padding: 48px 20px; font-size: 14px; line-height: 1.6; }
+        .vacio big { display: block; font-size: 40px; margin-bottom: 8px; }
+        .cargando { color: var(--muted-2); font-size: 13.5px; padding: 16px 4px; text-align: center; }
+        .error { color: var(--red); font-size: 13.5px; padding: 12px 4px; }
+        .ayuda { font-size: 11.5px; color: var(--muted); margin: 6px 2px 0; }
+
+        /* ── Tarjeta de conversación ── */
+        .conv { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 11px 12px;
+            margin-bottom: 9px; position: relative; overflow: hidden; cursor: pointer; }
+        .conv::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--border-bright); }
+        .conv.Mikra::before { background: var(--mikra); } .conv.Chaya::before { background: var(--chaya); }
+        .conv.sinleer { border-color: rgba(255,230,0,.35); }
+        .cv-top { display: flex; align-items: center; gap: 6px; }
+        .cta { font-size: 10px; font-weight: 700; letter-spacing: .5px; padding: 3px 7px; border-radius: 6px; color: #fff; flex: none; }
+        .cta.Mikra { background: var(--mikra); } .cta.Chaya { background: var(--chaya); }
+        .cv-nick { font-size: 15px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cv-hora { font-size: 11.5px; color: var(--muted-2); flex: none; }
+        .cv-n { font-family: 'Space Mono', monospace; font-size: 12px; font-weight: 700; background: var(--yellow); color: #000;
+            border-radius: 20px; padding: 1px 8px; flex: none; }
+        .cv-msg { margin-top: 6px; font-size: 13.5px; line-height: 1.4; color: var(--text); overflow: hidden;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+        .cv-msg.yo { color: var(--muted-2); }
+        .cv-msg.yo::before { content: 'Vos: '; color: var(--yellow); font-weight: 600; }
+        .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+        .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
+        .cv-pie span { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .est { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; flex: none; }
+        .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
+        .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
+        .est.bad { color: var(--red); background: rgba(255,77,94,.12); }
+
+        /* ── Buscar ── */
+        .busq { display: flex; gap: 6px; }
+        .busq input { flex: 1; min-width: 0; height: 48px; border-radius: 12px; border: 1px solid var(--border-bright);
+            background: var(--surface-2); color: var(--text); padding: 0 13px; font-size: 16px; outline: none; }
+        .busq input:focus { border-color: var(--yellow); }
+        .busq button { height: 48px; border-radius: 12px; border: none; background: var(--yellow); color: #000;
+            font-weight: 700; padding: 0 16px; font-size: 14px; }
+
+        /* ── Hoja de la conversación ── */
+        .sub { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.6); display: none; align-items: flex-end; justify-content: center; }
+        .sub.open { display: flex; }
+        .sub-in { width: 100%; max-width: 560px; height: 94dvh; display: flex; flex-direction: column; background: var(--surface);
+            border-radius: 20px 20px 0 0; border-top: 1px solid var(--border-bright);
+            padding: 14px 14px calc(12px + env(safe-area-inset-bottom)); animation: sube .2s ease-out; }
+        @keyframes sube { from { transform: translateY(30px); opacity: 0; } }
+        .sub-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .sub-hd b { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sub-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); margin-bottom: 8px; }
+        .chip { font-family: 'Space Mono', monospace; font-size: 11px; font-weight: 700; color: var(--text); background: var(--surface-2);
+            border: 1px solid var(--border-bright); border-radius: 8px; padding: 4px 7px; }
+        .btn2 { height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); font-weight: 600; font-size: 12.5px; padding: 0 10px; }
+        .btn2.amarillo { border-color: rgba(255,230,0,.5); color: var(--yellow); }
+        .btn2.verde { border-color: rgba(0,230,118,.5); color: var(--green); }
+        .compra { background: var(--surface-2); border-radius: 12px; padding: 6px; margin-bottom: 8px; }
+        .compra summary { font-size: 12.5px; color: var(--muted-2); padding: 3px 4px; list-style: none; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+        .compra summary::-webkit-details-marker { display: none; }
+        .compra summary b { color: var(--text); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .it { display: flex; align-items: center; gap: 9px; padding: 5px; border-radius: 9px; background: var(--surface-3); margin-top: 5px; }
+        .it img, .it .sinf { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
+        .it .sinf { background: var(--surface); display: grid; place-items: center; font-size: 18px; }
+        .it-tx { flex: 1; min-width: 0; }
+        .it-tx b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .it-tx span { font-size: 12.5px; color: var(--muted-2); }
+        .it-tx .tl { color: var(--yellow); font-weight: 700; }
+        .it .q { font-family: 'Space Mono', monospace; font-weight: 700; font-size: 14px; color: var(--muted-2); padding-right: 4px; }
+
+        .chat { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 2px 2px 6px; min-height: 0; }
+        .msg { display: flex; flex-direction: column; max-width: 86%; }
+        .msg.el { align-self: flex-start; }
+        .msg.yo { align-self: flex-end; align-items: flex-end; }
+        .burb { padding: 9px 12px; border-radius: 15px; font-size: 14.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .msg.el .burb { background: var(--surface-3); border-bottom-left-radius: 5px; }
+        .msg.yo .burb { background: rgba(255,230,0,.13); border: 1px solid rgba(255,230,0,.25); border-bottom-right-radius: 5px; }
+        .msg.nuevo .burb { box-shadow: 0 0 0 2px rgba(255,230,0,.45); }
+        .mt { font-size: 10.5px; color: var(--muted); margin: 3px 5px 0; }
+        .adj { margin-top: 4px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--blue); border-radius: 10px;
+            padding: 7px 10px; font-size: 12.5px; text-align: left; }
+        .adj-img { margin-top: 4px; max-width: 100%; max-height: 300px; border-radius: 12px; }
+        .chat-aviso { font-size: 12.5px; color: var(--orange); background: rgba(255,170,68,.08); border: 1px solid rgba(255,170,68,.3);
+            border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+        .redactar { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 6px; }
+        .redactar textarea { width: 100%; min-height: 64px; max-height: 150px; border-radius: 12px; border: 1px solid var(--border-bright);
+            background: var(--surface-2); color: var(--text); padding: 10px 12px; font-size: 15px; outline: none; resize: vertical; }
+        .redactar textarea:focus { border-color: var(--yellow); }
+        .redactar-pie { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+        .redactar-pie span { font-size: 11.5px; color: var(--muted); font-family: 'Space Mono', monospace; flex: 1; }
+        .redactar-pie .btn2 { height: 42px; padding: 0 20px; font-size: 15px; }
+        .redactar-pie .btn2.enviar { background: var(--yellow); color: #000; border: none; font-weight: 700; }
+        .redactar-pie .btn2:disabled { opacity: .45; }
+
+        /* ── Preguntas ── */
+        .preg-item { display: flex; gap: 8px; align-items: center; margin-top: 7px; }
+        .preg-item img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
+        .preg-item span { font-size: 12px; color: var(--muted-2); line-height: 1.3; overflow: hidden;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+        .preg-txt { margin-top: 7px; font-size: 14.5px; line-height: 1.4; background: var(--surface-3); border-radius: 12px; padding: 9px 11px; white-space: pre-wrap; }
+        .var-tabla { font-size: 12px; color: var(--muted-2); line-height: 1.6; margin: 6px 2px 0; }
+        .var-tabla b { color: var(--text); font-weight: 600; }
+        .var-tabla .sin { color: var(--red); text-decoration: line-through; }
+        /* ── IA ── */
+        .ia { margin-top: 8px; }
+        .ia-fila { display: flex; gap: 6px; }
+        .ia-fila input { flex: 1; min-width: 0; height: 38px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); padding: 0 10px; font-size: 14px; outline: none; }
+        .btn2.ia-btn { background: rgba(197,139,255,.14); border-color: rgba(197,139,255,.5); color: var(--purple); font-weight: 700; }
+        .ia-res { font-size: 12.5px; color: var(--purple); margin: 7px 2px 4px; }
+        .ia-op { display: block; width: 100%; text-align: left; margin-top: 6px; background: var(--surface-2); border: 1px solid var(--border-bright);
+            border-radius: 12px; padding: 9px 11px; color: var(--text); font-size: 13.5px; line-height: 1.4; }
+        .ia-op:active { border-color: var(--purple); }
+        .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
+            background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
+            font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
+        .toast button { background: none; border: none; color: var(--yellow); font-weight: 700; font-size: 14px; }
+    </style>
+</head>
+<body>
+<header class="hdr">
+    <div class="hdr-top">
+        <h1>💬 <span>Mensajes</span></h1>
+        <button class="hdr-btn" id="btnRef" title="Actualizar">↻</button>
+    </div>
+    <div class="secc">
+        <button class="sec on" data-s="mensajes">💬 Mensajes<i id="nSecMsg"></i></button>
+        <button class="sec" data-s="preguntas">❓ Preguntas<i id="nSecPreg"></i></button>
+    </div>
+    <div class="filtros" id="filtros">
+        <button class="fil on" data-c="">Todas</button>
+        <button class="fil Mikra" data-c="Mikra">Mikra</button>
+        <button class="fil Chaya" data-c="Chaya">Chaya</button>
+    </div>
+    <nav class="tabs" id="tabs">
+        <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
+        <button class="tab" data-t="recientes">Recientes</button>
+        <button class="tab" data-t="buscar">Buscar</button>
+    </nav>
+</header>
+<main id="main"></main>
+<div class="sub" id="sub"><div class="sub-in" id="subIn"></div></div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════
+//  MENSAJES — Mikra + Chaya (mensajes de las ventas de Mercado Libre)
+//  LEER: con los permisos de solo lectura de siempre (proxies de cada cuenta, igual
+//  que Cambios y el Resumen). Abrir una conversación NO la marca como leída en ML.
+//  RESPONDER: por el worker ecomm-token-proxy (/ml-mensaje) con la app de ML aparte
+//  "Mikra Mensajes" (permiso SOLO de mensajes; su token vive en Cloudflare, nunca en el
+//  celu) y la misma clave que cambiar stock. Si esa app no está conectada, se avisa.
+// ══════════════════════════════════════════════════════════════════════════
+const CUENTAS = [
+    { nombre: 'Mikra', proxy: 'https://mikra-flex-proxy.rafaelassir.workers.dev' },
+    { nombre: 'Chaya', proxy: 'https://chaya-flex-proxy.rafaelassir.workers.dev' },
+];
+const ECOMM_PROXY = 'https://ecomm-token-proxy.rafaelassir.workers.dev';
+const HIST_URL = 'https://mikra-historial.rafaelassir.workers.dev';
+const CF_STOCK_URL = 'https://mikra-stock-cache.rafaelassir.workers.dev';
+const TOKEN_LS_KEY = 'ml_token_cache_v1';          // el mismo del Resumen y Cambios
+const TOKEN_TTL_MS = 5.5 * 3600 * 1000;
+const CAT_KEYS = { sku: 'resumen_sku_catalog_v2', packs: 'resumen_packmap_v1', img: 'resumen_imgmap_v1' };
+const CAT_TTL = 12 * 3600 * 1000;
+const RECIENTES_LS = 'mensajes_recientes_v1';
+const CLAVE_STOCK_LS = 'mikra_clave_stock';         // la misma de Pedidos / Control de Stock / Cambios
+const TZ = 'America/Argentina/Buenos_Aires';
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchT(url, opts = {}, ms = 15000) {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
+    try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
+}
+function toast(msg, ms = 4000) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'toast'; t.innerHTML = `<span>${esc(msg)}</span>`;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), ms);
+}
+async function copiar(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0';
+        document.body.appendChild(ta); ta.select();
+        const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e) { return false; }
+}
+// Fechas en hora Argentina: "14:32" hoy, "ayer 18:02", "lun 30/11"
+function cuando(iso) {
+    const d = new Date(iso); if (isNaN(d)) return '';
+    const dia = d.toLocaleDateString('sv-SE', { timeZone: TZ }), hoy = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+    const hora = d.toLocaleTimeString('es-AR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+    if (dia === hoy) return hora;
+    const ayer = new Date(Date.now() - 86400000).toLocaleDateString('sv-SE', { timeZone: TZ });
+    if (dia === ayer) return `ayer ${hora}`;
+    const [y, m, dd] = dia.split('-').map(Number);
+    return `${DIAS[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()].slice(0, 3)} ${dd}/${m}`;
+}
+
+// ── Mercado Libre (por los proxies de cada cuenta: solo lectura) ─────────────
+const tokens = {
+    get(p) { try { const e = JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}')[p]; return e && Date.now() < e.expiresAt ? e : null; } catch (e) { return null; } },
+    set(p, token, userId) { try { const a = JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'); a[p] = { token, userId, expiresAt: Date.now() + TOKEN_TTL_MS }; localStorage.setItem(TOKEN_LS_KEY, JSON.stringify(a)); } catch (e) {} },
+    del(p) { try { const a = JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'); delete a[p]; localStorage.setItem(TOKEN_LS_KEY, JSON.stringify(a)); } catch (e) {} },
+};
+async function getToken(cta) {
+    const c = tokens.get(cta.proxy);
+    if (c) return { access_token: c.token, user_id: c.userId };
+    const r = await fetchT(`${cta.proxy}/get-token`);
+    const d = r.ok ? await r.json() : null;
+    if (!d || !d.access_token) throw new Error('Sin permiso de ' + cta.nombre);
+    tokens.set(cta.proxy, d.access_token, d.user_id);
+    return d;
+}
+async function mlGet(cta, path) {      // 404/403 → null
+    for (let i = 0; i < 3; i++) {
+        const { access_token } = await getToken(cta);
+        let r;
+        try {
+            r = await fetchT(`${cta.proxy}${path}${path.includes('?') ? '&' : '?'}_ts=${Date.now()}`,
+                { cache: 'no-store', headers: { Authorization: `Bearer ${access_token}` } });
+        } catch (e) { if (i < 2) continue; throw e; }
+        if (r.ok) return r.json();
+        if (r.status === 401 && i === 0) { tokens.del(cta.proxy); continue; }   // token vencido antes de tiempo
+        if (r.status === 429 || r.status >= 500) { await sleep(700 * (i + 1)); continue; }
+        if (r.status >= 400 && r.status < 500) return null;
+    }
+    return null;
+}
+const ctaDe = nombre => CUENTAS.find(c => c.nombre === nombre);
+
+// ── Catálogo (fotos, packs, talles/colores) — el mismo del Resumen y Cambios ──
+let CAT = null;
+let _idbP = null;
+function idb() {
+    if (!_idbP) _idbP = new Promise((res, rej) => {
+        const r = indexedDB.open('resumen_catalogo', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }).catch(e => { _idbP = null; throw e; });
+    return _idbP;
+}
+async function idbGet(k) {
+    try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); }
+    catch (e) { return undefined; }
+}
+async function idbSet(k, v) { try { (await idb()).transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) {} }
+function armarCatalogo(sSku, sPk, sImg) {
+    try {
+        const pSku = JSON.parse(sSku), bySku = {};
+        (pSku.products || []).forEach(p => { if (p.codigo) bySku[String(p.codigo)] = { sku: String(p.codigo), titulo: p.titulo || '', color: p.color || '', talle: p.talle || '' }; });
+        CAT = { bySku, packs: JSON.parse(sPk).packs || {}, imgs: JSON.parse(sImg).images || {} };
+    } catch (e) {}
+}
+async function cargarCatalogo() {
+    const [s, p, i] = await Promise.all([idbGet(CAT_KEYS.sku), idbGet(CAT_KEYS.packs), idbGet(CAT_KEYS.img)]);
+    if (typeof s === 'string' && typeof p === 'string' && typeof i === 'string') armarCatalogo(s, p, i);
+    const viejo = x => { try { const m = String(x).slice(-40).match(/"fetchedAt":(\d+)\}$/); return Date.now() - Number(m ? m[1] : JSON.parse(x).fetchedAt) > CAT_TTL; } catch (e) { return true; } };
+    if (CAT && !viejo(s) && !viejo(p) && !viejo(i)) return;
+    const get = u => fetchT(u, { cache: 'no-store' }, 30000).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [dp, dk, di] = await Promise.all([get(CF_STOCK_URL), get(CF_STOCK_URL + '/?mode=packs'), get(CF_STOCK_URL + '/?mode=images')]);
+    let ns = s, np = p, ni = i;
+    if (dp && dp.products && dp.products.length) {
+        const slim = dp.products.map(x => ({ codigo: x.codigo, titulo: x.titulo || x.articulo || '', color: x.color || '', talle: x.talle || '', stock: x.stock }));
+        ns = JSON.stringify({ products: slim, lastModified: dp.lastModified || null, fetchedAt: Date.now() }); idbSet(CAT_KEYS.sku, ns);
+    }
+    if (dk && dk.packs) { np = JSON.stringify({ packs: dk.packs, fetchedAt: Date.now() }); idbSet(CAT_KEYS.packs, np); }
+    if (di && di.images) { ni = JSON.stringify({ images: di.images, fetchedAt: Date.now() }); idbSet(CAT_KEYS.img, ni); }
+    if (typeof ns === 'string' && typeof np === 'string' && typeof ni === 'string') armarCatalogo(ns, np, ni);
+}
+const miniatura = u => String(u || '').replace('D_NQ_NP_2X_', 'D_NQ_NP_').replace(/-[A-Z]\.(jpg|webp|png)$/, '-I.jpg');
+const fotoSku = sku => (CAT && sku && CAT.imgs[sku]) ? miniatura(CAT.imgs[sku]) : '';
+const parseX = t => { const m = String(t || '').match(/[xX]\s?([2-9])(?![0-9])/); return m ? +m[1] : 1; };
+function talleOrden(t) {
+    const s = String(t || '').toUpperCase().trim();
+    const m = { XXS: 48, XS: 50, S: 51, M: 52, L: 53, XL: 54, XXL: 55, '2XL': 55, XXXL: 56, '3XL': 56, '4XL': 57, '5XL': 58 };
+    if (m[s] !== undefined) return m[s];
+    const n = parseFloat(s); return isNaN(n) ? 999 : n;
+}
+// Lo que compró, con los packs abiertos (igual que Cambios: pack x3 del mismo = 1 fila ×3)
+function articulosDe(orders) {
+    const grupos = new Map();
+    (orders || []).forEach(od => (od.order_items || []).forEach(it => {
+        const t = it.item || {}, sku = String(t.seller_sku || t.seller_custom_field || '');
+        const attrs = t.variation_attributes || [];
+        const de = re => (attrs.find(a => re.test(`${a.id || ''} ${a.name || ''}`)) || {}).value_name || '';
+        const q = it.quantity || 1;
+        const comps = (CAT && sku) ? CAT.packs[sku] : null;
+        let filas;
+        if (comps && comps.length > 1) filas = comps.map(c => ({ sku: String(c), q }));
+        else if (comps && comps.length === 1) {
+            const e = CAT.bySku[sku]; const m = parseX(e ? `${e.titulo} ${e.color}` : '') > 1 ? parseX(`${e.titulo} ${e.color}`) : parseX(t.title);
+            filas = [{ sku: String(comps[0]), q: q * m }];
+        } else filas = [{ sku, q }];
+        filas.forEach(f => {
+            const e = (CAT && CAT.bySku[f.sku]) || {};
+            const fila = { sku: f.sku, n: e.titulo || t.title || '—', c: e.color || (comps ? '' : de(/COLOR/i)), t: e.talle || (comps ? '' : de(/SIZE|TALLE/i)), img: fotoSku(f.sku), q: f.q };
+            const k = [fila.sku, fila.n, fila.c, fila.t].join('|');
+            const ya = grupos.get(k); if (ya) ya.q += fila.q; else grupos.set(k, fila);
+        });
+    }));
+    return [...grupos.values()].sort((a, b) => a.n.localeCompare(b.n, 'es') || a.c.localeCompare(b.c, 'es') || talleOrden(a.t) - talleOrden(b.t));
+}
+function estadoEnvio(ship, order) {
+    if (!ship) return order && order.status === 'cancelled' ? { txt: 'Cancelada', cls: 'bad' } : { txt: '', cls: '' };
+    const st = ship.status, sub = ship.substatus;
+    if (st === 'delivered') return { txt: 'Entregado', cls: 'ok' };
+    if (st === 'cancelled') return { txt: 'Cancelado', cls: 'bad' };
+    if (st === 'not_delivered') return { txt: 'No entregado', cls: 'bad' };
+    if (st === 'shipped') return { txt: sub === 'out_for_delivery' ? 'En reparto' : 'En camino', cls: 'ok' };
+    if (sub === 'ready_to_print') return { txt: 'Para imprimir', cls: 'warn' };
+    if (sub === 'printed') return { txt: 'Impreso', cls: 'warn' };
+    return { txt: 'En preparación', cls: 'warn' };
+}
+
+// ── Una conversación: venta (pack u orden) + comprador + lo que compró + mensajes ──
+const INFO = new Map();            // "Cuenta|venta" → { orders, ship, nick, buyerId }
+async function infoVenta(cuenta, venta) {
+    const k = `${cuenta}|${venta}`;
+    if (INFO.has(k)) return INFO.get(k);
+    const cta = ctaDe(cuenta);
+    let orders = [];
+    const pk = await mlGet(cta, `/api/packs/${venta}`);
+    if (pk && pk.orders && pk.orders.length) {
+        orders = (await Promise.all(pk.orders.slice(0, 10).map(o => mlGet(cta, `/api/orders/${o.id}`)))).filter(Boolean);
+    } else {
+        const o = await mlGet(cta, `/api/orders/${venta}`);
+        if (o) orders = [o];
+    }
+    const o0 = orders[0] || {};
+    const sid = (o0.shipping || {}).id;
+    const ship = sid ? await mlGet(cta, `/api/shipments/${sid}`) : null;
+    const res = { orders, ship, nick: (o0.buyer || {}).nickname || '', buyerId: String((o0.buyer || {}).id || ''),
+                  fecha: o0.date_created || '' };
+    INFO.set(k, res);
+    return res;
+}
+const cuandoMsg = m => (m.message_date && (m.message_date.created || m.message_date.received)) || m.date_created || '';
+async function mensajesDe(cuenta, venta, marcarLeido = false) {
+    const cta = ctaDe(cuenta);
+    const { user_id } = await getToken(cta);
+    const msgs = []; let estado = null, maxLargo = 0;
+    for (let off = 0; off < 300; off += 50) {
+        const d = await mlGet(cta, `/api/messages/packs/${encodeURIComponent(venta)}/sellers/${user_id}?tag=post_sale&mark_as_read=${marcarLeido ? 'true' : 'false'}&limit=50&offset=${off}`);
+        if (!d) break;
+        estado = d.conversation_status || estado;
+        maxLargo = d.seller_max_message_length || maxLargo;
+        msgs.push(...(d.messages || []));
+        if ((d.messages || []).length < 50) break;
+    }
+    msgs.sort((a, b) => String(cuandoMsg(a)).localeCompare(String(cuandoMsg(b))));     // del más viejo al más nuevo
+    return { cta, uid: String(user_id), msgs, estado, maxLargo: maxLargo || 350 };
+}
+
+// ── Estado de la app ─────────────────────────────────────────────────────────
+let SECCION = 'mensajes', TAB = 'sinleer', FILTRO = '';
+let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
+let SINLEER = [];                  // [{cuenta, venta, n, ult:{texto, fecha, yo}, info}]
+let CARGANDO = false, ERRORES = [];
+let APP_ML = null;                 // estado de la app "Mikra Mensajes" (para responder)
+const recientes = {
+    leer() { try { return JSON.parse(localStorage.getItem(RECIENTES_LS) || '[]'); } catch (e) { return []; } },
+    poner(c) {
+        const a = recientes.leer().filter(x => !(x.cuenta === c.cuenta && x.venta === c.venta));
+        a.unshift({ cuenta: c.cuenta, venta: c.venta, nick: c.nick || '', ult: c.ult || null, t: Date.now(), img: c.img || '', resumen: c.resumen || '' });
+        try { localStorage.setItem(RECIENTES_LS, JSON.stringify(a.slice(0, 80))); } catch (e) {}
+    },
+};
+
+// Conversaciones con mensajes SIN LEER de las dos cuentas (lo que ML marca como no leído)
+async function cargarSinLeer() {
+    if (CARGANDO) return;
+    CARGANDO = true; $('btnRef').classList.add('girando');
+    ERRORES = [];
+    const lista = [];
+    await Promise.all(CUENTAS.map(async cta => {
+        try {
+            const d = await mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`);
+            if (!d) throw new Error('sin respuesta');
+            (d.results || []).forEach(r => {
+                const m = String(r.resource || '').match(/\/packs\/(\d+)/);
+                if (m) lista.push({ cuenta: cta.nombre, venta: m[1], n: r.count || 1 });
+            });
+        } catch (e) { ERRORES.push(cta.nombre); }
+    }));
+    // los datos de cada una (último mensaje + qué compró), de a 4
+    const viejos = new Map(SINLEER.map(c => [`${c.cuenta}|${c.venta}`, c]));
+    lista.forEach(c => { const v = viejos.get(`${c.cuenta}|${c.venta}`); if (v) { c.ult = v.ult; c.info = v.info; } });
+    SINLEER = lista;
+    pintar();
+    let i = 0;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+        while (i < lista.length) {
+            const c = lista[i++];
+            try {
+                const [info, m] = await Promise.all([infoVenta(c.cuenta, c.venta), mensajesDe(c.cuenta, c.venta)]);
+                c.info = info;
+                const u = m.msgs[m.msgs.length - 1];
+                if (u) c.ult = { texto: u.text || (u.message_attachments && u.message_attachments.length ? '📎 Adjunto' : ''), fecha: cuandoMsg(u),
+                                 yo: String((u.from || {}).user_id) === m.uid };
+            } catch (e) {}
+            pintar();
+        }
+    }));
+    SINLEER.sort((a, b) => String((b.ult || {}).fecha || '').localeCompare(String((a.ult || {}).fecha || '')));
+    CARGANDO = false; $('btnRef').classList.remove('girando');
+    pintar();
+}
+
+// ── Pintar ───────────────────────────────────────────────────────────────────
+function tarjeta(c, sinleer) {
+    const info = c.info || {};
+    const arts = info.orders ? articulosDe(info.orders) : [];
+    const est = estadoEnvio(info.ship, (info.orders || [])[0]);
+    const nick = info.nick || c.nick || `venta ${c.venta}`;
+    const ult = c.ult;
+    const fotos = arts.slice(0, 3).map(a => a.img ? `<img src="${esc(a.img)}" loading="lazy" alt="">` : '').join('');
+    const resumen = arts.length ? arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') : (c.resumen || '');
+    return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
+        `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
+        `<span class="cv-nick">${esc(nick)}</span>` +
+        (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
+        (sinleer && c.n ? `<span class="cv-n">${c.n}</span>` : '') + `</div>` +
+        (ult ? `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>` : `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`) +
+        `<div class="cv-pie">${fotos || (c.img ? `<img src="${esc(c.img)}" alt="">` : '')}<span>${esc(resumen)}</span>` +
+        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</div></div>`;
+}
+function pintar() {
+    const m = $('main');
+    const pasa = c => !FILTRO || c.cuenta === FILTRO;
+    const nSin = SINLEER.filter(pasa).length;
+    $('nSin').textContent = nSin || '';
+    $('nSecMsg').textContent = nSin || '';
+    $('nSecPreg').textContent = PREG.filter(pasa).length || '';
+    $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
+    document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
+    if (SECCION === 'preguntas') return pintarPreguntas();
+    let html = '';
+    if (APP_ML && !APP_ML.listo) {
+        html += `<div class="aviso-app">✍️ Para <b>responder desde acá</b> falta conectar la app de Mercado Libre "Mikra Mensajes"` +
+            (APP_ML.app ? ` en ${esc(APP_ML.faltan.join(' y '))}` : '') + `. Mientras tanto podés leer todo y responder desde ML.</div>`;
+    }
+    if (TAB === 'sinleer') {
+        if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
+        const l = SINLEER.filter(pasa);
+        if (!l.length) html += CARGANDO ? '<div class="cargando">Buscando mensajes sin leer…</div>'
+            : '<div class="vacio"><big>✅</big>No hay mensajes sin leer.</div>';
+        else html += l.map(c => tarjeta(c, true)).join('');
+    } else if (TAB === 'recientes') {
+        const l = recientes.leer().filter(pasa);
+        html += l.length ? l.map(c => tarjeta(c, false)).join('')
+            : '<div class="vacio"><big>🕘</big>Acá van quedando las conversaciones que abriste.</div>';
+    } else {
+        html += `<form class="busq" id="frmBuscar"><input id="inpBuscar" inputmode="numeric" placeholder="N° de venta, pack o envío" autocomplete="off"><button>Buscar</button></form>` +
+            `<div class="ayuda">Pegá o escribí el número y te abro la conversación (busca en Mikra y en Chaya).</div><div id="resBuscar"></div>`;
+    }
+    m.innerHTML = html;
+    if (TAB === 'buscar') {
+        $('frmBuscar').onsubmit = e => { e.preventDefault(); buscar($('inpBuscar').value); };
+    }
+}
+
+// ── Buscar por número (venta, pack o envío) ──────────────────────────────────
+async function buscar(raw) {
+    const nums = [...new Set((String(raw || '').match(/\d{8,}/g) || []))];
+    if (!nums.length) return toast('Escribí un número de venta, pack o envío');
+    $('resBuscar').innerHTML = '<div class="cargando">Buscando…</div>';
+    for (const n of nums) for (const cta of CUENTAS) {
+        let venta = null;
+        const pk = await mlGet(cta, `/api/packs/${n}`);
+        if (pk && pk.orders) venta = n;
+        if (!venta) { const o = await mlGet(cta, `/api/orders/${n}`); if (o && o.id) venta = String(o.pack_id || o.id); }
+        if (!venta) {
+            const sh = await mlGet(cta, `/api/shipments/${n}`);
+            if (sh && sh.order_id) { const o = await mlGet(cta, `/api/orders/${sh.order_id}`); if (o) venta = String(o.pack_id || o.id); }
+        }
+        if (venta) { $('resBuscar').innerHTML = ''; return abrirConversacion(cta.nombre, venta); }
+    }
+    $('resBuscar').innerHTML = '<div class="error">😕 No encontré esa venta en Mikra ni en Chaya.</div>';
+}
+
+// ── Mandar (app "Mikra Mensajes" en el worker, con la clave del stock) ────────
+const claveStock = () => { try { return localStorage.getItem(CLAVE_STOCK_LS) || ''; } catch (e) { return ''; } };
+const guardarClaveStock = v => { try { v ? localStorage.setItem(CLAVE_STOCK_LS, v) : localStorage.removeItem(CLAVE_STOCK_LS); } catch (e) {} };
+function pedirClaveStock(mal) {
+    return new Promise(res => {
+        const o = document.createElement('div');
+        o.className = 'sub open'; o.style.cssText = 'z-index:400;align-items:center;padding:16px';
+        o.innerHTML = `<form class="sub-in" style="height:auto;border-radius:18px;max-width:360px;margin:0 auto;border:1px solid var(--border-bright)">` +
+            `<div class="sub-hd"><b>🔒 Clave</b></div>` +
+            `<div class="ayuda" style="margin:0 0 10px">${mal ? '❌ Clave incorrecta, probá de nuevo.' : 'Es la misma clave que usás para cambiar stock. Se pide una sola vez.'}</div>` +
+            `<div class="busq"><input type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Clave"><button>OK</button></div>` +
+            `<button type="button" class="btn2" data-x style="margin-top:10px">Cancelar</button></form>`;
+        const inp = o.querySelector('input'), fin = v => { o.remove(); res(v); };
+        o.querySelector('[data-x]').onclick = () => fin('');
+        o.querySelector('form').onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; guardarClaveStock(v); fin(v); };
+        document.body.appendChild(o); setTimeout(() => inp.focus(), 60);
+    });
+}
+async function fetchConClave(url, opts = {}) {
+    for (let i = 0; i < 4; i++) {
+        if (!claveStock()) { if (!(await pedirClaveStock(i > 0))) throw new Error('Sin clave: no se mandó nada'); }
+        const r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Clave': claveStock() } }, 30000);
+        if (r.status !== 401) return r;
+        guardarClaveStock('');
+        if (!(await pedirClaveStock(true))) throw new Error('Sin clave: no se mandó nada');
+    }
+    throw new Error('Clave incorrecta: no se mandó nada');
+}
+async function mandarMensaje(cuenta, venta, texto, buyerId) {
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-mensaje`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, buyer_id: buyerId || '' }) });
+    let d = null; try { d = await r.json(); } catch (e) {}
+    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
+    return d;
+}
+async function estadoAppML() {
+    try {
+        const d = await fetchT(`${ECOMM_PROXY}/ml-estado`).then(r => r.json());
+        const faltan = CUENTAS.map(c => c.nombre).filter(n => !(d[n.toLowerCase()] || {}).autorizada);
+        APP_ML = { app: !!d.app_cargada, faltan: d.app_cargada ? faltan : ['Mikra', 'Chaya'],
+                   listo: !!d.app_cargada && !faltan.length, cuentas: d };
+    } catch (e) { APP_ML = null; }
+    pintar();
+}
+const puedeMandar = cuenta => !!(APP_ML && APP_ML.app && (APP_ML.cuentas[cuenta.toLowerCase()] || {}).autorizada);
+
+// ══ PREGUNTAS (sin responder, de las dos cuentas) ══════════════════════════════
+// Se leen y se responden por el worker con la app "Mikra Mensajes" (la app de solo
+// lectura de Mikra no tiene permiso de preguntas). Piden la clave (la del stock).
+async function cargarPreguntas() {
+    if (PREG_CARGANDO) return;
+    PREG_CARGANDO = true; PREG_ERR = ''; $('btnRef').classList.add('girando'); pintar();
+    const todas = [], errores = [];
+    let faltaApp = false;
+    for (const cta of CUENTAS) {
+        try {
+            const r = await fetchConClave(`${ECOMM_PROXY}/ml-preguntas?cuenta=${cta.nombre.toLowerCase()}`);
+            const d = await r.json().catch(() => null);
+            if (!d || !d.ok) { if (d && d.falta_app) faltaApp = true; else errores.push(cta.nombre); continue; }
+            (d.preguntas || []).forEach(q => todas.push({ ...q, cuenta: cta.nombre }));
+        } catch (e) { errores.push(cta.nombre); if (/Sin clave/.test(e.message || '')) break; }
+    }
+    PREG = todas.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    PREG_FALTA_APP = faltaApp && !todas.length;
+    PREG_ERR = errores.length ? `No pude leer ${errores.join(' y ')}.` : '';
+    PREG_CARGANDO = false; PREG_T = Date.now(); $('btnRef').classList.remove('girando');
+    pintar();
+}
+function pintarPreguntas() {
+    const pasa = c => !FILTRO || c.cuenta === FILTRO;
+    let html = '';
+    if (PREG_FALTA_APP) html += `<div class="aviso-app">❓ Para ver y responder las preguntas falta conectar la app de Mercado Libre "Mikra Mensajes" (en Mikra la app de siempre no tiene permiso de preguntas).</div>`;
+    if (PREG_ERR) html += `<div class="error">😕 ${esc(PREG_ERR)} Tocá ↻.</div>`;
+    const l = PREG.filter(pasa);
+    if (!l.length) html += PREG_CARGANDO ? '<div class="cargando">Buscando preguntas sin responder…</div>'
+        : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.</div>');
+    html += l.map(q => `<div class="conv ${esc(q.cuenta)} sinleer" data-preg="${esc(q.id)}">` +
+        `<div class="cv-top"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
+        `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span></div>` +
+        `<div class="cv-msg">${esc(q.texto)}</div>` +
+        `<div class="preg-item">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span>${esc(q.item.titulo || q.item.id)}</span></div></div>`).join('');
+    $('main').innerHTML = html;
+}
+// Lo que hay de la publicación, por color: "Negro: S M ~~L~~ XL"
+function tablaVariantes(it) {
+    const vs = it.variantes || [];
+    if (!vs.length) return it.disponibles != null ? `<div class="var-tabla">Disponibles: <b>${esc(it.disponibles)}</b></div>` : '';
+    const porColor = new Map();
+    vs.forEach(v => { const k = v.color || '—'; if (!porColor.has(k)) porColor.set(k, []); porColor.get(k).push(v); });
+    return `<div class="var-tabla">` + [...porColor].map(([c, l]) => `<b>${esc(c)}:</b> ` +
+        l.sort((a, b) => talleOrden(a.talle) - talleOrden(b.talle))
+         .map(v => v.disponibles > 0 ? esc(v.talle || '·') : `<span class="sin">${esc(v.talle || '·')}</span>`).join(' ')).join('<br>') +
+        `<br><span style="font-size:11px">tachado = sin stock en la publicación</span></div>`;
+}
+async function sugerirIA(datos, nota) {
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-sugerir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...datos, nota: nota || '' }) });
+    const d = await r.json().catch(() => null);
+    if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
+    return d;
+}
+// Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
+function iaHTML() {
+    return `<div class="ia"><div class="ia-fila"><input id="iaNota" placeholder="Indicación para la IA (opcional)">` +
+        `<button class="btn2 ia-btn" id="iaBtn">🤖 Sugerir</button></div><div id="iaOut"></div></div>`;
+}
+async function correrIA(datosFn, txt, contador) {
+    const out = $('iaOut'), b = $('iaBtn');
+    b.disabled = true; b.textContent = '🤖 Pensando…';
+    out.innerHTML = '';
+    try {
+        const d = await sugerirIA(datosFn(), $('iaNota').value.trim());
+        out.innerHTML = (d.resumen ? `<div class="ia-res">🧠 ${esc(d.resumen)}</div>` : '') +
+            d.opciones.map((o, k) => `<button class="ia-op" data-op="${k}">${esc(o)}</button>`).join('');
+        out.onclick = e => {
+            const op = e.target.closest('[data-op]'); if (!op) return;
+            txt.value = d.opciones[+op.dataset.op]; txt.dispatchEvent(new Event('input')); txt.focus();
+        };
+    } catch (e) { out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
+    b.disabled = false; b.textContent = '🤖 Sugerir';
+}
+async function abrirPregunta(id) {
+    const q = PREG.find(x => String(x.id) === String(id)); if (!q) return;
+    ABIERTA = 'preg|' + id;
+    history.pushState({ conv: true }, '');
+    const it = q.item || {};
+    const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
+    $('subIn').innerHTML = `<div class="sub-hd"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
+        `<b>${esc(q.usuario.nick || 'Pregunta')}</b><button class="hdr-btn" data-cerrar>✕</button></div>` +
+        `<div style="flex:1;overflow-y:auto;min-height:0">` +
+        `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
+        `<span style="-webkit-line-clamp:3"><b style="color:var(--text)">${esc(it.titulo || it.id)}</b>${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
+        tablaVariantes(it) +
+        (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none;margin-top:6px" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') + `</div>` +
+        (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
+        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div>` +
+        `</div>` +
+        `<div class="redactar"><textarea id="msgTxt" maxlength="2000" placeholder="Respuesta…"></textarea>` + iaHTML() +
+        `<div class="redactar-pie"><span id="msgCont">0/2000</span><button class="btn2 enviar" id="msgEnviar">Responder</button></div></div>`;
+    $('sub').classList.add('open');
+    const txt = $('msgTxt');
+    txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; };
+    $('subIn').onclick = async e => {
+        const t = e.target;
+        if (t.closest('[data-cerrar]')) return history.back();
+        if (t.closest('#iaBtn')) return correrIA(() => ({ tipo: 'pregunta', pregunta: q.texto, usuario: q.usuario.nick, anteriores,
+            item: { titulo: it.titulo, precio: it.precio, variantes: it.variantes, ficha: it.ficha, envio_gratis: it.envio_gratis, flex: it.flex } }), txt);
+        if (t.closest('#msgEnviar')) {
+            const texto = txt.value.trim();
+            if (!texto) return toast('Escribí la respuesta');
+            if (!confirm(`¿Responder a ${q.usuario.nick || 'esta pregunta'}?\n\n${texto}`)) return;
+            const b = $('msgEnviar'); b.disabled = true; b.textContent = 'Enviando…';
+            try {
+                const r = await fetchConClave(`${ECOMM_PROXY}/ml-respuesta`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cuenta: q.cuenta.toLowerCase(), question_id: q.id, texto }) });
+                const d = await r.json().catch(() => null);
+                if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
+                PREG = PREG.filter(x => x.id !== q.id);
+                toast('✓ Respondida');
+                history.back();
+            } catch (err) { b.disabled = false; b.textContent = 'Responder'; toast('No se pudo responder: ' + (err.message || err), 7000); }
+        }
+    };
+}
+
+// ── Abrir una conversación ───────────────────────────────────────────────────
+let ABIERTA = null;
+async function abrirConversacion(cuenta, venta) {
+    ABIERTA = `${cuenta}|${venta}`;
+    const sub = $('sub'), si = $('subIn');
+    history.pushState({ conv: true }, '');
+    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}">${esc(cuenta.toUpperCase())}</span><b>${esc(nick || 'Conversación')}</b>` +
+        `<button class="hdr-btn" data-recargar title="Actualizar">↻</button><button class="hdr-btn" data-cerrar>✕</button></div>`;
+    si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
+    sub.classList.add('open');
+    let info, r;
+    try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta)]); }
+    catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
+    if (ABIERTA !== `${cuenta}|${venta}`) return;
+    const { uid, msgs, estado, maxLargo } = r;
+    const arts = articulosDe(info.orders);
+    const est = estadoEnvio(info.ship, info.orders[0]);
+    const sinLeer = SINLEER.find(c => c.cuenta === cuenta && c.venta === venta);
+    const nNuevos = sinLeer ? sinLeer.n : 0;
+    const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
+    const buyerId = String(info.buyerId || otro || '');
+    const u = msgs[msgs.length - 1];
+    recientes.poner({ cuenta, venta, nick: info.nick, img: (arts[0] || {}).img || '',
+        resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim()).join(' · '),
+        ult: u ? { texto: u.text || '📎 Adjunto', fecha: cuandoMsg(u), yo: String((u.from || {}).user_id) === uid } : null });
+
+    const compra = `<details class="compra"><summary>🛍 <b>${esc(arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · ') || 'Compra')}</b>` +
+        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
+        arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="">` : '<div class="sinf">👕</div>'}` +
+            `<div class="it-tx"><b>${esc(a.n)}</b><span>${esc(a.c)}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
+            `<span class="q">×${a.q}</span></div>`).join('') + `</details>`;
+    const burbuja = (m, k) => {
+        const yo = String((m.from || {}).user_id) === uid;
+        const md = m.message_date || {};
+        const adj = (m.message_attachments || []).map(a =>
+            `<button class="adj" data-adj="${esc(a.filename)}">📎 ${esc(a.original_filename || 'Adjunto')} · ver</button>`).join('');
+        const mod = m.message_moderation && m.message_moderation.status && !['clean', 'non_moderated'].includes(m.message_moderation.status) ? ' · ⚠️ moderado por ML' : '';
+        const visto = yo ? (md.read ? ' · ✓✓ lo leyó' : ' · enviado') : '';
+        const nuevo = !yo && nNuevos && k >= msgs.length - nNuevos;
+        return `<div class="msg ${yo ? 'yo' : 'el'} ${nuevo ? 'nuevo' : ''}">${m.text ? `<div class="burb">${esc(m.text)}</div>` : ''}${adj}` +
+            `<div class="mt">${yo ? 'Nosotros' : 'Comprador'} · ${esc(cuando(cuandoMsg(m)))}${visto}${mod}</div></div>`;
+    };
+    const activa = !!(estado && estado.status === 'active');
+    let escribir;
+    if (!activa) {
+        escribir = `<div class="chat-aviso">🔒 ${estado && estado.substatus && /initiated_by_seller/.test(estado.substatus)
+            ? 'Mercado Libre no deja escribirle hasta que el comprador mande un mensaje.'
+            : 'Mercado Libre no deja mandar mensajes en esta venta.'}</div>`;
+    } else {
+        const ok = puedeMandar(cuenta);
+        escribir = `<div class="redactar"><textarea id="msgTxt" maxlength="${maxLargo}" placeholder="Escribile a ${esc(info.nick || 'el comprador')}…"></textarea>` + iaHTML() +
+            `<div class="redactar-pie"><span id="msgCont">0/${maxLargo}</span>` +
+            `<button class="btn2 enviar" id="msgEnviar" ${ok ? '' : 'disabled'}>Enviar</button></div>` +
+            (ok ? '' : `<div class="ayuda" style="color:var(--orange)">Para mandar desde acá falta conectar la app "Mikra Mensajes" en ${esc(cuenta)}. Podés escribir y copiar el texto.</div>`) +
+            `</div>`;
+    }
+    si.innerHTML = hd(info.nick) +
+        `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
+        (sinLeer ? `<button class="btn2 verde" data-leido>✓ Marcar leído</button>` : '') +
+        `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a></div>` +
+        compra +
+        (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
+            : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) + escribir;
+    const ch = $('chat'); if (ch) ch.scrollTop = ch.scrollHeight;
+    const txt = $('msgTxt');
+    if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; };
+
+    si.onclick = async e => {
+        const t = e.target;
+        if (t.closest('[data-cerrar]')) return history.back();
+        if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta); }
+        const cp = t.closest('[data-copiar]');
+        if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
+        if (t.closest('[data-leido]')) { return marcarLeido(cuenta, venta, t.closest('[data-leido]')); }
+        if (t.closest('#iaBtn')) return correrIA(() => ({ tipo: 'mensaje', comprador: info.nick,
+            envio: est.txt, compra: arts.map(a => ({ articulo: a.n, color: a.c, talle: a.t, cantidad: a.q })),
+            conversacion: msgs.slice(-15).map(m => ({ de: String((m.from || {}).user_id) === uid ? 'vendedor' : 'comprador',
+                texto: m.text || '(adjunto)', fecha: cuando(cuandoMsg(m)) })) }), txt);
+        if (t.closest('#msgEnviar')) {
+            const texto = (txt.value || '').trim();
+            if (!texto) return toast('Escribí el mensaje');
+            if (!confirm(`¿Mandarle este mensaje a ${info.nick || 'el comprador'}?\n\n${texto}`)) return;
+            const b = $('msgEnviar'); b.disabled = true; b.textContent = 'Enviando…';
+            try {
+                await mandarMensaje(cuenta, venta, texto, buyerId);
+                toast('✓ Mensaje enviado');
+                await marcarLeido(cuenta, venta, null, true);          // si respondiste, ya lo leíste
+                await sleep(1200);
+                if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta);
+            } catch (err) {
+                b.disabled = false; b.textContent = 'Enviar';
+                toast('No se pudo mandar: ' + (err.message || err), 7000);
+            }
+            return;
+        }
+        const ad = t.closest('[data-adj]');
+        if (ad) return verAdjunto(ctaDe(cuenta), ad);
+    };
+}
+async function marcarLeido(cuenta, venta, btn, callado) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Marcando…'; }
+    try {
+        await mensajesDe(cuenta, venta, true);                      // pedirlos marcando leído (ML)
+        SINLEER = SINLEER.filter(c => !(c.cuenta === cuenta && c.venta === venta));
+        if (btn) { btn.textContent = '✓ Leído'; }
+        if (!callado) toast('✓ Marcado como leído');
+        pintar();
+    } catch (e) {
+        if (btn) { btn.disabled = false; btn.textContent = '✓ Marcar leído'; }
+        if (!callado) toast('No se pudo marcar: ' + (e.message || e));
+    }
+}
+async function verAdjunto(cta, b) {
+    // las fotos van por la nube (el proxy rompe los archivos); necesita la clave del historial
+    const claveHist = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })();
+    if (!claveHist) { b.textContent = '📎 Miralo en ML (falta la clave del historial en este celu)'; return; }
+    b.disabled = true; b.textContent = '📎 Bajando…';
+    try {
+        const { access_token } = await getToken(cta);
+        const resp = await fetchT(`${HIST_URL}/api/adjunto?f=${encodeURIComponent(b.dataset.adj)}`,
+            { headers: { 'X-Clave': claveHist, 'X-ML-Token': access_token } }, 30000);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const blob = await resp.blob(), url = URL.createObjectURL(blob);
+        if (/^image\//.test(blob.type)) { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; b.replaceWith(img); }
+        else { window.open(url, '_blank'); b.textContent = '📎 Abierto'; }
+    } catch (err) { b.textContent = '📎 No se pudo bajar (miralo en ML)'; }
+}
+
+// ── Eventos ──────────────────────────────────────────────────────────────────
+function cerrarSub() { $('sub').classList.remove('open'); ABIERTA = null; $('subIn').innerHTML = ''; pintar(); }
+window.addEventListener('popstate', () => { if ($('sub').classList.contains('open')) cerrarSub(); });
+$('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
+$('main').addEventListener('click', e => {
+    const c = e.target.closest('.conv');
+    if (!c) return;
+    if (c.dataset.preg) abrirPregunta(c.dataset.preg);
+    else abrirConversacion(c.dataset.cuenta, c.dataset.venta);
+});
+document.querySelectorAll('.sec').forEach(b => b.onclick = () => {
+    SECCION = b.dataset.s;
+    document.querySelectorAll('.sec').forEach(x => x.classList.toggle('on', x === b));
+    pintar();
+    if (SECCION === 'preguntas' && (!PREG_T || Date.now() - PREG_T > 60000)) cargarPreguntas();
+});
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+    TAB = b.dataset.t;
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+    pintar();
+});
+document.querySelectorAll('.fil').forEach(b => b.onclick = () => {
+    FILTRO = b.dataset.c;
+    document.querySelectorAll('.fil').forEach(x => x.classList.toggle('on', x === b));
+    pintar();
+});
+$('btnRef').onclick = () => {
+    if (SECCION === 'preguntas') return cargarPreguntas();
+    INFO.clear(); cargarSinLeer(); estadoAppML();
+};
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !ABIERTA) { cargarSinLeer(); if (SECCION === 'preguntas') cargarPreguntas(); }
+});
+setInterval(() => { if (document.visibilityState === 'visible' && !ABIERTA) cargarSinLeer(); }, 90000);
+
+(async () => {
+    pintar();
+    estadoAppML();
+    await cargarCatalogo().catch(() => {});
+    cargarSinLeer();
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
