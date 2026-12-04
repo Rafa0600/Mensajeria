@@ -164,10 +164,12 @@
         .comp-bar .mini:disabled { opacity: .6; }
         .comp-bar .cont { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); font-family: 'Space Mono', monospace; }
         .comp-bar .aviso { font-size: 11px; color: var(--orange); }
-        .nota-chip { min-width: 0; flex: 1 1 auto; display: flex; gap: 4px; align-items: center; height: 32px; padding: 0 4px 0 8px;
-            border-radius: 9px; background: rgba(160,120,255,.15); color: var(--text); font-size: 12px; }
-        .nota-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .nota-chip b { flex: none; padding: 4px 6px; cursor: pointer; color: var(--muted-2); }
+        .comp-bar { align-items: flex-end; }
+        .nota-in { min-width: 0; flex: 1 1 auto; height: 32px; min-height: 32px; max-height: 110px; resize: none; padding: 6px 9px;
+            border-radius: 9px; border: 1px solid rgba(197,139,255,.45); background: rgba(160,120,255,.12); color: var(--text);
+            font-size: 14px; line-height: 1.3; font-family: inherit; outline: none; }
+        .nota-in:focus { border-color: var(--purple); }
+        .nota-in::placeholder { color: var(--muted-2); }
         .comp-fila { display: flex; gap: 8px; align-items: flex-end; }
         .comp-fila textarea { flex: 1; min-width: 0; height: 46px; min-height: 46px; max-height: 140px; resize: none; border-radius: 14px;
             border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 11px 12px; font-size: 15.5px;
@@ -1295,10 +1297,10 @@ function relojIA(out, t0) {
 // Caja de escribir fija abajo (estilo chat del celu): indicación + 🤖, y el texto con ➤ al lado
 // UNA sola caja: lo que escribís + ➤ = se manda; lo que escribís + 🤖 = indicación para la IA (queda en el chip 📝)
 function compositorHTML(max, placeholder, extra) {
-    return `<div class="compositor"><div class="comp-bar"><button class="mini" id="pubBtn" title="Compartir una publicación">🔗 Link</button>` +
+    return `<div class="compositor"><div class="comp-bar"><button class="mini" id="pubBtn" title="Compartir una publicación">🔗</button>` +
+        `<textarea class="nota-in" id="iaNota" rows="1" placeholder="📝 Indicación para la IA" autocomplete="off"></textarea>` +
         `<button class="mini ia-btn" id="iaBtn" title="Sugerir con IA. Si escribiste algo en la caja, la IA lo usa como indicación">🤖 Sugerir</button>` +
-        `<span class="nota-chip" id="notaChip" hidden></span><input type="hidden" id="iaNota">` +
-        `<span class="cont" id="msgCont">0/${max}</span>${extra || ''}</div>` +
+        `<span class="cont" id="msgCont"></span>${extra || ''}</div>` +
         `<div class="comp-fila"><textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
         `</div>`;
@@ -1352,27 +1354,21 @@ function elegirPublicacion(cuenta, base) {
         inicial();
     });
 }
-document.addEventListener('input', e => { if (e.target.id === 'iaNota') { const t = e.target; t.style.height = 'auto'; t.style.height = Math.min(150, Math.max(40, t.scrollHeight + 2)) + 'px'; } });
+document.addEventListener('input', e => { if (e.target.id === 'iaNota') { const t = e.target; t.style.height = 'auto'; t.style.height = Math.min(110, Math.max(32, t.scrollHeight + 2)) + 'px'; } });
 function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(140, Math.max(46, t.scrollHeight + 2)) + 'px'; }
 const alFondo = () => { const c = $('cuerpo'); if (c) c.scrollTop = c.scrollHeight; };
 // "Etiqueta: dato" → <b>Etiqueta:</b> dato
 const renglon = t => { const m = String(t).match(/^([^:]{2,22}):\s*(.*)$/); return m ? `<b>${esc(m[1])}:</b> ${esc(m[2])}` : esc(t); };
 // Lo escrito en la caja (si no es una sugerencia que tocaste) pasa a ser la indicación para la IA
+// Indicación para la IA: la cajita violeta de arriba. Si está vacía y escribiste en la caja grande
+// (algo tuyo, no una sugerencia tocada), eso pasa a ser la indicación.
 function tomarNota(txt) {
-    const v = txt.value.trim(), h = $('iaNota'), chip = $('notaChip');
-    if (v && v !== (txt.dataset.ia || '').trim()) {
-        h.value = v; txt.value = ''; txt.dispatchEvent(new Event('input'));
-    }
-    if (chip) {
-        chip.hidden = !h.value;
-        chip.innerHTML = h.value ? `📝 <span>${esc(h.value)}</span><b data-sinnota title="Sacar la indicación">✕</b>` : '';
+    const v = txt.value.trim(), h = $('iaNota');
+    if (!h.value.trim() && v && v !== (txt.dataset.ia || '').trim()) {
+        h.value = v; txt.value = ''; txt.dispatchEvent(new Event('input')); h.dispatchEvent(new Event('input', { bubbles: true }));
     }
     return h.value.trim();
 }
-document.addEventListener('click', e => {
-    if (!e.target.closest('[data-sinnota]')) return;
-    $('iaNota').value = ''; const c = $('notaChip'); c.hidden = true; c.innerHTML = '';
-});
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -1497,10 +1493,10 @@ async function abrirPregunta(id) {
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
         `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
-        `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta, o qué querés decir + 🤖');
+        `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Respuesta…');
     $('sub').classList.add('open');
     const txt = $('msgTxt');
-    txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/2000`; autoAlto(txt); };
+    txt.oninput = () => { $('msgCont').textContent = txt.value.length > 1200 ? `${txt.value.length}/2000` : ''; autoAlto(txt); };
     const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     IA_KEY_ABIERTA = 'preg|' + q.id;
@@ -1604,7 +1600,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         escribir = `<div class="chat-aviso">${esc((bloqueo(estado) || {}).largo || '🔒 Mercado Libre no deja mandar mensajes en esta venta.')}</div>`;
     } else {
         const ok = puedeMandar(cuenta);
-        escribir = compositorHTML(maxLargo, 'Respuesta, o qué querés decir + 🤖',
+        escribir = compositorHTML(maxLargo, 'Respuesta…',
             ok ? '' : `<span class="aviso">Falta conectar la app de mensajes en ${esc(cuenta)}</span>`);
         if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
@@ -1635,7 +1631,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     });
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
-    if (txt) txt.oninput = () => { $('msgCont').textContent = `${txt.value.length}/${maxLargo}`; autoAlto(txt); };
+    if (txt) txt.oninput = () => { $('msgCont').textContent = txt.value.length > maxLargo * 0.6 ? `${txt.value.length}/${maxLargo}` : ''; autoAlto(txt); };
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs);
     const ult = ultimos(msgs, uid);
     // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
