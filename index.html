@@ -974,7 +974,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v1', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v2', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -1010,6 +1010,40 @@ function correrCola() {
         iaPara(key, datosFn).p.catch(() => {}).finally(() => { COLA_N--; correrCola(); });
     }
 }
+// ── Envío para la IA: COPIA de venta_info() / fecha_txt() / dia_despacho() de la PC
+// (RESPUESTAS IA\respuestas_ia_server.py), así la IA sabe si ya se entregó y cuándo.
+const arAhora = () => new Date(new Date().toLocaleString('en-US', { timeZone: TZ }));
+const LOGISTICA_IA = { cross_docking: 'Colecta', self_service: 'Flex (moto, llega el mismo día que sale)',
+    drop_off: 'Correo / agencia', xd_drop_off: 'Correo / agencia', fulfillment: 'Full' };
+function fechaTxt(iso) {
+    const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    const d = new Date(+m[1], +m[2] - 1, +m[3]), a = arAhora(), hoy = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+    const dif = Math.round((d - hoy) / 86400000), base = `${DIAS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+    return ({ 0: `hoy (${base})`, 1: `mañana (${base})`, '-1': `ayer (${base})` })[dif] || base;
+}
+function diaDespacho(lt) {
+    const a = arAhora(), corte = lt === 'self_service' ? 14 : 15, habil = x => x.getDay() >= 1 && x.getDay() <= 5;
+    if (habil(a) && a.getHours() < corte) return `hoy (${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1})`;
+    let n = 1; while (!habil(new Date(a.getTime() + n * 86400000))) n++;
+    const d = new Date(a.getTime() + n * 86400000);
+    return `${n === 1 ? 'mañana' : 'el ' + DIAS[d.getDay()]} (${DIAS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1})`;
+}
+function envioIA(s) {
+    if (!s) return {};
+    const est = ((s.shipping_option || {}).estimated_delivery_time || {}).date, hist = s.status_history || {};
+    const estado = { ready_to_ship: 'todavía NO salió (se prepara para despachar)', handling: 'todavía NO salió', pending: 'todavía NO salió',
+        shipped: 'EN CAMINO', delivered: 'ENTREGADO', not_delivered: 'no entregado', cancelled: 'cancelado' }[s.status] || s.status || '';
+    const ra = s.receiver_address || {};
+    const e = { tipo: LOGISTICA_IA[s.logistic_type] || s.logistic_type || '', estado,
+        destino: [(ra.city || {}).name, (ra.state || {}).name].filter(Boolean).join(', ') };
+    if (['ready_to_ship', 'handling', 'pending'].includes(s.status)) e.se_despacha = diaDespacho(s.logistic_type);
+    if (['ready_to_ship', 'handling', 'pending', 'shipped'].includes(s.status) && est)
+        e[s.logistic_type === 'self_service' ? 'llega_estimado' : 'ml_estima_llegada'] = fechaTxt(est);
+    if (hist.date_shipped) e.salio = fechaTxt(hist.date_shipped);
+    if (hist.date_delivered) e.entregado = fechaTxt(hist.date_delivered);
+    return e;
+}
 // El "caso" que va a la IA para un mensaje (lo mismo que arma la PC)
 async function casoMensaje(cuenta, venta, info, r, completo) {
     const { uid, msgs } = r;
@@ -1023,11 +1057,14 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
     const [stock, ctx] = await Promise.all([stockReal(arts), contextoDe(cuenta, buyerId).catch(() => null)]);
+    const a = arAhora(), envio = envioIA(info.ship);
     return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
+        ahora: `${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1} ${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`,
         conversacion: msgs.slice(-30).map(m => `[${cuando(cuandoMsg(m))}] ${esMio(m) ? 'VENDEDOR' : 'COMPRADOR'}: ${(m.text || '').trim() || '(adjunto)'}`),
         charla_en_curso: msgs.some(m => esMio(m) && diaDe(m) === hoy),
         compro: arts.map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`),
-        envio: preguntoEnvio ? { estado: est.txt, tipo: tipo ? tipo.ia : '', zona: zonaDe(info.ship) } : { estado: est.txt },
+        // como la PC: si no preguntó por el envío, solo si salió o no (para saber si se puede cambiar algo)
+        envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) } : { estado: envio.estado || est.txt },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
