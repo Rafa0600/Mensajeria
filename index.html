@@ -125,6 +125,14 @@
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
         .cv-msg.yo { color: var(--muted-2); }
         .cv-msg.yo::before { content: 'Vos: '; color: var(--yellow); font-weight: 600; }
+        /* Falta responder (lo último lo escribió el cliente) vs ya respondida (lo último es tuyo) */
+        .conv.falta-r { border-color: rgba(255,145,0,.55); background: linear-gradient(90deg, rgba(255,145,0,.10), var(--surface) 70%); }
+        .conv.resp-r { border-color: rgba(0,230,118,.30); background: linear-gradient(90deg, rgba(0,230,118,.07), var(--surface) 70%); }
+        .cv-ic { flex: none; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; }
+        .cv-ic.falta { background: #ff9100; color: #000; }
+        .cv-ic.ok { background: rgba(0,230,118,.16); color: var(--green); }
+        .cv-msg.mia { color: #9be7bf; }
+        .cv-msg.mia::before { content: '✓ Le respondiste: '; color: var(--green); font-weight: 700; }
         .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
         .cv-pie .tx { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -732,7 +740,9 @@ async function archivar(cuenta, venta, arch) {
         convs.poner({ cuenta, venta, archT: j.t });
     } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
 }
-const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido);
+// Orden de las listas: el último mensaje (de quien sea) más arriba
+const tUlt = c => Math.max(c.t || 0, (c.ult && new Date(c.ult.fecha).getTime()) || 0);
+const faltaResp = c =>!!(c.ult && !c.ult.yo && !c.ult.respondido);
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 function ultimos(msgs, uid) {
@@ -819,7 +829,7 @@ async function cargarMensajes(completo) {
     CARGANDO = false; $('btnRef').classList.remove('girando');
     pintar();
     // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
-    Object.values(convs.leer()).filter(esSinLeer).sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
+    Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
         const rt = RT.get(kConv(c));
         if (rt && rt.r && rt.info && !bloqueo(c.estado) && COLA_IA.length + IA_EN_CURSO.size < IA_PRECARGA)
             encolarIA(rt.iaKey, () => casoMensaje(c.cuenta, c.venta, rt.info, rt.r, true));
@@ -875,26 +885,28 @@ function tarjeta(c, sinleer) {
     const tipo = c.tipo, est = c.est || {}, b = bloqueo(c.estado);
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">🤖 lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">🤖 …</span>` : '') : '';
-    const chips = (!sinleer && faltaResp(c) ? '<span class="falta">💬 Falta responder</span>' : '') +
-        (!sinleer && ult && ult.respondido ? '<span class="resp">✓ respondiste</span>' : '') + ia + chipReclamo(c.rec) +
+    const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
+    const chips = ia + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
-    return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
+    return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''} ${falta ? 'falta-r' : mia ? 'resp-r' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
+        (falta ? `<span class="cv-ic falta">💬 Sin responder</span>` : mia ? `<span class="cv-ic ok">✓ Respondido</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
         (!ult ? `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`
-            : ult.respondido && ult.mio ? `<div class="cv-msg yo">${esc(ult.mio)}</div>`   // ya le contestaste: se ve tu respuesta
-            : `<div class="cv-msg ${ult.yo ? 'yo' : ''}">${esc(ult.texto || '')}</div>`) +
+            : ult.respondido && ult.mio ? `<div class="cv-msg mia">${esc(ult.mio)}</div>`   // ya le contestaste: se ve tu respuesta
+            : `<div class="cv-msg ${ult.yo ? 'mia' : ''}">${esc(ult.texto || '')}</div>`) +
         `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
         `<div class="cv-chips">${tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : ''}${zona ? `<span class="zona">📍 ${esc(zona)}</span>` : ''}${chips}</div></div>`;
 }
 function pintar() {
     const m = $('main');
-    const pasa = c => !FILTRO || c.cuenta === FILTRO;
-    const todas = Object.values(convs.leer()).filter(pasa).sort((a, b) => (b.t || 0) - (a.t || 0));
+    // Con reclamo ABIERTO no se muestran (ML no deja escribir): solo con el filtro "Con reclamo" o buscando
+    const pasa = c => (!FILTRO || c.cuenta === FILTRO) && (c.rec !== 'abierto' || FIL.rec || QF);
+    const todas = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
     const sin = todas.filter(esSinLeer);
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
