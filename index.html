@@ -970,8 +970,8 @@ async function marcarResp(cuenta, venta, resp) {
 const niDe = (cuenta, venta) => (archNube()[`${cuenta}|${venta}`] || {}).ni || 0;
 const ultCliMsgs = (msgs, uid) => Math.max(0, ...(msgs || []).filter(m => String((m.from || {}).user_id) !== uid).map(m => new Date(cuandoMsg(m)).getTime() || 0));
 const btnNoImp = (marcada) => marcada
-    ? `<button class="btn2 noimp-btn hecho" id="noimpBtn" data-desnoimp>🙈 Mensajes sin importancia ✓ · deshacer</button>`
-    : `<button class="btn2 noimp-btn" id="noimpBtn" data-noimp>🙈 Mensajes sin importancia</button>`;
+    ? `<button class="btn2 noimp-btn hecho" id="noimpBtn" data-desnoimp title="Tocá para deshacer">🙈 Ignorados ✓</button>`
+    : `<button class="btn2 noimp-btn" id="noimpBtn" data-noimp>🙈 Ignorar mensajes</button>`;
 async function marcarNoImp(cuenta, venta, ni) {
     const k = `${cuenta}|${venta}`;
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -979,6 +979,12 @@ async function marcarNoImp(cuenta, venta, ni) {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'error');
     const o = archNube(); o[k] = { ...(o[k] || {}), ni, nt: j.nt }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+    // + nota en la venta (la ve quien prepara; el script PRINCIPAL la pinta naranja, o roja si volvió a escribir)
+    const rn = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ni ? { cuenta: cuenta.toLowerCase(), venta, texto: '🙈 IGNORAR MENSAJES · no son importantes', prefijo: '🙈 IGNORAR' }
+                                : { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: '🙈 IGNORAR' }) }, 20000);
+    const jn = await rn.json().catch(() => ({}));
+    if (!jn.ok) throw new Error('marcado, pero no se pudo ' + (ni ? 'poner' : 'borrar') + ' la nota: ' + (jn.error || rn.status));
 }
 // botón debajo de lo que sugiere Claude, solo si la charla abierta está "Sin responder"
 function ponerMarcarResp(out) {
@@ -2586,7 +2592,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
             try {
                 await marcarNoImp(cuenta, venta, poner ? Date.now() : 0);
                 b.outerHTML = btnNoImp(poner);
-                toast(poner ? '🙈 Al preparar dice "ignorar mensajes" · si vuelve a escribir, se avisa de nuevo' : '↩ Los mensajes vuelven a avisarse al preparar');
+                toast(poner ? '🙈 Nota "Ignorar mensajes" puesta · si vuelve a escribir, se avisa de nuevo' : '↩ Nota borrada · los mensajes vuelven a avisarse');
             } catch (er) { b.disabled = false; toast('⚠️ No se pudo guardar: ' + er.message); }
             return;
         }
@@ -2942,7 +2948,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z4';
+const APP_VER = '2026-12-06z5';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
