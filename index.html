@@ -3031,7 +3031,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z7';
+const APP_VER = '2026-12-06z8';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
@@ -3066,6 +3066,13 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'aviso-tocado') { try { cargarMensajes(); cargarPreguntas(); } catch (er) {} } });
 }
 avRevisar().catch(() => {});
+// al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
+function limpiarAvisos() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.ready.then(reg => reg.getNotifications ? reg.getNotifications() : []).then(ns => ns.forEach(n => n.close())).catch(() => {});
+}
+limpiarAvisos();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') limpiarAvisos(); });
 </script>
 </body>
 </html>
