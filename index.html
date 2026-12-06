@@ -131,8 +131,10 @@
         .cv-ic { flex: none; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; }
         .cv-ic.falta { background: #ff9100; color: #000; }
         .cv-ic.ok { background: rgba(0,230,118,.16); color: var(--green); }
-        .cv-msg.mia { color: #9be7bf; }
-        .cv-msg.mia::before { content: '✓ Le respondiste: '; color: var(--green); font-weight: 700; }
+        .cv-msg.mia { color: var(--muted-2); }
+        .tk { font-weight: 800; letter-spacing: -3px; margin-right: 6px; color: var(--muted-2); font-size: 12px; }
+        .tk.leido { color: #4fc3f7; }
+        .mt .tk { margin: 0 0 0 4px; }
         .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
         .cv-pie .tx { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -816,6 +818,8 @@ const tUlt = c => Math.max(c.t || 0, (c.ult && new Date(c.ult.fecha).getTime()) 
 const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && c.rec !== 'abierto');
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
+// ✓ = enviado · ✓✓ celeste = lo leyó (como WhatsApp)
+const tildes = leido => `<span class="tk ${leido ? 'leido' : ''}" title="${leido ? 'Lo leyó' : 'Enviado'}">${leido ? '✓✓' : '✓'}</span>`;
 function ultimos(msgs, uid) {
     const txt = m => m.text || (m.message_attachments && m.message_attachments.length ? '📎 Adjunto' : '');
     const u = msgs[msgs.length - 1];
@@ -824,7 +828,7 @@ function ultimos(msgs, uid) {
     const base = delCliente || u;
     const resp = !!delCliente && String((u.from || {}).user_id) === uid;
     return { texto: txt(base), fecha: cuandoMsg(u), yo: !delCliente, fechaCliente: delCliente ? cuandoMsg(delCliente) : '',
-             respondido: resp, mio: resp ? txt(u) : '' };
+             respondido: resp, mio: resp ? txt(u) : '', leido: !!(u.message_date || {}).read };
 }
 
 // ── Estado de la app ─────────────────────────────────────────────────────────
@@ -975,12 +979,12 @@ function tarjeta(c, sinleer) {
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''} ${falta ? 'falta-r' : mia ? 'resp-r' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
-        (falta ? `<span class="cv-ic falta">💬 Sin responder</span>` : mia ? `<span class="cv-ic ok">✓ Respondido</span>` : '') +
+        (falta ? `<span class="cv-ic falta">Sin responder</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}<small class="cv-hace" data-hace="${esc(ult.fecha)}"> · ${esc(hace(ult.fecha))}</small></span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
         (!ult ? `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`
-            : ult.respondido && ult.mio ? `<div class="cv-msg mia">${esc(ult.mio)}</div>`   // ya le contestaste: se ve tu respuesta
-            : `<div class="cv-msg ${ult.yo ? 'mia' : ''}">${esc(ult.texto || '')}</div>`) +
+            : mia ? `<div class="cv-msg mia">${tildes(ult.leido)}${esc(ult.respondido && ult.mio ? ult.mio : ult.texto || '')}</div>`   // lo último es tuyo: ✓ enviado / ✓✓ lo leyó
+            : `<div class="cv-msg">${esc(ult.texto || '')}</div>`) +
         `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
         `<div class="cv-chips">${tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : ''}${zona ? `<span class="zona">📍 ${esc(zona)}</span>` : ''}${chips}</div></div>`;
 }
@@ -2118,7 +2122,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         const adj = (m.message_attachments || []).map(a =>
             `<button class="adj" data-adj="${esc(a.filename)}">📎 ${esc(a.original_filename || 'Adjunto')} · ver</button>`).join('');
         const mod = m.message_moderation && m.message_moderation.status && !['clean', 'non_moderated'].includes(m.message_moderation.status) ? ' · ⚠️ moderado por ML' : '';
-        const visto = yo ? (md.read ? ' · ✓✓ lo leyó' : ' · enviado') : '';
+        const visto = yo ? tildes(md.read) : '';
         const nuevo = !yo && nNuevos && k >= msgs.length - nNuevos;
         return `<div class="msg ${yo ? 'yo' : 'el'} ${nuevo ? 'nuevo' : ''}">${m.text ? `<div class="burb">${esc(m.text)}</div>` : ''}${adj}` +
             `<div class="mt">${yo ? 'Nosotros' : 'Comprador'} · ${esc(cuando(cuandoMsg(m)))} · <b class="mt-hace" data-hace="${esc(cuandoMsg(m))}">${esc(hace(cuandoMsg(m)))}</b>${visto}${mod}</div></div>`;
@@ -2373,7 +2377,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06k';
+const APP_VER = '2026-12-06l';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
