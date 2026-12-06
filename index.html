@@ -2256,16 +2256,18 @@ function chequeoStock(texto, caso) {
     if (!CAT || !caso || !texto) return [];
     const tits = [...(caso.stock_disponible || []).map(x => x.articulo), ...Object.keys(caso.stock_por_articulo || {})].filter(t => grillaDe(t).vs.length);
     const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
-    const malos = new Set(), frases = String(texto).split(/[.!?¿¡\n;]+|\bpero\b/i);
+    // Se junta TODO lo de la venta: si compró varios artículos (Musculosa SET + DryFit…), "Fucsia 2XL" está bien
+    // si ALGUNO de ellos lo tiene. Solo avisa si ninguno lo tiene con stock (o si en ninguno existe ese talle).
+    const frases = String(texto).split(/[.!?¿¡\n;]+|\bpero\b/i), hay = new Set(), vistos = new Set();
     [...new Set(tits)].forEach(n => {
         const g = grillaDe(n), todo = nombrados(g, texto).ts;
         frases.forEach(f => {
             if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos/.test(sinAcento(f))) return;
             const x = nombrados(g, f), ts = x.ts.length ? x.ts : todo;
-            x.cs.forEach(c => ts.forEach(t => { const e = g.celda(c, t); if (!e || num(e) <= 0) malos.add(`${c} ${t}`); }));
+            x.cs.forEach(c => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
         });
     });
-    return [...malos];
+    return [...vistos].filter(k => !hay.has(k));
 }
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
@@ -3232,7 +3234,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z15';
+const APP_VER = '2026-12-06z16';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
