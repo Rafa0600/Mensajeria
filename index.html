@@ -453,6 +453,7 @@
         .cpre-est { font-size: 13px; margin: 6px 0; line-height: 1.6; } .cpre-est .mal { color: #ef5350; font-weight: 700; }
         .cpre-btn.reg { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); }
         .cpre-n { display: block; font-size: 13px; font-weight: 400; color: var(--text); margin: 2px 0 6px; } .cpre-n i { color: var(--muted-2); font-style: normal; }
+        .noimp-btn { color: var(--muted-2); } .noimp-btn.hecho { color: #ffb74d; border-color: rgba(255,183,77,.45); font-weight: 700; }
         .cpre-btn { color: #4caf50; border-color: rgba(76,175,80,.45); font-weight: 700; }
         .marcar-resp { width: 100%; height: 40px; margin-top: 8px; font-weight: 700; color: var(--green, #4caf50); border-color: rgba(76,175,80,.45); }
         .marcar-resp.hecho { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); font-weight: 400; }
@@ -964,6 +965,21 @@ async function marcarResp(cuenta, venta, resp) {
         convs.poner({ cuenta, venta, respT: j.rt });
     } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
 }
+// 🙈 "Mensajes sin importancia" (solo etiquetas SIN imprimir): quien prepara ve "ignorar mensajes" en /ventas
+// y la etiqueta sale sin el sobre, MIENTRAS el cliente no vuelva a escribir (lo revisa el worker en ML: /ml-noimp).
+const niDe = (cuenta, venta) => (archNube()[`${cuenta}|${venta}`] || {}).ni || 0;
+const ultCliMsgs = (msgs, uid) => Math.max(0, ...(msgs || []).filter(m => String((m.from || {}).user_id) !== uid).map(m => new Date(cuandoMsg(m)).getTime() || 0));
+const btnNoImp = (marcada) => marcada
+    ? `<button class="btn2 noimp-btn hecho" id="noimpBtn" data-desnoimp>🙈 Mensajes sin importancia ✓ · deshacer</button>`
+    : `<button class="btn2 noimp-btn" id="noimpBtn" data-noimp>🙈 Mensajes sin importancia</button>`;
+async function marcarNoImp(cuenta, venta, ni) {
+    const k = `${cuenta}|${venta}`;
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ k, ni }) }, 15000);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'error');
+    const o = archNube(); o[k] = { ...(o[k] || {}), ni, nt: j.nt }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+}
 // botón debajo de lo que sugiere Claude, solo si la charla abierta está "Sin responder"
 function ponerMarcarResp(out) {
     const c = ABIERTA && convs.leer()[ABIERTA], box = out.querySelector('.ia');
@@ -1148,7 +1164,8 @@ function tarjeta(c, sinleer) {
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">✨ lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">✨ …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
-    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (c.pideCambio && c.sinImp ? `<span class="zona" style="color:#4caf50">🔁 cambio</span>` : '') + chipReclamo(c.rec) +
+    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (c.pideCambio && c.sinImp ? `<span class="zona" style="color:#4caf50">🔁 cambio</span>` : '') +
+        (c.sinImp && niDe(c.cuenta, c.venta) && tCliente(c) <= niDe(c.cuenta, c.venta) ? `<span class="zona" title="Mensajes sin importancia">🙈</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
@@ -2476,7 +2493,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
         `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
-        (sinImprimir(info.ship) && arts.some(a => a.sku) ? `<button class="btn2 cpre-btn" id="cpreBtn" data-cambiopre>🔁 Registrar cambio</button>` : '') + `</div></details>`;
+        (sinImprimir(info.ship) && arts.some(a => a.sku) ? `<button class="btn2 cpre-btn" id="cpreBtn" data-cambiopre>🔁 Registrar cambio</button>` : '') +
+        (sinImprimir(info.ship) ? btnNoImp(niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta)) : '') + `</div></details>`;
     const burbuja = (m, k) => {
         const yo = String((m.from || {}).user_id) === uid;
         const md = m.message_date || {};
@@ -2561,6 +2579,16 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-marcarresp]')) {
             const c = convs.leer()[`${cuenta}|${venta}`] || {};
             marcarResp(cuenta, venta, tCliente(c) || Date.now()); toast('✓ Marcada como respondida · vuelve si te escribe de nuevo'); return history.back();
+        }
+        if (t.closest('[data-noimp], [data-desnoimp]')) {
+            const b = t.closest('#noimpBtn'), poner = !!t.closest('[data-noimp]');
+            b.disabled = true;
+            try {
+                await marcarNoImp(cuenta, venta, poner ? Date.now() : 0);
+                b.outerHTML = btnNoImp(poner);
+                toast(poner ? '🙈 Al preparar dice "ignorar mensajes" · si vuelve a escribir, se avisa de nuevo' : '↩ Los mensajes vuelven a avisarse al preparar');
+            } catch (er) { b.disabled = false; toast('⚠️ No se pudo guardar: ' + er.message); }
+            return;
         }
         if (t.closest('[data-desmarcarresp]')) { marcarResp(cuenta, venta, 0); toast('↩ Vuelve a Sin responder'); return history.back(); }
         if (t.closest('#pubBtn')) {
@@ -2914,7 +2942,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z3';
+const APP_VER = '2026-12-06z4';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
