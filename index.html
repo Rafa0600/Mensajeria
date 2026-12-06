@@ -73,6 +73,17 @@
         .pub-it .pt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
         .pub-it b { font-size: 13px; font-weight: 600; line-height: 1.3; }
         .pub-it small { font-size: 12px; color: var(--muted-2); }
+        .pub-it b { font-size: 14px; font-weight: 700; }
+        .pub-it .pub-t { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pub-grp { margin-bottom: 6px; }
+        .pub-grp .pub-it { margin-bottom: 0; }
+        .pub-mas { flex: none; align-self: center; font-size: 12px; font-weight: 800; color: var(--muted-2); border: 1px solid var(--border-bright); border-radius: 14px; padding: 4px 9px; }
+        .pub-mas.on { color: var(--yellow); border-color: var(--yellow); }
+        .pub-otras { margin: 4px 0 0 56px; display: flex; flex-direction: column; gap: 4px; }
+        .pub-ot { text-align: left; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); display: flex; flex-direction: column; gap: 2px; min-width: 0; font: inherit; }
+        .pub-ot .pub-t { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pub-ot small { font-size: 11px; color: var(--muted-2); }
+        .pub-tit { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-2); margin: 2px 2px 8px; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
         .fil.on { color: #000; background: var(--yellow); border-color: var(--yellow); }
@@ -115,7 +126,7 @@
         .conv.Mikra::before { background: var(--mikra); } .conv.Chaya::before { background: var(--chaya); }
         .conv.sinleer { border-color: rgba(255,230,0,.35); }
         .cv-top { display: flex; align-items: center; gap: 6px; }
-        .cta { font-size: 10px; font-weight: 700; letter-spacing: .5px; padding: 3px 7px; border-radius: 6px; color: #fff; flex: none; }
+        .cta { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; flex: none; }
         .cta.Mikra { background: var(--mikra); } .cta.Chaya { background: var(--chaya); }
         .cv-nick { font-size: 15px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .cv-hora { font-size: 11.5px; color: var(--muted-2); flex: none; }
@@ -131,7 +142,7 @@
         .cv-ic { flex: none; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 20px; }
         .cv-ic.falta { background: #ff9100; color: #000; }
         .cv-ic.ok { background: rgba(0,230,118,.16); color: var(--green); }
-        .cv-msg.mia { color: var(--muted-2); }
+        .cv-msg.mia { color: #a5d6b9; }
         .tk { font-weight: 800; letter-spacing: -3px; margin-right: 6px; color: var(--muted-2); font-size: 12px; }
         .tk.leido { color: #4fc3f7; }
         .mt .tk { margin: 0 0 0 4px; }
@@ -977,7 +988,7 @@ function tarjeta(c, sinleer) {
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
     return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''} ${falta ? 'falta-r' : mia ? 'resp-r' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
-        `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
+        `<div class="cv-top"><span class="cta ${esc(c.cuenta)}" title="${esc(c.cuenta)}">${esc(String(c.cuenta).charAt(0))}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (falta ? `<span class="cv-ic falta">Sin responder</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}<small class="cv-hace" data-hace="${esc(ult.fecha)}"> · ${esc(hace(ult.fecha))}</small></span>` : '') +
@@ -1089,7 +1100,7 @@ function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '�
     return new Promise(res => {
         const o = document.createElement('div');
         o.className = 'conf';
-        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).toUpperCase())}</span>` +
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta || '').charAt(0))}</span>` +
             `<span>¿Mandarle ${esc(que)} a <b>${esc(para || 'el comprador')}</b>?</span></div>` +
             `<div class="conf-msg">${esc(texto)}</div><div class="conf-pie">${texto.length} caracteres · así le llega en Mercado Libre</div>` +
             `<div class="conf-bt"><button class="editar" data-no>✏️ Editar</button><button class="si" data-si>${esc(boton)}</button></div></div>`;
@@ -1156,12 +1167,13 @@ function pintarPreguntas() {
     const l = VER_VIEJAS ? todas : todas.filter(q => new Date(q.fecha).getTime() >= limite);
     if (!l.length) html += PREG_CARGANDO ? '<div class="cargando">Buscando preguntas sin responder…</div>'
         : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.</div>');
-    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} sinleer" data-preg="${esc(q.id)}">` +
-        `<div class="cv-top"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
-        `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span></div>` +
+    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
+        `<div class="cv-top"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
+        `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span>` +
+        `<span class="cv-hora">${esc(cuando(q.fecha))}<small class="cv-hace" data-hace="${esc(q.fecha)}"> · ${esc(hace(q.fecha))}</small></span></div>` +
         `<div class="cv-msg">${esc(q.texto)}</div>` +
-        (iaCache.get('preg|' + q.id) ? `<div class="ia-lista" style="margin:2px 0 4px">🤖 respuesta lista</div>` : '') +
-        `<div class="preg-item">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span>${esc(q.item.titulo || q.item.id)}</span></div></div>`).join('');
+        `<div class="cv-pie">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span class="tx">${esc(q.item.titulo || q.item.id)}</span>` +
+        (iaCache.get('preg|' + q.id) ? `<span class="ia-lista">🤖 lista</span>` : '') + `</div></div>`).join('');
     if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
         ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
     $('main').innerHTML = html;
@@ -1538,38 +1550,83 @@ function insertarTexto(txt, s) {
     txt.value = antes + (antes && !/\s$/.test(antes) ? ' ' : '') + s + (despues && !/^\s/.test(despues) ? ' ' : '') + despues;
     txt.dispatchEvent(new Event('input')); toast('🔗 Link agregado al mensaje');
 }
+const sinAc = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// nombre de MI artículo de un grupo de publicaciones (por sus SKU; los packs por su primer componente)
+function articuloDe(g) {
+    if (!CAT) return '';
+    const cnt = new Map();
+    g.forEach(it => (it._skus || []).forEach(sk => {
+        const e = CAT.bySku[sk] || CAT.bySku[String((CAT.packs[sk] || [])[0] || '')];
+        if (e && e.titulo) cnt.set(e.titulo, (cnt.get(e.titulo) || 0) + 1);
+    }));
+    return [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0])[0] || '';
+}
+// SKU de los artículos del catálogo cuyo nombre (y color) tiene todas las palabras (por comienzo de palabra) + los packs que los usan
+const nombreCoincide = (nombre, q) => { const ws = sinAc(nombre).split(/[^a-z0-9ñ]+/); return sinAc(q).split(/\s+/).filter(Boolean).every(t => ws.some(w => w.startsWith(t))); };
+function skusDeNombre(q) {
+    if (!CAT) return [];
+    const toks = sinAc(q).split(/\s+/).filter(Boolean);
+    if (!toks.length) return [];
+    const ok = new Set(Object.values(CAT.bySku).filter(e => { const ws = sinAc(`${e.titulo} ${e.color}`).split(/[^a-z0-9ñ]+/);
+        return toks.every(t => ws.some(w => w.startsWith(t))); }).map(e => e.sku));
+    Object.entries(CAT.packs).forEach(([pk, comps]) => { if ((comps || []).some(c => ok.has(String(c)))) ok.add(pk); });
+    return [...ok].slice(0, 3000);
+}
 function elegirPublicacion(cuenta, base) {
+    if (!CAT) cargarCatalogo().catch(() => {});
     return new Promise(res => {
         const o = document.createElement('div');
         o.className = 'conf';
-        o.innerHTML = `<div class="conf-in hoja" style="height:88dvh"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(cuenta.toUpperCase())}</span>` +
+        o.innerHTML = `<div class="conf-in hoja" style="height:88dvh"><div class="conf-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
             `<b style="flex:1">🔗 Mandar una publicación</b><button class="hdr-btn" data-x>✕</button></div>` +
-            `<div class="qf" style="margin:0 0 8px"><input id="pubQ" type="search" placeholder="Buscar: nombre, color, talle o MLA…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` +
+            `<div class="qf" style="margin:0 0 8px"><input id="pubQ" type="search" placeholder="🔎 Artículo (ej. top lycra) o MLA" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` +
             `<div class="pub-lista" id="pubLista"><div class="cargando">Buscando…</div></div></div>`;
         const lista = o.querySelector('#pubLista'), inp = o.querySelector('#pubQ');
         const fin = v => { o.remove(); res(v); };
         let n = 0;
-        const pintarL = (items, ayuda) => {
-            lista.innerHTML = (ayuda ? `<div class="ayuda" style="margin:0 2px 8px">${esc(ayuda)}</div>` : '') + (items.length ? items.slice(0, 60).map(it =>
-                `<button class="pub-it" data-id="${esc(it.id)}">${it.thumbnail ? `<img src="${esc(it.thumbnail)}" loading="lazy" alt="">` : ''}<span class="pt"><b>${esc(it.title)}</b>` +
-                `<small>$${Number(it.price || 0).toLocaleString('es-AR')} · ${it.available_quantity > 0 ? `stock ${it.available_quantity}` : '<span style="color:var(--red)">sin stock</span>'}` +
-                `${it.status && it.status !== 'active' ? ' · ' + esc(it.status === 'paused' ? 'pausada' : it.status) : ''}</small></span></button>`).join('')
+        // una fila por FAMILIA (ML separa cada variante en otra publicación): arriba el nombre de MI artículo
+        // (catálogo), abajo el título de la publicación; se manda la más vendida con stock de esa familia
+        // y las familias del MISMO artículo van juntas: una fila, las otras publicaciones detrás de "＋N"
+        const pintarL = (items, ayuda, q) => {
+            const grupos = new Map();
+            items.forEach(it => { const k = it.family_id || it.id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); });
+            let fams = [...grupos.values()].map(g => {
+                const rep = [...g].sort((a, b) => ((b.status === 'active' && b.available_quantity > 0) - (a.status === 'active' && a.available_quantity > 0)) || (b.sold_quantity - a.sold_quantity))[0];
+                return { rep, art: articuloDe(g) || rep.family_name || rep.title, stock: g.reduce((n, x) => n + (x.status === 'active' ? x.available_quantity || 0 : 0), 0),
+                    vend: g.reduce((n, x) => n + (x.sold_quantity || 0), 0), activa: g.some(x => x.status === 'active') };
+            }).sort((a, b) => (b.activa - a.activa) || (b.vend - a.vend));
+            if (q) { const f = fams.filter(x => nombreCoincide(x.art, q)); if (f.length) fams = f; }   // fuera combos de otros artículos
+            const arts = new Map();
+            fams.forEach(f => { if (!arts.has(f.art)) arts.set(f.art, []); arts.get(f.art).push(f); });
+            const precio = f => `$${Number(f.rep.price || 0).toLocaleString('es-AR')} · ${f.stock > 0 ? `stock ${f.stock}` : '<span style="color:var(--red)">sin stock</span>'}${!f.activa ? ' · pausada' : ''}`;
+            lista.innerHTML = (ayuda ? `<div class="pub-tit">${esc(ayuda)}</div>` : '') + (arts.size ? [...arts].slice(0, 40).map(([art, [f, ...otras]], k) =>
+                `<div class="pub-grp"><button class="pub-it" data-id="${esc(f.rep.id)}">${f.rep.thumbnail ? `<img src="${esc(f.rep.thumbnail)}" loading="lazy" alt="">` : ''}<span class="pt"><b>${esc(art)}</b>` +
+                `<small class="pub-t">${esc(f.rep.title)}</small><small>${precio(f)}</small></span>` +
+                (otras.length ? `<span class="pub-mas" data-mas="${k}">＋${otras.length}</span>` : '') + `</button>` +
+                (otras.length ? `<div class="pub-otras" id="pubOt${k}" hidden>${otras.map(x => `<button class="pub-ot" data-id="${esc(x.rep.id)}">` +
+                    `<span class="pub-t">${esc(x.rep.title)}</span><small>${precio(x)}</small></button>`).join('')}</div>` : '') + `</div>`).join('')
                 : '<div class="vacio" style="padding:18px 8px">No encontré publicaciones.</div>');
         };
-        const traer = async (url, opts, ayuda) => {
+        const traer = async (url, opts, ayuda, siVacio, q) => {
             const yo = ++n; lista.innerHTML = '<div class="cargando">Buscando…</div>';
             try {
                 const d = await fetchT(url, opts, 15000).then(r => r.json());
-                if (yo === n) pintarL((d && d.items) || [], ayuda);
+                if (yo !== n) return;
+                if (!((d && d.items) || []).length && siVacio) return siVacio();
+                pintarL((d && d.items) || [], ayuda, q);
             } catch (e) { if (yo === n) lista.innerHTML = '<div class="error">😕 No pude buscar. Probá de nuevo.</div>'; }
         };
-        const buscarQ = q => traer(`${PUBS_URL}/buscar?cuenta=${cuenta}&q=${encodeURIComponent(q)}&lim=60`, {});
-        const inicial = () => (base.skus || []).length
-            ? traer(`${PUBS_URL}/por-skus`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta, skus: base.skus }) }, base.ayuda)
-            : base.q ? buscarQ(base.q) : (lista.innerHTML = '<div class="ayuda">Escribí arriba qué publicación buscás.</div>');
+        const porSkus = (skus, ayuda, siVacio, q) => traer(`${PUBS_URL}/por-skus`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta, skus }) }, ayuda, siVacio, q);
+        const buscarTitulo = q => traer(`${PUBS_URL}/buscar?cuenta=${cuenta}&q=${encodeURIComponent(q)}&lim=150`, {});
+        // primero por MIS nombres de artículo (catálogo: "top l" → Top Lycra…); si no hay, por título de ML
+        const buscarQ = q => { const sk = /^\s*MLA/i.test(q) ? [] : skusDeNombre(q); return sk.length ? porSkus(sk, '', () => buscarTitulo(q), q) : buscarTitulo(q); };
+        const inicial = () => (base.skus || []).length ? porSkus(base.skus, base.ayuda)
+            : base.q ? buscarQ(base.q) : (lista.innerHTML = '');
         let tm = null;
         inp.oninput = () => { clearTimeout(tm); const q = inp.value.trim(); tm = setTimeout(() => q.length >= 2 ? buscarQ(q) : inicial(), 300); };
         o.onclick = e => {
+            const mas = e.target.closest('[data-mas]');
+            if (mas) { const d = o.querySelector('#pubOt' + mas.dataset.mas); d.hidden = !d.hidden; mas.classList.toggle('on', !d.hidden); return; }
             const it = e.target.closest('[data-id]');
             if (it) return fin(linkPub(it.dataset.id));
             if (e.target.closest('[data-x]') || e.target === o) fin('');
@@ -1918,7 +1975,7 @@ async function abrirPregunta(id) {
     history.pushState({ conv: true }, '');
     const it = q.item || {};
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
-    $('subIn').innerHTML = `<div class="sub-hd"><span class="cta ${esc(q.cuenta)}">${esc(q.cuenta.toUpperCase())}</span>` +
+    $('subIn').innerHTML = `<div class="sub-hd"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
         `<b>${esc(q.usuario.nick || 'Pregunta')}</b><button class="hdr-btn" data-cerrar>✕</button></div>` +
         `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
@@ -1963,7 +2020,7 @@ async function abrirPregunta(id) {
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('#iaBtn')) return correrIA(() => casoPregunta(q), txt);
         if (t.closest('#pubBtn')) {
-            const l = await elegirPublicacion(q.cuenta, { skus: it.skus || [], q: it.titulo || '', ayuda: 'Esta publicación y sus variantes (o buscá otra arriba):' });
+            const l = await elegirPublicacion(q.cuenta, { skus: it.skus || [], q: it.titulo || '', ayuda: 'Esta publicación' });
             if (l) insertarTexto(txt, l);
             return;
         }
@@ -2015,7 +2072,7 @@ async function prepDe(ids) {
 const prepItems = x => { try { return JSON.parse(x.items || '[]'); } catch (e) { return []; } };
 function prepTarjeta(x, n) {
     const its = prepItems(x);
-    return `<div class="prep-h"><span class="cta ${esc(x.cuenta)}">${esc(String(x.cuenta || '').toUpperCase())}</span> <b>${esc(x.tipo === 'flex' ? 'FLEX' : 'COLECTA')} ${esc(x.numero || '')}</b>` +
+    return `<div class="prep-h"><span class="cta ${esc(x.cuenta)}" title="${esc(x.cuenta)}">${esc(String(x.cuenta || '').charAt(0))}</span> <b>${esc(x.tipo === 'flex' ? 'FLEX' : 'COLECTA')} ${esc(x.numero || '')}</b>` +
         `<big>${esc(hhmm(x.est || x.impreso))}</big><span class="prep-dat">armado aprox. · ${esc(diaCorto(x.est || x.impreso))}${x.ajustado ? ' · 📌 ajustado con el video' : ''}</span></div>` +
         `<div class="prep-cam">🎥 Mirá la cámara entre <b>${esc(hhmm(x.est_ini))}</b> y <b>${esc(hhmm(x.est_fin))}</b></div>` +
         `<div class="prep-dat">👤 ${esc(x.comprador || '')} ${x.nick ? `(@${esc(x.nick)})` : ''}<br>📍 ${esc(x.destino || '')}<br>` +
@@ -2077,7 +2134,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     ABIERTA = `${cuenta}|${venta}`;
     const sub = $('sub'), si = $('subIn');
     if (!recargar) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
-    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}">${esc(cuenta.toUpperCase())}</span><b>${esc(nick || 'Conversación')}</b>` +
+    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b>${esc(nick || 'Conversación')}</b>` +
         `<button class="hdr-btn" data-recargar title="Actualizar">↻</button><button class="hdr-btn" data-cerrar>✕</button></div>`;
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
     sub.classList.add('open');
@@ -2203,7 +2260,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('#pubBtn')) {
             const skus = [...new Set([...arts.map(a => a.sku), ...info.orders.flatMap(o => (o.order_items || []).map(x => String((x.item || {}).seller_sku || '')))].filter(Boolean))];
-            const l = await elegirPublicacion(cuenta, { skus, ayuda: 'Lo que compró (o buscá otra arriba):' });
+            const l = await elegirPublicacion(cuenta, { skus, ayuda: 'Lo que compró' });
             if (l) insertarTexto(txt, l);
             return;
         }
@@ -2377,7 +2434,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06l';
+const APP_VER = '2026-12-06m';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
