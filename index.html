@@ -1199,7 +1199,11 @@ async function avRevisar() {
 // numerito en el ícono de la app = lo mismo que avisa: conversaciones NO LEÍDAS EN ML + preguntas sin responder.
 // (no el "Sin leer" de este equipo: si la leíste en el celu o en ML, acá quedaba el 1 clavado)
 let ML_NOLEIDAS = null;            // Set "Cuenta|venta" según /messages/unread (null = todavía no se sabe)
+// Solo se toca el ícono si el número CAMBIA: en Windows, borrar el numerito hace que Chrome ponga la foto del perfil.
 function ponerNumerito(n) {
+    let ant = null; try { ant = localStorage.getItem('mensajes_numerito'); } catch (e) {}
+    if (ant === String(n) || (ant === null && !n)) return;
+    try { localStorage.setItem('mensajes_numerito', String(n)); } catch (e) {}
     try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) {}
 }
 
@@ -3031,7 +3035,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z8';
+const APP_VER = '2026-12-06z9';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
