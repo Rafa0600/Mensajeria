@@ -391,6 +391,24 @@
         .seg input { flex: 1; min-width: 0; background: var(--bg, #0f0f1a); color: var(--text); border: 1px solid rgba(255,145,0,.45); border-radius: 10px; padding: 8px; font: inherit; font-size: 14px; }
         .seg button { border: 0; border-radius: 10px; background: #ff9100; color: #000; font-weight: 800; padding: 0 12px; }
         .seg button:disabled { opacity: .6; }
+        .prep-h { text-align: center; margin: 4px 0 10px; }
+        .prep-h big { display: block; font-size: 44px; font-weight: 800; color: var(--yellow); line-height: 1.1; font-family: 'Space Mono', monospace; }
+        .prep-cam { background: rgba(255,230,0,.08); border: 1px solid rgba(255,230,0,.35); border-radius: 12px; padding: 9px 11px; margin: 8px 0; font-size: 14.5px; }
+        .prep-dat { font-size: 13px; color: var(--muted-2); line-height: 1.6; }
+        .prep-its { margin: 10px 0; }
+        .prep-it { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 14px; }
+        .prep-it img { width: 54px; height: 54px; border-radius: 9px; object-fit: cover; background: #fff; flex: none; }
+        .prep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+        .prep-c { border: 1px solid var(--border); border-radius: 12px; padding: 6px; background: var(--surface); text-align: left; color: var(--text); font: inherit; }
+        .prep-c.yo { border: 2px solid var(--yellow); }
+        .prep-c.off { opacity: .25; }
+        .prep-c.on { border-color: var(--green); }
+        .prep-c .n { font-weight: 800; font-size: 14px; }
+        .prep-c .n small { font-weight: 400; color: var(--muted-2); }
+        .prep-c .f { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 5px 0 3px; }
+        .prep-c .f img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #fff; }
+        .prep-c .c { font-size: 11.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .prep-c i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
         .toast button { background: none; border: none; color: var(--yellow); font-weight: 700; font-size: 14px; }
     </style>
 </head>
@@ -1808,6 +1826,86 @@ async function abrirPregunta(id) {
 
 // ── Abrir una conversación ───────────────────────────────────────────────────
 let ABIERTA = null;
+// ── 🎥 Armado: a qué hora se preparó y en qué tanda (historial de Etiquetas ML en la nube, mikra-historial) ──
+// Para buscar en la cámara si faltó algo cuando reclaman. Misma clave que el stock.
+const PREP_CACHE = new Map();
+const hhmm = iso => String(iso || '').slice(11, 16);
+const diaCorto = iso => { const d = new Date(String(iso).slice(0, 10) + 'T12:00'); if (isNaN(d)) return ''; const hoy = new Date(); hoy.setHours(12, 0, 0, 0);
+    const n = Math.round((hoy - d) / 86400000); return n === 0 ? 'hoy' : n === 1 ? 'ayer' : `${['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`; };
+async function histGet(path) {
+    const clave = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
+    if (!clave) return null;
+    const r = await fetchT(`${HIST_URL}${path}`, { headers: { 'X-Clave': clave } }, 20000);
+    if (r.status === 401) return null;
+    return r.json();
+}
+async function prepDe(ids) {
+    const l = [...new Set(ids.map(x => String(x || '').replace(/\D/g, '')).filter(x => x.length >= 8))];
+    const k = l.join(',');
+    if (PREP_CACHE.has(k)) return PREP_CACHE.get(k);
+    try { const d = await histGet('/api/ventas?ids=' + k); const f = d ? (d.filas || []) : null; if (f) PREP_CACHE.set(k, f); return f; } catch (e) { return []; }
+}
+const prepItems = x => { try { return JSON.parse(x.items || '[]'); } catch (e) { return []; } };
+function prepTarjeta(x, n) {
+    const its = prepItems(x);
+    return `<div class="prep-h"><span class="cta ${esc(x.cuenta)}">${esc(String(x.cuenta || '').toUpperCase())}</span> <b>${esc(x.tipo === 'flex' ? 'FLEX' : 'COLECTA')} ${esc(x.numero || '')}</b>` +
+        `<big>${esc(hhmm(x.est || x.impreso))}</big><span class="prep-dat">armado aprox. · ${esc(diaCorto(x.est || x.impreso))}${x.ajustado ? ' · 📌 ajustado con el video' : ''}</span></div>` +
+        `<div class="prep-cam">🎥 Mirá la cámara entre <b>${esc(hhmm(x.est_ini))}</b> y <b>${esc(hhmm(x.est_fin))}</b></div>` +
+        `<div class="prep-dat">👤 ${esc(x.comprador || '')} ${x.nick ? `(@${esc(x.nick)})` : ''}<br>📍 ${esc(x.destino || '')}<br>` +
+        `🖨 Tanda impresa ${esc(diaCorto(x.impreso))} ${esc(hhmm(x.impreso))} · etiqueta ${(x.hoja || 0) + 1} de ${x.hojas || '?'} · se armó de ${esc(hhmm(x.tanda_ini))} a ${esc(hhmm(x.tanda_fin))}` +
+        (n > 1 ? `<br>⚠️ Esta venta aparece en ${n} etiquetas impresas (se reimprimió): esta es la última.` : '') + `</div>` +
+        `<div class="prep-its">${its.map(i => `<div class="prep-it">${i.img ? `<img src="${esc(i.img)}" alt="">` : ''}<div><b>${esc(i.n || '')}</b><br>` +
+            `${esc([i.c, i.t ? 'Talle ' + i.t : ''].filter(Boolean).join(' · '))}${i.q > 1 ? ` · <b>×${i.q}</b>` : ''}</div></div>`).join('')}</div>`;
+}
+function verPrep(filas) {
+    const yo = filas[0];
+    const o = document.createElement('div');
+    o.className = 'conf';
+    o.innerHTML = `<div class="conf-in hoja" style="height:90dvh"><div class="conf-hd"><b style="flex:1">🎥 Armado</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="hoja-scroll" id="prepCuerpo"></div></div>`;
+    document.body.appendChild(o);
+    const cuerpo = o.querySelector('#prepCuerpo');
+    let tanda = null, filtro = '', idx = -1;
+    const detalle = (x, conNav) => {
+        cuerpo.innerHTML = (conNav ? `<div class="sub-sub"><button class="btn2" data-volver>‹ Tanda</button>` +
+                `<button class="btn2" data-ant ${idx <= 0 ? 'disabled' : ''}>‹ anterior</button><button class="btn2" data-sig ${idx >= tanda.length - 1 ? 'disabled' : ''}>siguiente ›</button></div>` : '') +
+            prepTarjeta(x, conNav ? 1 : filas.length) +
+            (conNav ? '' : `<button class="btn2 amarillo" data-tanda style="width:100%;height:44px">📋 Ver toda la tanda (${x.hojas || '?'} paquetes, con fotos)</button>`);
+        cuerpo.scrollTop = 0;
+    };
+    const grilla = () => {
+        const f = sinAcento(filtro);
+        cuerpo.innerHTML = `<div class="prep-dat" style="margin-bottom:6px">Tanda impresa ${esc(diaCorto(yo.impreso))} ${esc(hhmm(yo.impreso))} · en el orden en que se armó · el de borde amarillo es esta venta</div>` +
+            `<div class="qf" style="margin:0 0 8px"><input id="prepQ" type="search" placeholder="Filtrar: color, artículo, talle o comprador" value="${esc(filtro)}" autocomplete="off"></div>` +
+            `<div class="prep-grid">${tanda.map((x, k) => {
+                const its = prepItems(x), txt = sinAcento([x.comprador, x.nick, ...its.map(i => `${i.n} ${i.c} ${i.t}`)].join(' '));
+                const cls = (x.pdf === yo.pdf && x.hoja === yo.hoja ? ' yo' : '') + (f ? (txt.includes(f) ? ' on' : ' off') : '');
+                return `<button class="prep-c${cls}" data-k="${k}"><div class="n"><i style="background:var(--${x.cuenta === 'Chaya' ? 'chaya' : 'mikra'})"></i>${esc(x.numero || '')} <small>${esc(hhmm(x.est))}</small></div>` +
+                    `<div class="f">${its.slice(0, 4).map(i => i.img ? `<img src="${esc(i.img.replace(/-I\.jpg$/, '-V.jpg'))}" loading="lazy" alt="">` : '').join('')}</div>` +
+                    `<div class="c">${esc(x.comprador || '')}</div><div class="c">${esc(its.map(i => `${i.c || ''} ${i.t || ''}`.trim()).join(' · '))}</div></button>`;
+            }).join('')}</div>`;
+        const q = cuerpo.querySelector('#prepQ');
+        q.oninput = () => { filtro = q.value; const p = q.selectionStart; grilla(); const q2 = cuerpo.querySelector('#prepQ'); q2.focus(); q2.setSelectionRange(p, p);
+            const pr = cuerpo.querySelector('.prep-c.on'); if (pr && filtro) pr.scrollIntoView({ block: 'center' }); };
+        if (!filtro) { const y = cuerpo.querySelector('.prep-c.yo'); if (y) y.scrollIntoView({ block: 'center' }); }
+    };
+    o.onclick = async e => {
+        if (e.target.closest('[data-x]') || e.target === o) return o.remove();
+        if (e.target.closest('[data-tanda]') || e.target.closest('[data-volver]')) {
+            if (!tanda) {
+                cuerpo.innerHTML = '<div class="cargando">Trayendo la tanda…</div>';
+                const d = await histGet('/api/tanda?pdf=' + encodeURIComponent(yo.pdf)).catch(() => null);
+                tanda = (d && d.filas) || [];
+            }
+            return grilla();
+        }
+        const c = e.target.closest('[data-k]');
+        if (c) { idx = +c.dataset.k; return detalle(tanda[idx], true); }
+        if (e.target.closest('[data-ant]') && idx > 0) { idx--; return detalle(tanda[idx], true); }
+        if (e.target.closest('[data-sig]') && idx < tanda.length - 1) { idx++; return detalle(tanda[idx], true); }
+    };
+    detalle(yo, false);
+}
 async function abrirConversacion(cuenta, venta, recargar) {
     ABIERTA = `${cuenta}|${venta}`;
     const sub = $('sub'), si = $('subIn');
@@ -1838,7 +1936,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<span class="q">×${a.q}</span></div>`).join('') +
-        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button></div></details>`;
+        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
+        `<button class="btn2" data-prep id="prepBtn" disabled>🎥 Armado: buscando…</button></div></details>`;
     const burbuja = (m, k) => {
         const yo = String((m.from || {}).user_id) === uid;
         const md = m.message_date || {};
@@ -1880,6 +1979,14 @@ async function abrirConversacion(cuenta, venta, recargar) {
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
+    let PREP_FILAS = null;
+    prepDe([venta, ...info.orders.map(o => o.id), (info.ship || {}).id]).then(f => {
+        PREP_FILAS = f; const b = $('prepBtn'); if (!b) return;
+        if (!f) { b.textContent = '🎥 Armado: falta la clave'; b.disabled = false; return; }
+        if (!f.length) { b.textContent = '🎥 Sin datos de armado'; return; }
+        const x = f[0];
+        b.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`; b.disabled = false;
+    });
     si.querySelectorAll('[data-foto]').forEach(async el => {
         if (!el.dataset.foto) return;
         const it = await mlGet(ctaDe(cuenta), `/api/items/${el.dataset.foto}?attributes=thumbnail,pictures`).catch(() => null);
@@ -1911,6 +2018,10 @@ async function abrirConversacion(cuenta, venta, recargar) {
             return;
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
+        if (t.closest('[data-prep]')) {
+            if (!PREP_FILAS) { if (await pedirClaveStock(false)) { PREP_CACHE.clear(); abrirConversacion(cuenta, venta, true); } return; }
+            return verPrep(PREP_FILAS);
+        }
         if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
