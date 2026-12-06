@@ -88,6 +88,7 @@
         .pz .pz-d { color: var(--green); font-weight: 800; font-size: 11px; }
         .resp-res { font-size: 12.5px; color: var(--muted-2); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.45; }
         .resp-res b { color: var(--text); }
+        .resp-it mark { background: rgba(255,230,0,.35); color: inherit; border-radius: 3px; }
         .resp-it { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 11px; margin-bottom: 8px; }
         .resp-q { margin-top: 6px; font-size: 13.5px; line-height: 1.4; }
         .resp-a { margin-top: 5px; font-size: 13px; line-height: 1.4; color: var(--muted-2); border-left: 2px solid var(--green); padding-left: 8px; }
@@ -1008,7 +1009,7 @@ function abrirFiltros() {
             `<h6>Ajustes · Apariencia</h6><div class="chips">` +
             [['oscuro', '🌙 Modo nocturno'], ['claro', '☀️ Modo diurno']].map(([v, t]) => `<button class="chipf ${temaActual() === v ? 'on' : ''}" data-tema="${v}">${t}</button>`).join('') + `</div>` +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
-            `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` +
+            (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
     };
     dibujar();
@@ -1088,7 +1089,7 @@ function pintar() {
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
     if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
         : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
-        : TAB === 'sinleer' ? '<div class="vacio"><big>✅</big>No hay mensajes sin leer.</div>'
+        : TAB === 'sinleer' ? '<div class="vacio"><big>✅</big>No hay mensajes sin leer.<br><button class="btn2" data-irrecientes style="margin-top:14px;height:40px;padding:0 16px">🕘 Ver recientes</button></div>'
         : '<div class="vacio"><big>🕘</big>Acá quedan las conversaciones ya leídas.</div>';
     else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
@@ -1222,6 +1223,15 @@ function demora(ms) {
     return `${Math.floor(h / 24)} d${h % 24 ? ` ${h % 24} h` : ''}`;
 }
 const RESP = { lista: [], off: {}, fin: {}, dias: 2 };
+// resalta las palabras buscadas (sin importar acentos)
+function marcar(txt, toks) {
+    const t = String(txt || ''); if (!toks.length) return esc(t);
+    const n = sinAc(t), marcas = new Array(t.length).fill(false);
+    toks.forEach(w => { let i = n.indexOf(w); while (i >= 0) { for (let k = i; k < i + w.length; k++) marcas[k] = true; i = n.indexOf(w, i + 1); } });
+    let out = '', on = false;
+    for (let k = 0; k < t.length; k++) { if (marcas[k] !== on) { out += marcas[k] ? '<mark>' : '</mark>'; on = marcas[k]; } out += esc(t[k]); }
+    return out + (on ? '</mark>' : '');
+}
 async function traerRespondidas() {
     const desde = Date.now() - RESP.dias * 86400000;
     for (const cta of CUENTAS) {
@@ -1246,30 +1256,38 @@ function verRespondidas() {
     const o = document.createElement('div');
     o.className = 'conf';
     o.innerHTML = `<div class="conf-in hoja" style="height:90dvh"><div class="conf-hd"><b style="flex:1">💬 Últimas respuestas</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="resp-res" id="respRes">Buscando…</div>` +
+        `<div class="qf" style="margin:0 0 8px"><input id="respQ" type="search" placeholder="🔎 Buscar palabra, usuario o artículo" autocomplete="off" autocapitalize="off" spellcheck="false"></div>` +
         `<div class="resp-lista" style="overflow:auto;flex:1"><div class="cargando">Buscando…</div></div></div>`;
-    const l = o.querySelector('.resp-lista');
+    const l = o.querySelector('.resp-lista'), res = o.querySelector('#respRes'), inp = o.querySelector('#respQ');
+    let CARG = false;
+    inp.oninput = () => pintarR(CARG);
     const pintarR = cargando => {
         const desde = Date.now() - RESP.dias * 86400000;
-        const vs = RESP.lista.filter(q => (!FILTRO || q.cuenta === FILTRO) && new Date(q.fecha).getTime() >= desde);
+        const toks = sinAc(inp.value).split(/\s+/).filter(Boolean);
+        const todasV = RESP.lista.filter(q => (!FILTRO || q.cuenta === FILTRO) && new Date(q.fecha).getTime() >= desde);
+        const vs = toks.length ? todasV.filter(q => { const t = sinAc(`${q.texto} ${q.respuesta} ${q.nick} ${q.titulo}`); return toks.every(w => t.includes(w)); }) : todasV;
         const ds = vs.filter(q => q.fecha_resp).map(q => new Date(q.fecha_resp) - new Date(q.fecha));
         const prom = ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : 0;
         const med = ds.length ? [...ds].sort((a, b) => a - b)[Math.floor(ds.length / 2)] : 0;
         const cls = ms => ms < 3600000 ? 'ok' : ms < 6 * 3600000 ? 'med' : 'mal';
-        l.innerHTML = (vs.length ? `<div class="resp-res">Últimos <b>${RESP.dias} días</b> · ${vs.length} respondidas · promedio <b>${demora(prom)}</b> · la mitad en menos de <b>${demora(med)}</b></div>` : '') +
+        res.innerHTML = vs.length ? `Últimos <b>${RESP.dias} días</b> · ${toks.length ? `${vs.length} de ${todasV.length}` : vs.length} respondidas · promedio <b>${demora(prom)}</b> · la mitad en menos de <b>${demora(med)}</b>`
+            : cargando ? 'Buscando…' : `Últimos <b>${RESP.dias} días</b> · ${todasV.length} respondidas`;
+        l.innerHTML =
             vs.map(q => { const ms = q.fecha_resp ? new Date(q.fecha_resp) - new Date(q.fecha) : null;
                 return `<div class="resp-it"><div class="cv-top"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(q.cuenta.charAt(0))}</span>` +
                     `<span class="cv-nick">${esc(q.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span>` +
                     (ms != null ? `<span class="resp-dem ${cls(ms)}">⏱ ${demora(ms)}</span>` : '') + `</div>` +
-                    `<div class="resp-q">${esc(q.texto)}</div><div class="resp-a">${esc(q.respuesta)}</div>` +
+                    `<div class="resp-q">${marcar(q.texto, toks)}</div><div class="resp-a">${marcar(q.respuesta, toks)}</div>` +
                     `<div class="cv-pie">${q.foto ? `<img src="${esc(q.foto)}" loading="lazy" alt="">` : ''}<span class="tx">${esc(q.titulo || q.item_id)}</span></div></div>`; }).join('') +
             (cargando ? '<div class="cargando">Buscando…</div>'
-                : !vs.length ? '<div class="vacio">No hay respuestas en estos días.</div>' : '') +
+                : !vs.length ? `<div class="vacio">${toks.length ? 'Nada con esa búsqueda.' : 'No hay respuestas en estos días.'}</div>` : '') +
             (!cargando && CUENTAS.some(c => !RESP.fin[c.nombre]) ? `<button class="btn2" data-mas style="width:100%;height:42px;margin:6px 0 14px">Cargar 2 días más</button>` : '');
     };
     const cargar = async () => {
-        pintarR(true);
-        try { await traerRespondidas(); pintarR(false); }
-        catch (e) { pintarR(false); l.insertAdjacentHTML('afterbegin', `<div class="error">😕 ${esc(e.message || e)}</div>`); }
+        CARG = true; pintarR(true);
+        try { await traerRespondidas(); CARG = false; pintarR(false); }
+        catch (e) { CARG = false; pintarR(false); l.insertAdjacentHTML('afterbegin', `<div class="error">😕 ${esc(e.message || e)}</div>`); }
     };
     o.onclick = e => {
         if (e.target.closest('[data-mas]')) { RESP.dias += 2; return cargar(); }
@@ -2530,6 +2548,7 @@ $('main').addEventListener('click', e => {
     if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     if (e.target.closest('[data-respondidas]')) return verRespondidas();
+    if (e.target.closest('[data-irrecientes]')) { const t = document.querySelector('.tab[data-t="recientes"]'); if (t) t.click(); return window.scrollTo(0, 0); }
     const fq = e.target.closest('[data-quitar]');
     if (fq) { FIL[fq.dataset.quitar] = ''; guardarFil(); return pintar(); }
     if (e.target.closest('[data-quitarcta]')) { FILTRO = ''; return pintar(); }
@@ -2579,7 +2598,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06o';
+const APP_VER = '2026-12-06p';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
