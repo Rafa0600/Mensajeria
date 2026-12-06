@@ -973,10 +973,10 @@ async function cargarMensajes(completo) {
 
 // ── Filtros ──────────────────────────────────────────────────────────────────
 const FIL_OPS = {
-    rec: ['Reclamos', [['', 'Todos'], ['1', '⚠ Con reclamo']]],
+    resp: ['Respuesta', [['', 'Todas'], ['falta', '💬 Falta responder'], ['resp', '✓ Respondidas']]],
     tipo: ['Tipo de envío', [['', 'Todos'], ['flex', '🏍 Flex'], ['colecta', '🚚 Colecta']]],
     est: ['Estado del envío', [['', 'Todos'], ['prep', '📦 En preparación'], ['camino', '🛵 En camino'], ['ent', '✅ Entregado'], ['canc', '✖ Cancelada']]],
-    resp: ['Respuesta', [['', 'Todas'], ['falta', '💬 Falta responder'], ['resp', '✓ Respondidas']]],
+    rec: ['Reclamos', [['', 'Todos'], ['1', '⚠ Con reclamo']]],
 };
 function pasaFiltros(c) {
     const est = (c.est || {}).txt || '', tipo = c.tipo || {};
@@ -1003,9 +1003,9 @@ function abrirFiltros() {
     const dibujar = () => {
         const ctas = [['', 'Todas'], ['Mikra', 'Mikra'], ['Chaya', 'Chaya']];
         o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="flex:1;font-size:17px">Filtrar</b></div><div class="hoja-scroll">` +
-            `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
             Object.entries(SECCION === 'mensajes' ? FIL_OPS : {}).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
                 ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
+            `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
             `<h6>Ajustes · Apariencia</h6><div class="chips">` +
             [['oscuro', '🌙 Modo nocturno'], ['claro', '☀️ Modo diurno']].map(([v, t]) => `<button class="chipf ${temaActual() === v ? 'on' : ''}" data-tema="${v}">${t}</button>`).join('') + `</div>` +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
@@ -2598,7 +2598,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06p';
+const APP_VER = '2026-12-06q';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
