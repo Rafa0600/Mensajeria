@@ -732,7 +732,8 @@ const convs = {
     leer() { try { return JSON.parse(localStorage.getItem(CONV_LS) || '{}'); } catch (e) { return {}; } },
     guardar(o) {
         const lim = Date.now() - 40 * 86400000;
-        Object.keys(o).sort((a, b) => (o[b].t || 0) - (o[a].t || 0)).forEach((k, i) => { if (i >= 160 || ((o[k].t || 0) < lim && !o[k].n)) delete o[k]; });
+        const tt = x => Math.max(x.t || 0, x.abierto || 0);
+        Object.keys(o).sort((a, b) => tt(o[b]) - tt(o[a])).forEach((k, i) => { if (i >= 160 || (tt(o[k]) < lim && !o[k].n)) delete o[k]; });
         try { localStorage.setItem(CONV_LS, JSON.stringify(o)); } catch (e) {}
     },
     poner(c) { const o = convs.leer(), k = kConv(c); o[k] = { ...(o[k] || {}), ...c }; convs.guardar(o); return o[k]; },
@@ -973,7 +974,9 @@ function pintar() {
     const num = (QF.match(/\d{8,}/) || [])[0];
     if (num) html += `<button class="btn2 amarillo" data-buscarnum="${num}" style="width:100%;height:42px;margin:0 0 10px">🔎 Abrir la venta / envío ${num}</button><div id="resBuscar"></div>`;
     if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
-    const recientes = todas.filter(c => c.ult && !esSinLeer(c));
+    // Recientes: el último mensaje O la última vez que la abriste, lo más nuevo arriba
+    const tRec = c => Math.max(tUlt(c), c.abierto || 0);
+    const recientes = todas.filter(c => c.ult && !esSinLeer(c)).sort((a, b) => tRec(b) - tRec(a));
     const arch = recientes.filter(esArchivada);
     const lista = TAB === 'sinleer' ? sin : (VER_ARCH ? arch : recientes.filter(c => QF || !esArchivada(c))).slice(0, 80);   // buscando: también las archivadas
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
@@ -1957,6 +1960,9 @@ async function abrirConversacion(cuenta, venta, recargar) {
     sub.classList.add('open');
     let info, r;
     const antes = convs.leer()[`${cuenta}|${venta}`];
+    // entrar = leído YA (antes se marcaba recién al terminar de cargar: si salías rápido quedaba sin leer)
+    // y "abierto" = la última vez que entraste → en Recientes queda arriba de todo
+    if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
     if (ABIERTA !== `${cuenta}|${venta}`) return;
@@ -2227,7 +2233,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06d';
+const APP_VER = '2026-12-06e';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
