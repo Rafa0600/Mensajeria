@@ -418,7 +418,8 @@
         .ia-esp .tx { flex: 1; min-width: 0; font-size: 14px; color: var(--text); }
         .ia-esp .seg { font-family: 'Space Mono', monospace; color: var(--yellow); font-weight: 700; margin-left: 6px; }
         .ia-esp .barra { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: 7px 0 5px; overflow: hidden; }
-        .ia-esp .barra i { display: block; height: 100%; width: 0; background: var(--yellow); border-radius: 3px; transition: width 1s linear; }
+        .ia-esp .barra i { display: block; height: 100%; width: 0; background: var(--yellow); border-radius: 3px; transition: width .25s linear; }
+        .ia-esp .seg { margin-left: 0; }
         .ia-esp small { color: var(--muted-2); font-size: 12px; }
         .preg-stock { margin: 6px 0 4px; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 8px 10px; }
         .preg-stock h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); margin: 0 0 6px; font-weight: 700; }
@@ -1101,7 +1102,7 @@ function tarjeta(c, sinleer) {
     const fotos = (c.fotos && c.fotos.length ? c.fotos : c.img ? [c.img] : []).map(u => `<img src="${esc(u)}" loading="lazy" alt="">`).join('');
     const tipo = c.tipo, est = c.est || {}, b = bloqueo(c.estado);
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
-    const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">🤖 lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">🤖 …</span>` : '') : '';
+    const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">✨ lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">✨ …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
     const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
@@ -1375,7 +1376,7 @@ function pintarPreguntas() {
         `<span class="cv-hora">${esc(cuando(q.fecha))}<small class="cv-hace" data-hace="${esc(q.fecha)}"> · ${esc(hace(q.fecha))}</small></span></div>` +
         `<div class="cv-msg">${esc(q.texto)}</div>` +
         `<div class="cv-pie">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span class="tx">${esc(q.item.titulo || q.item.id)}</span>` +
-        (iaCache.get('preg|' + q.id) ? `<span class="ia-lista">🤖 lista</span>` : '') + `</div></div>`).join('');
+        (iaCache.get('preg|' + q.id) ? `<span class="ia-lista">✨ lista</span>` : '') + `</div></div>`).join('');
     if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
         ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
     $('main').innerHTML = html;
@@ -1717,28 +1718,43 @@ function relPreg(it, texto) {
     } catch (e) { return {}; }
 }
 // Relojito mientras piensa: segundos + barrita (llega al 95 % a los ~35 s)
+// ⏱ Cuánto tarda de verdad: promedio de las últimas 12 medidas en este celu (arranca en 12 s)
+const IA_T_LS = 'mensajes_ia_tiempos';
+function iaEstimado() {
+    try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); if (a.length) return Math.min(45, Math.max(5, a.reduce((x, y) => x + y, 0) / a.length)); } catch (e) {}
+    return 12;
+}
+function iaMedido(seg) {
+    if (!(seg > 1 && seg < 120)) return;
+    try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); a.push(Math.round(seg * 10) / 10); localStorage.setItem(IA_T_LS, JSON.stringify(a.slice(-12))); } catch (e) {}
+}
 function relojIA(out, t0) {
-    out.innerHTML = `<div class="ia-esp"><div class="rueda"></div><div class="tx"><b>🤖 Pensando la respuesta…</b><span class="seg">0 s</span>` +
-        `<div class="barra"><i></i></div><small>Mira la conversación, el historial y el stock real · suele tardar 20–40 s</small></div></div>`;
-    const seg = out.querySelector('.seg'), bar = out.querySelector('.barra i');
+    const est = iaEstimado();
+    out.innerHTML = `<div class="ia-esp"><div class="rueda"></div><div class="tx"><b class="paso">Leyendo la conversación…</b>` +
+        `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">tarda unos ${Math.round(est)} s</span></small></div></div>`;
+    const seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'), falta = out.querySelector('.falta');
     const tick = () => {
         if (!seg.isConnected) return clearInterval(iv);
-        const s = Math.max(0, Math.round((Date.now() - t0) / 1000));
-        seg.textContent = s + ' s';
-        bar.style.width = Math.min(95, 100 * (1 - Math.exp(-s / 14))) + '%';
+        const s = Math.max(0, (Date.now() - t0) / 1000), f = s / est;
+        seg.textContent = Math.round(s) + ' s';
+        // lineal hasta el 90 % en el tiempo estimado; después se acerca despacio (nunca llega sola al 100)
+        bar.style.width = (f <= 1 ? 90 * f : 90 + 8 * (1 - Math.exp(-(s - est) / 8))) + '%';
+        paso.textContent = f < .25 ? 'Leyendo la conversación…' : f < .55 ? 'Mirando el stock y el historial…' : f < 1 ? 'Escribiendo las respuestas…' : 'Terminando…';
+        const r = Math.round(est - s);
+        falta.textContent = r > 1 ? `faltan ~${r} s` : 'ya casi';
     };
-    const iv = setInterval(tick, 1000); tick();
+    const iv = setInterval(tick, 250); tick();
 }
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
 // Caja de escribir fija abajo: UNA sola caja. ➤ manda lo escrito; si escribiste algo tuyo aparecen
 // ✨ Respuesta personalizada (la IA rehace siguiendo eso) y 🛠 Instruir a Claude (regla para siempre).
 function compositorHTML(max, placeholder, extra) {
     return `<div class="compositor" id="compositor">` +
-        `<div class="comp-acc" id="compAcc" hidden><button class="acc pers" id="iaPers" title="Respuesta personalizada: Claude rehace la respuesta siguiendo lo que escribiste">✨ Personalizada</button>` +
+        `<div class="comp-acc" id="compAcc" hidden><button class="acc pers" id="iaPers" title="Respuesta personalizada: Claude rehace la respuesta siguiendo lo que escribiste">✍️ Personalizada</button>` +
         `<button class="acc instr" id="iaInstr" title="Queda como regla para siempre">🛠 Instruir a Claude</button></div>` +
         `<div class="comp-est" id="compEst" hidden></div>` +
         `<div class="comp-fila"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
-        `<button class="ico ia-btn" id="iaBtn" title="Otra sugerencia">🤖</button>` +
+        `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button>` +
         `<textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
         `<div class="comp-pie"><span class="cont" id="msgCont"></span>${extra || ''}</div></div>`;
@@ -2032,9 +2048,9 @@ async function guardarDuda(caso, duda, respuesta, out) {
 // 👋 Tutorial: se muestra una sola vez (la primera vez que aparece la IA); "Saltar" o "Ya entendí" lo apaga para siempre
 const TUTO_LS = 'mensajes_tuto_v1';
 const TUTO = [
-    ['🤖', 'Respuestas listas', 'Al abrir un mensaje, Claude ya pensó 2 o 3 respuestas. Tocá una y queda escrita en la caja: la revisás y la mandás con ➤.'],
+    ['✨', 'Respuestas listas', 'Al abrir un mensaje, Claude ya pensó 2 o 3 respuestas. Tocá una y queda escrita en la caja: la revisás y la mandás con ➤.'],
     ['🔀', 'Combinar respuestas', 'Mantené apretada una respuesta y tocá otras: se unen en una sola.'],
-    ['✨', 'Respuesta personalizada', 'Escribí en la caja lo que querés decir (ej. "decile que mañana sale") y tocá ✨: Claude rehace la respuesta siguiendo eso.'],
+    ['✍️', 'Respuesta personalizada', 'Escribí en la caja lo que querés decir (ej. "decile que mañana sale") y tocá ✍️ Personalizada: Claude rehace la respuesta siguiendo eso. Con ✨ (abajo) te sugiere otra.'],
     ['🛠', 'Instruir a Claude', 'Si Claude se equivocó, escribí cómo es y tocá 🛠: queda como regla para siempre, en la PC y en el celu.'],
     ['❓', 'Dudas', 'Cuando Claude no está seguro (ej. qué talle corresponde), te pregunta con botones. Lo que elegís queda anotado y no vuelve a preguntar.'],
     ['📦', 'Datos de la venta', 'Arriba ves el stock de cada producto, cuándo se armó el paquete (🎥) y el estado del envío.'],
@@ -2079,7 +2095,7 @@ async function correrIA(datosFn, txt, key) {
                 `<div class="duda-ops">${(d.duda.opciones || []).map((o, k) => `<button data-dudaop="${k}">${esc(o)}</button>`).join('')}<button data-dudaotra>✏️ Otra</button></div>` +
                 `<div class="duda-otra" hidden><input placeholder="Otra respuesta"><button data-dudaotrago>Listo</button></div><div class="duda-ok"></div></div>` : '') +
             d.opciones.map((o, k) => `<div class="ia-opc">` +
-                `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)} · ${o.texto.length}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
+                `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
             `<div class="ia-comb" hidden><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar</button><button class="btn2" data-salir>✕</button></div>` +
             (d.aprendi ? `<div class="aprendi">📘 ${esc(d.aprendi)}` +
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
@@ -2154,8 +2170,10 @@ async function correrIA(datosFn, txt, key) {
         let d;
         if (j) ({ d, caso } = await j.p);
         else {
+            const tIA = Date.now();
             caso = await datosFn();
             d = await sugerirIA(caso, nota);
+            iaMedido((Date.now() - tIA) / 1000);
             if (!nota && key2(caso)) iaCache.poner(key2(caso), d, caso);
         }
         if (out.isConnected) pintarRes(d);
@@ -2667,7 +2685,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06s';
+const APP_VER = '2026-12-06t';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
