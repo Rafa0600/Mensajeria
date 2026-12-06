@@ -870,8 +870,12 @@ async function cargarMensajes(completo) {
     pintar();
     if (completo) ULT_COMPLETO = Date.now();
     const lim = Date.now() - 10 * 86400000;
-    const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || (completo && (c.t || 0) >= lim))
-        .sort((a, b) => (enML.has(kConv(b)) ? 1 : 0) - (enML.has(kConv(a)) ? 1 : 0) || (b.t || 0) - (a.t || 0)).slice(0, 45);
+    // se revisan: las no leídas en ML, las que dicen "Sin responder" (quizás ya le respondiste desde otro lado),
+    // y en la vuelta completa las de los últimos 10 días. Primero las importantes (antes se cortaba en 45 por fecha
+    // y una vieja "Sin responder" nunca se actualizaba).
+    const prio = c => (enML.has(kConv(c)) ? 4 : 0) + (faltaResp(c) ? 2 : 0) + (!c.ult || c.manual ? 1 : 0);
+    const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || (completo && ((c.t || 0) >= lim || (faltaResp(c) && (c.t || 0) >= Date.now() - 30 * 86400000))))
+        .sort((a, b) => prio(b) - prio(a) || (b.t || 0) - (a.t || 0)).slice(0, 70);
     let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
         while (i < rev.length) {
@@ -2007,7 +2011,14 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
-    if (ABIERTA !== `${cuenta}|${venta}`) return;
+    // aunque hayas salido antes de que cargue: queda guardado el último mensaje real (si no, seguía "Sin responder")
+    if (ABIERTA !== `${cuenta}|${venta}`) {
+        const u = r.msgs[r.msgs.length - 1];
+        convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(r.msgs, r.uid), estado: r.estado,
+            t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
+        if (!ABIERTA) pintar();
+        return;
+    }
     const { uid, msgs, estado, maxLargo } = r;
     const arts = articulosDe(info.orders);
     const est = estadoEnvio(info.ship, info.orders[0]);
@@ -2275,7 +2286,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06f';
+const APP_VER = '2026-12-06g';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
