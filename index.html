@@ -390,9 +390,17 @@
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
             font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
-        #btnCq { position: relative; }
-        #btnCq i { position: absolute; top: -5px; right: -5px; font-style: normal; font-size: 10.5px; font-weight: 800; background: #ff9100; color: #000; border-radius: 9px; padding: 0 5px; }
-        #btnCq i:empty { display: none; }
+        .btn-fil i.cq-n { background: #ff9100; }
+        .btn-fil i.cq-n:not(:empty)::before { content: '🛠 '; }
+        /* estirar hacia abajo para actualizar */
+        #ptr { height: 0; overflow: hidden; display: flex; justify-content: center; align-items: center; transition: height .2s; }
+        #ptr.ver, #ptr:has(.girando) { height: 34px; }
+        #ptr.tirando { transition: none; }
+        #btnRef { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2);
+            border: 1px solid var(--border-bright); color: var(--yellow); font-size: 16px; font-weight: 700; }
+        #btnRef.girando { animation: gira .8s linear infinite; }
+        .hoja .bt-extra { display: flex; gap: 8px; margin-top: 16px; }
+        .hoja .bt-extra button { flex: 1; height: 42px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; font-size: 13.5px; }
         .aprendi { background: rgba(0,230,118,.08); border: 1px solid rgba(0,230,118,.4); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 13.5px; color: #9be7bf; }
         .cq-it { border-bottom: 1px solid var(--border); padding: 10px 2px; font-size: 13.5px; line-height: 1.45; }
         .cq-it .st { font-weight: 800; }
@@ -429,15 +437,9 @@
 </head>
 <body>
 <header class="hdr">
-    <div class="filtros" id="filtros">
-        <button class="fil on" data-c="">Todas</button>
-        <button class="fil Mikra" data-c="Mikra">Mikra</button>
-        <button class="fil Chaya" data-c="Chaya">Chaya</button>
-        <button class="hdr-btn" id="btnCq" title="Instrucciones a Claude">🛠<i id="nCq"></i></button>
-        <button class="hdr-btn" id="btnRef" title="Actualizar">↻</button>
-    </div>
-    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Buscar: nombre, mensaje, artículo o N° de venta" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <button class="btn-fil" id="btnFil">⚙ Filtrar<i id="nFil"></i></button></div>
+    <div id="ptr"><span id="btnRef">↻</span></div>
+    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Buscar nombre, venta o artículo" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn-fil" id="btnFil">⚙ Filtrar<i id="nFil"></i><i id="nCq" class="cq-n"></i></button></div>
     <nav class="tabs" id="tabs">
         <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
         <button class="tab" data-t="recientes">Recientes</button>
@@ -933,16 +935,23 @@ function abrirFiltros() {
     const o = document.createElement('div');
     o.className = 'conf';
     const dibujar = () => {
-        o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="flex:1;font-size:17px">Filtrar mensajes</b></div><div class="hoja-scroll">` +
-            Object.entries(FIL_OPS).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
+        const ctas = [['', 'Todas'], ['Mikra', 'Mikra'], ['Chaya', 'Chaya']];
+        o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="flex:1;font-size:17px">Filtrar</b></div><div class="hoja-scroll">` +
+            `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
+            Object.entries(SECCION === 'mensajes' ? FIL_OPS : {}).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
                 ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
+            `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
     };
     dibujar();
     o.onclick = e => {
         const ch = e.target.closest('[data-g]');
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
-        if (e.target.closest('[data-limpiar]')) { Object.keys(FIL_OPS).forEach(g => FIL[g] = ''); guardarFil(); dibujar(); pintar(); return; }
+        const ct = e.target.closest('[data-cta]');
+        if (ct) { FILTRO = ct.dataset.cta; dibujar(); pintar(); return; }
+        if (e.target.closest('[data-cq]')) { o.remove(); return verCq(); }
+        if (e.target.closest('[data-tuto]')) { o.remove(); return verTutorial(true); }
+        if (e.target.closest('[data-limpiar]')) { Object.keys(FIL_OPS).forEach(g => FIL[g] = ''); FILTRO = ''; guardarFil(); dibujar(); pintar(); return; }
         if (e.target.closest('[data-listo]') || e.target === o) o.remove();
     };
     document.body.appendChild(o);
@@ -985,9 +994,9 @@ function pintar() {
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
-    $('nFil').textContent = activos.length || '';
-    $('btnFil').classList.toggle('on', !!activos.length);
-    $('btnFil').hidden = SECCION !== 'mensajes';
+    const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
+    $('nFil').textContent = nAct || '';
+    $('btnFil').classList.toggle('on', !!nAct);
     $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
     document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
     if (SECCION === 'preguntas') return pintarPreguntas();
@@ -996,7 +1005,7 @@ function pintar() {
         html += `<div class="aviso-app">✍️ Para <b>responder desde acá</b> falta conectar la app de Mercado Libre "Mikra Mensajes"` +
             (APP_ML.app ? ` en ${esc(APP_ML.faltan.join(' y '))}` : '') + `. Mientras tanto podés leer todo y responder desde ML.</div>`;
     }
-    if (activos.length) html += `<div class="fil-act">` + activos.map(g => `<button data-quitar="${g}">${esc(FIL_OPS[g][1].find(x => x[0] === FIL[g])[1])} ✕</button>`).join('') + `</div>`;
+    if (activos.length || FILTRO) html += `<div class="fil-act">` + (FILTRO ? `<button data-quitarcta>${esc(FILTRO)} ✕</button>` : '') + activos.map(g => `<button data-quitar="${g}">${esc(FIL_OPS[g][1].find(x => x[0] === FIL[g])[1])} ✕</button>`).join('') + `</div>`;
     const num = (QF.match(/\d{8,}/) || [])[0];
     if (num) html += `<button class="btn2 amarillo" data-buscarnum="${num}" style="width:100%;height:42px;margin:0 0 10px">🔎 Abrir la venta / envío ${num}</button><div id="resBuscar"></div>`;
     if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
@@ -2317,6 +2326,7 @@ $('main').addEventListener('click', e => {
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     const fq = e.target.closest('[data-quitar]');
     if (fq) { FIL[fq.dataset.quitar] = ''; guardarFil(); return pintar(); }
+    if (e.target.closest('[data-quitarcta]')) { FILTRO = ''; return pintar(); }
     const bn = e.target.closest('[data-buscarnum]');
     if (bn) return buscar(bn.dataset.buscarnum);
     const c = e.target.closest('.conv');
@@ -2336,21 +2346,34 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
     pintar();
 });
-document.querySelectorAll('.fil').forEach(b => b.onclick = () => {
-    FILTRO = b.dataset.c;
-    document.querySelectorAll('.fil').forEach(x => x.classList.toggle('on', x === b));
-    pintar();
-});
 $('btnFil').onclick = abrirFiltros;
-$('btnCq').onclick = () => verCq();
 setTimeout(leerCq, 3000);
-$('btnRef').onclick = () => {
+function refrescar() {
     if (SECCION === 'preguntas') return cargarPreguntas();
     INFO.clear(); RT.clear(); cargarMensajes(true); estadoAppML();
-};
+}
+// Estirar hacia abajo (arriba de todo de la lista) = actualizar
+(() => {
+    const ptr = $('ptr'); let y0 = null, dy = 0;
+    const libre = () => !ABIERTA && !document.querySelector('.conf, .tuto') && window.scrollY <= 0;
+    window.addEventListener('touchstart', e => { y0 = libre() && e.touches.length === 1 ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+    window.addEventListener('touchmove', e => {
+        if (y0 == null) return;
+        dy = e.touches[0].clientY - y0;
+        if (dy <= 0 || window.scrollY > 0) { ptr.style.height = ''; ptr.classList.remove('tirando'); return; }
+        ptr.classList.add('tirando'); ptr.style.height = Math.min(46, dy / 2.2) + 'px';
+        $('btnRef').style.transform = `rotate(${dy * 2}deg)`; $('btnRef').style.opacity = Math.min(1, dy / 140);
+    }, { passive: true });
+    window.addEventListener('touchend', () => {
+        if (y0 == null) return;
+        y0 = null; ptr.classList.remove('tirando'); ptr.style.height = '';
+        $('btnRef').style.transform = ''; $('btnRef').style.opacity = '';
+        if (dy > 140) refrescar();
+    });
+})();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06j';
+const APP_VER = '2026-12-06k';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
