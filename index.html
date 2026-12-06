@@ -2972,7 +2972,7 @@ async function imprimirTicket(html, title, target = 'oficina') {
     while (Date.now() < fin) {
         await sleep(1500);
         let j; try { j = await printApi('/job?id=' + r.id); } catch (e) { continue; }
-        if (j.status === 'done') return 'ok';
+        if (j.status === 'printed' || j.status === 'done') return 'ok';      // el worker dice "printed"
         if (j.status === 'offline') return 'offline';
         if (j.status === 'error') throw new Error(j.error || 'error al imprimir');
         if (j.status === 'cancelled' || j.status === 'expired') return 'cancelado';
@@ -3232,7 +3232,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z14';
+const APP_VER = '2026-12-06z15';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
