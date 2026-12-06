@@ -934,6 +934,9 @@ const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 // ✓ = enviado · ✓✓ celeste = lo leyó (como WhatsApp)
 const tildes = leido => `<span class="tk ${leido ? 'leido' : ''}" title="${leido ? 'Lo leyó' : 'Enviado'}">${leido ? '✓✓' : '✓'}</span>`;
+// 📷 cuántas fotos mandó el comprador en la charla
+const fotosDe = (msgs, uid) => (msgs || []).filter(m => String((m.from || {}).user_id) !== uid)
+    .reduce((n, m) => n + (m.message_attachments || []).filter(a => /\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${a.filename || ''} ${a.original_filename || ''}`)).length, 0);
 function ultimos(msgs, uid) {
     const txt = m => m.text || (m.message_attachments && m.message_attachments.length ? '📎 Adjunto' : '');
     const u = msgs[msgs.length - 1];
@@ -972,7 +975,7 @@ async function revisar(c, completo) {
     const k = kConv(c);
     const m = await mensajesDe(c.cuenta, c.venta);
     const u = m.msgs[m.msgs.length - 1];
-    const datos = { cuenta: c.cuenta, venta: c.venta, ult: ultimos(m.msgs, m.uid), estado: m.estado,
+    const datos = { cuenta: c.cuenta, venta: c.venta, ult: ultimos(m.msgs, m.uid), fotosAdj: fotosDe(m.msgs, m.uid), estado: m.estado,
         t: (u && new Date(cuandoMsg(u)).getTime()) || c.t || Date.now() };
     const final = c.est && /Entregado|Cancelada|No entregado/.test(c.est.txt || '');
     let info = (RT.get(k) || {}).info;
@@ -1035,10 +1038,12 @@ const FIL_OPS = {
     tipo: ['Tipo de envío', [['', 'Todos'], ['flex', '🏍 Flex'], ['colecta', '🚚 Colecta']]],
     est: ['Estado del envío', [['', 'Todos'], ['prep', '📦 En preparación'], ['camino', '🛵 En camino'], ['ent', '✅ Entregado'], ['canc', '✖ Cancelada']]],
     rec: ['Reclamos', [['', 'Todos'], ['1', '⚠ Con reclamo']]],
+    adj: ['Fotos', [['', 'Todas'], ['1', '📷 Con fotos adjuntas']]],
 };
 function pasaFiltros(c) {
     const est = (c.est || {}).txt || '', tipo = c.tipo || {};
     if (FIL.rec && !c.rec) return false;
+    if (FIL.adj && !c.fotosAdj) return false;
     if (FIL.tipo === 'flex' && tipo.cls !== 'flex') return false;
     if (FIL.tipo === 'colecta' && !/COLECTA/.test(tipo.txt || '')) return false;
     if (FIL.est === 'prep' && est !== 'En preparación') return false;
@@ -1098,7 +1103,7 @@ function tarjeta(c, sinleer) {
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">🤖 lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">🤖 …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
-    const chips = ia + chipReclamo(c.rec) +
+    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
@@ -2376,7 +2381,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     // aunque hayas salido antes de que cargue: queda guardado el último mensaje real (si no, seguía "Sin responder")
     if (ABIERTA !== `${cuenta}|${venta}`) {
         const u = r.msgs[r.msgs.length - 1];
-        convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(r.msgs, r.uid), estado: r.estado,
+        convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(r.msgs, r.uid), fotosAdj: fotosDe(r.msgs, r.uid), estado: r.estado,
             t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
         if (!ABIERTA) pintar();
         return;
@@ -2429,7 +2434,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         `<div id="iaOut"></div>`;
     si.innerHTML += `</div>` + escribir;
     { const u = msgs[msgs.length - 1];
-      convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
+      convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
           t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
       RT.set(`${cuenta}|${venta}`, { r, info, iaKey: claveMsj(cuenta, venta, msgs) });
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
@@ -2662,7 +2667,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06r';
+const APP_VER = '2026-12-06s';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
