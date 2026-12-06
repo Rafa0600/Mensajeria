@@ -386,6 +386,11 @@
         .cq-it .er { color: var(--red, #ff5c5c); margin-top: 4px; }
         .cq-it small { color: var(--muted-2); }
         .cq-it button { margin-top: 6px; }
+        .cq-it .hilo { border-left: 3px solid rgba(255,145,0,.4); padding-left: 8px; margin-top: 4px; }
+        .seg { display: flex; gap: 6px; margin-top: 8px; }
+        .seg input { flex: 1; min-width: 0; background: var(--bg, #0f0f1a); color: var(--text); border: 1px solid rgba(255,145,0,.45); border-radius: 10px; padding: 8px; font: inherit; font-size: 14px; }
+        .seg button { border: 0; border-radius: 10px; background: #ff9100; color: #000; font-weight: 800; padding: 0 12px; }
+        .seg button:disabled { opacity: .6; }
         .toast button { background: none; border: none; color: var(--yellow); font-weight: 700; font-size: 14px; }
     </style>
 </head>
@@ -1342,6 +1347,35 @@ function pintarLoPreguntado(q, arts) {
     void de;
     box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real de lo que pregunta</h6>${h}</div>` : '';
 }
+// Artículos RELACIONADOS (mismo nombre de base: "Biker Dama C/Bolsillos" ↔ "… Chaya") con sus talles con stock y,
+// si la pregunta nombra un talle, QUÉ COLORES hay en ese talle (igual que el programa de la PC)
+function relacionadosDe(porTit, propios, texto, num, orden) {
+    const nrm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const mencion = tl => {
+        const pos = new Map(tl.map(t => [String(t).trim().toUpperCase(), String(t)])), out = [];
+        for (const m of String(texto || '').matchAll(/\b([0-9]{1,3}|[A-Za-z0-9]{1,4})\b/g)) {
+            const tok = m[1], u = tok.toUpperCase();
+            if (pos.has(u) && (u.length > 1 || tok === tok.toUpperCase() && /[A-Z]/.test(tok) || new RegExp('talle\s+' + tok + '\b', 'i').test(texto)) && !out.includes(pos.get(u))) out.push(pos.get(u));
+        }
+        return out;
+    };
+    const out = {};
+    for (const a of propios) {
+        const na = nrm(a);
+        for (const b of Object.keys(porTit)) {
+            const nb = nrm(b);
+            if (!b || propios.includes(b) || out[b] || !(nb.startsWith(na) || na.startsWith(nb))) continue;
+            const con = porTit[b].filter(e => num(e) > 0);
+            const tl = [...new Set(con.map(e => String(e.talle)))].sort((x, y) => orden(x) - orden(y));
+            if (!tl.length) continue;
+            const info = { talles_con_stock: tl.join(', ') };
+            mencion(tl).forEach(t => { info['colores_con_stock_en_talle_' + t] = [...new Set(con.filter(e => String(e.talle) === t).map(e => e.color))].join(', '); });
+            out[b] = info;
+            if (Object.keys(out).length >= 6) return out;
+        }
+    }
+    return out;
+}
 async function casoPregunta(q) {
     const it = q.item || {};
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
@@ -1355,7 +1389,18 @@ async function casoPregunta(q) {
             envio: (it.flex ? 'Flex (moto, en el día o al siguiente) y ' : '') + (it.logistica === 'cross_docking' ? 'colecta de Mercado Libre' : 'correo') },
         // stock real de cada prenda (si la publicación es un pack, de cada artículo del pack, TODOS sus colores)
         stock_por_articulo: sp ? sp.stock : { [it.titulo || 'publicación']: por },
-        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...histParaIA(ctx) };
+        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx) };
+}
+function relPreg(it, texto) {
+    try {
+        if (!CAT) return {};
+        const porTit = {};
+        Object.values(CAT.bySku).forEach(e => (porTit[e.titulo] = porTit[e.titulo] || []).push(e));
+        const propios = [...new Set(artsDePub(it).map(a => a.n))];
+        const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+        const r = relacionadosDe(porTit, propios, texto, num, talleOrden);
+        return Object.keys(r).length ? { articulos_relacionados: r } : {};
+    } catch (e) { return {}; }
 }
 // Relojito mientras piensa: segundos + barrita (llega al 95 % a los ~35 s)
 function relojIA(out, t0) {
@@ -1466,11 +1511,16 @@ async function leerCq() {
 }
 const haceCq = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
 function pintarCq(l) {
+    if ([...l.querySelectorAll('.seg input')].some(i => i.value.trim() || i === document.activeElement)) return;   // estás escribiendo
     l.innerHTML = !CQ.length ? '<div class="ayuda" style="padding:12px 4px">Todavía no hay correcciones. Abajo de las respuestas de la IA está "🛠 Corregir a la IA".</div>'
         : CQ.map(x => `<div class="cq-it"><span class="st">${EST_CQ[x.estado] || esc(x.estado)}</span><br>${x.tipo === 'pregunta' ? '❓' : '💬'} ${esc(x.nombre || x.ref || '')}` +
             ` <small>${x.origen === 'celu' ? '📱 celu' : '💻 PC'} · ${haceCq(x.creada)}</small>` +
-            `<div class="q">“${esc(x.correccion)}”</div>` + (x.regla ? `<div class="rg">📘 ${esc(x.regla.regla)}</div>` : '') +
+            (x.hilo && x.hilo.length > 2
+                ? `<div class="hilo">${x.hilo.map(h => h.de === 'yo' ? `<div class="q">🧑 “${esc(h.texto)}”</div>` : h.error ? `<div class="er">🤖 ${esc(h.error)}</div>` : `<div><small>🤖 ${esc(h.entendi || '')}</small></div>`).join('')}</div>`
+                : `<div class="q">“${esc(x.correccion)}”</div>`) +
+            (x.regla ? `<div class="rg">📘 ${esc(x.regla.regla)}</div>` : '') +
             (x.error ? `<div class="er">${esc(x.error)}</div>` : '') +
+            (/^lista|^error/.test(x.estado) ? `<div class="seg"><input placeholder="💬 Aclarale algo sobre esta regla"><button data-seg="${esc(x.id)}">Aclarar</button></div>` : '') +
             (x.regla && /^lista/.test(x.estado) ? `<button class="btn2" data-dsh="${esc(x.id)}">↩ Deshacer esta regla</button>` : '') + `</div>`).join('');
 }
 function verCq() {
@@ -1480,6 +1530,19 @@ function verCq() {
         `<div class="ayuda" style="margin:0 2px 6px">Cada corrección se vuelve una regla que la IA usa siempre (PC y celu). ✅ = ya está publicada y se usa.</div>` +
         `<div class="cq-lista" style="overflow:auto;flex:1"><div class="cargando">Cargando…</div></div></div>`;
     o.onclick = async e => {
+        const g = e.target.closest('[data-seg]');
+        if (g) {
+            const inp = g.previousElementSibling, v = inp.value.trim();
+            if (!v) return;
+            g.disabled = true; g.textContent = '⏳';
+            try {
+                const r = await fetchConClave(`${ECOMM_PROXY}/ml-corregir-seguir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.dataset.seg, texto: v }) });
+                const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
+                inp.value = ''; toast('💬 Mandada: Claude la está releyendo');
+            } catch (er) { toast('No se pudo: ' + (er.message || er)); g.disabled = false; g.textContent = 'Aclarar'; }
+            inp.blur();
+            return leerCq();
+        }
         const b = e.target.closest('[data-dsh]');
         if (b) {
             if (!confirm('¿Deshacer esta regla? La IA deja de usarla (en la PC y en el celu).')) return;
@@ -1509,27 +1572,44 @@ async function corregirCelu({ caso, d, texto, box, alListo }) {
         const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
         id = j.id;
     } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); go.disabled = false; go.textContent = 'Corregir y volver a pensar'; return; }
-    const t0 = Date.now();
+    await esperarCq({ id, caso, d, go, est, alListo, txtGo: 'Corregir y volver a pensar' });
+}
+// Espera a que la PC termine (lista 🛠) y muestra las respuestas nuevas
+async function esperarCq({ id, caso, d, go, est, alListo, txtGo, tAntes = 0 }) {
+    const t0 = Date.now(), key = IA_KEY_ABIERTA;
     leerCq();
     for (;;) {
         await sleep(4000);
         const x = (await leerCq()).find(c => c.id === id);
         const s = Math.round((Date.now() - t0) / 1000);
-        if (!x || cqEnCurso(x)) {
-            go.textContent = `${x ? EST_CQ[x.estado] : '⏳'} ${s} s`;
-            est.textContent = s > 60 && x && x.estado === 'espera' ? '⏳ Ninguna PC la tomó todavía (¿está prendida la PC con RESPUESTAS IA?). Queda en la lista 🛠: se hace sola cuando la PC la vea.' : 'Podés cerrar: queda en la lista 🛠 de arriba.';
+        const vieja = x && (x.t || 0) <= tAntes;    // la caché de la nube puede mostrar el estado de antes un ratito
+        if (!x || cqEnCurso(x) || vieja) {
+            go.textContent = `${x && !vieja ? EST_CQ[x.estado] : '⏳'} ${s} s`;
+            est.textContent = s > 75 && x && x.estado === 'espera' ? '⏳ Ninguna PC la tomó todavía (¿está prendida la PC con RESPUESTAS IA?). Queda en la lista 🛠: se hace sola cuando la PC la vea.' : 'Podés cerrar: queda en la lista 🛠 de arriba.';
             if (s > 600) return;
             continue;
         }
-        if (x.estado === 'error') { est.textContent = '😕 ' + (x.error || 'error'); go.disabled = false; go.textContent = 'Corregir y volver a pensar'; return; }
+        if (x.estado === 'error') { est.textContent = '😕 ' + (x.error || 'error'); go.disabled = false; go.textContent = txtGo; return; }
         toast('✅ Aprendido y publicado');
         if (x.opciones && x.opciones.length) {
-            const nd = { ...d, opciones: x.opciones, aprendi: x.regla && x.regla.regla };
-            if (IA_KEY_ABIERTA) iaCache.poner(IA_KEY_ABIERTA, nd, caso);
-            alListo(nd);
+            const nd = { ...d, opciones: x.opciones, aprendi: x.regla && x.regla.regla, aprendiId: id };
+            if (key) iaCache.poner(key, nd, caso);
+            if (IA_KEY_ABIERTA === key) alListo(nd);
         } else est.textContent = '✅ Listo: ' + ((x.regla || {}).regla || '');
         return;
     }
+}
+// 💬 Aclarar: seguir el hilo de esa corrección (Claude reescribe ESA regla y vuelve a pensar)
+async function aclararCelu({ id, caso, d, texto, boton, est, alListo }) {
+    texto = String(texto || '').trim();
+    if (!texto) { est.textContent = 'Escribí la aclaración.'; return; }
+    boton.disabled = true; boton.textContent = '⏳';
+    const tAntes = (((await leerCq()).find(c => c.id === id) || {}).t) || Date.now() - 5000;
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-corregir-seguir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, texto }) });
+        const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
+    } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); boton.disabled = false; boton.textContent = 'Aclarar'; return; }
+    await esperarCq({ id, caso, d, go: boton, est, alListo, txtGo: 'Aclarar', tAntes });
 }
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
@@ -1550,7 +1630,8 @@ async function correrIA(datosFn, txt, key) {
                 `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)} · ${o.texto.length}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
             `<div class="ia-comb" hidden><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar</button><button class="btn2" data-salir>✕</button></div>` +
             `<div class="ayuda">Tocá una y queda escrita abajo.${d.opciones.length > 1 ? ' Para combinar: mantené apretada una y tocá las otras.' : ''}</div>` +
-            (d.aprendi ? `<div class="aprendi">✅ <b>Aprendido y publicado</b> — estas ya salen con la regla nueva:<br>📘 ${esc(d.aprendi)}</div>` : '') +
+            (d.aprendi ? `<div class="aprendi">✅ <b>Aprendido y publicado</b> — estas ya salen con la regla nueva:<br>📘 ${esc(d.aprendi)}` +
+                (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="💬 ¿Entendió mal? Aclarale acá"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
             `<details class="corr"><summary>🛠 Corregir a la IA (para que aprenda)</summary>` +
             `<textarea class="cq-t" placeholder="Qué estuvo mal o qué querías. Ej.: &quot;ya recibió la M, no le confirmes que la tenemos&quot;"></textarea>` +
             `<button class="cq-go" data-corregir>Corregir y volver a pensar</button><div class="cq-est"></div></details></div>`;
@@ -1581,6 +1662,11 @@ async function correrIA(datosFn, txt, key) {
                 txt.value = txt.dataset.ia = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return;
             }
             if (e.target.closest('[data-salir]')) { sel.clear(); refrescar(); return; }
+            if (e.target.closest('[data-aclarar]')) {
+                const box = e.target.closest('.aprendi');
+                return aclararCelu({ id: d.aprendiId, caso, d, texto: box.querySelector('.seg-t').value, boton: e.target.closest('[data-aclarar]'), est: box.querySelector('.seg-est'),
+                    alListo: nd => { if (out.isConnected) pintarRes(nd); } });
+            }
             if (e.target.closest('[data-corregir]')) {
                 const box = e.target.closest('.corr');
                 return corregirCelu({ caso, d, texto: box.querySelector('.cq-t').value, box, alListo: nd => { if (out.isConnected) pintarRes(nd); } });
