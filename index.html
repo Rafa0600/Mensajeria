@@ -886,6 +886,7 @@ async function cargarMensajes(completo) {
     }));
     CARGANDO = false; $('btnRef').classList.remove('girando');
     pintar();
+    mandarDiag(enML).catch(() => {});
     // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
     Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
         const rt = RT.get(kConv(c));
@@ -1695,6 +1696,18 @@ async function guardarDuda(caso, duda, respuesta, out) {
         if (ok) ok.textContent = `📘 Anotado: «${respuesta}». La próxima ya lo sabe.`;
     } catch (e) { if (ok) ok.textContent = '⚠️ No se pudo anotar: ' + (e.message || e); }
 }
+// 🩺 Diagnóstico (temporal): qué tiene guardado este celu de los "Sin leer" → a la nube, para revisarlo desde la PC
+let DIAG_T = 0;
+async function mandarDiag(enML) {
+    if (!claveStock() || Date.now() - DIAG_T < 5 * 60000) return;
+    DIAG_T = Date.now();
+    const tk = (() => { try { return JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'); } catch (e) { return {}; } })();
+    const sin = Object.values(convs.leer()).filter(esSinLeer).map(c => ({ k: kConv(c), nick: c.nick, manual: c.manual, n: c.n, visto: c.visto, abierto: c.abierto,
+        t: c.t, rec: c.rec, arch: c.arch, enML: enML.has(kConv(c)), ult: c.ult && { ...c.ult, texto: (c.ult.texto || '').slice(0, 60), mio: (c.ult.mio || '').slice(0, 40) } }));
+    await fetchConClave(`${ECOMM_PROXY}/ml-diag`, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ APP_VER, ahora: Date.now(), desde: convs.desde(), ua: navigator.userAgent.slice(0, 80),
+            uids: Object.fromEntries(Object.entries(tk).map(([p, e]) => [p.replace(/^https?:\/\//, '').slice(0, 30), e.userId])), total: Object.keys(convs.leer()).length, sin }) }, 15000);
+}
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -2286,7 +2299,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06g';
+const APP_VER = '2026-12-06h';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
