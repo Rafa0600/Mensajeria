@@ -410,17 +410,29 @@
         .conf-bt button { flex: 1; height: 56px; border-radius: 16px; font-size: 17px; font-weight: 700; border: 1px solid var(--border-bright); }
         .conf-bt .editar { background: var(--surface-2); color: var(--text); }
         .conf-bt .si { flex: 1.4; background: var(--yellow); color: #000; border: none; font-size: 18px; }
-        .ia-esp { display: flex; gap: 12px; align-items: center; text-align: left; padding: 14px; background: var(--surface-2);
-            border: 1px solid var(--border-bright); border-radius: 14px; margin: 8px 0; }
-        .ia-esp .rueda { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 4px solid rgba(255,230,0,.18);
-            border-top-color: var(--yellow); animation: gira 1s linear infinite; }
+        .ia-esp { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; text-align: left; padding: 14px;
+            background: linear-gradient(135deg, rgba(197,139,255,.10), rgba(255,230,0,.06)); border: 1px solid rgba(197,139,255,.35); border-radius: 16px; margin: 8px 0; }
+        .ia-esp .orbe { position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; }
+        .ia-esp .orbe::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
+            background: conic-gradient(from 0deg, var(--purple), var(--yellow), #40c4ff, var(--purple)); animation: gira 1.4s linear infinite;
+            -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%); }
+        .ia-esp .emo { font-size: 21px; animation: salta .9s ease-in-out infinite; }
         @keyframes gira { to { transform: rotate(360deg); } }
+        @keyframes salta { 0%, 100% { transform: translateY(1px) scale(1); } 50% { transform: translateY(-3px) scale(1.12); } }
         .ia-esp .tx { flex: 1; min-width: 0; font-size: 14px; color: var(--text); }
-        .ia-esp .seg { font-family: 'Space Mono', monospace; color: var(--yellow); font-weight: 700; margin-left: 6px; }
-        .ia-esp .barra { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); margin: 7px 0 5px; overflow: hidden; }
-        .ia-esp .barra i { display: block; height: 100%; width: 0; background: var(--yellow); border-radius: 3px; transition: width .25s linear; }
-        .ia-esp .seg { margin-left: 0; }
+        .ia-esp .paso { display: inline-block; font-weight: 700; animation: entra .35s ease-out; }
+        @keyframes entra { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+        .ia-esp .pts i { display: inline-block; width: 4px; height: 4px; margin-left: 3px; border-radius: 50%; background: var(--text); animation: pt 1s infinite; vertical-align: middle; }
+        .ia-esp .pts i:nth-child(2) { animation-delay: .15s; } .ia-esp .pts i:nth-child(3) { animation-delay: .3s; }
+        @keyframes pt { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+        .ia-esp .barra { position: relative; height: 7px; border-radius: 4px; background: rgba(127,127,160,.18); margin: 8px 0 5px; overflow: hidden; }
+        .ia-esp .barra i { display: block; height: 100%; width: 0; border-radius: 4px; transition: width .25s linear;
+            background: linear-gradient(90deg, var(--purple), var(--yellow)); background-size: 200% 100%; animation: brilla 1.2s linear infinite; }
+        @keyframes brilla { from { background-position: 200% 0; } to { background-position: 0 0; } }
+        .ia-esp .seg { font-family: 'Space Mono', monospace; color: var(--yellow); font-weight: 700; }
         .ia-esp small { color: var(--muted-2); font-size: 12px; }
+        .ia-esp .chispa { position: absolute; font-size: 12px; pointer-events: none; animation: chispa 1.6s ease-out forwards; }
+        @keyframes chispa { from { opacity: 1; transform: translate(0, 0) scale(.6); } to { opacity: 0; transform: translate(var(--dx), -26px) scale(1.2); } }
         .preg-stock { margin: 6px 0 4px; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 8px 10px; }
         .preg-stock h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); margin: 0 0 6px; font-weight: 700; }
         .preg-stock .ps { display: inline-flex; gap: 6px; align-items: baseline; margin: 0 6px 6px 0; padding: 5px 9px; border-radius: 9px;
@@ -1718,32 +1730,41 @@ function relPreg(it, texto) {
     } catch (e) { return {}; }
 }
 // Relojito mientras piensa: segundos + barrita (llega al 95 % a los ~35 s)
-// ⏱ Cuánto tarda de verdad: promedio de las últimas 12 medidas en este celu (arranca en 12 s)
+// ⏱ Cuánto tarda de verdad: promedio de las últimas 12 medidas en este celu (arranca en 6 s)
 const IA_T_LS = 'mensajes_ia_tiempos';
 function iaEstimado() {
-    try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); if (a.length) return Math.min(45, Math.max(5, a.reduce((x, y) => x + y, 0) / a.length)); } catch (e) {}
-    return 12;
+    try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); if (a.length) return Math.min(45, Math.max(3, a.reduce((x, y) => x + y, 0) / a.length)); } catch (e) {}
+    return 6;
 }
 function iaMedido(seg) {
     if (!(seg > 1 && seg < 120)) return;
     try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); a.push(Math.round(seg * 10) / 10); localStorage.setItem(IA_T_LS, JSON.stringify(a.slice(-12))); } catch (e) {}
 }
+const PASOS_IA = [['👀', 'Leyendo la charla'], ['📦', 'Chequeando el stock'], ['🧠', 'Pensando qué decirle'], ['✍️', 'Escribiendo'], ['✨', 'Dándole el toque final']];
 function relojIA(out, t0) {
     const est = iaEstimado();
-    out.innerHTML = `<div class="ia-esp"><div class="rueda"></div><div class="tx"><b class="paso">Leyendo la conversación…</b>` +
-        `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">tarda unos ${Math.round(est)} s</span></small></div></div>`;
-    const seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'), falta = out.querySelector('.falta');
+    out.innerHTML = `<div class="ia-esp"><div class="orbe"><span class="emo">👀</span></div><div class="tx"><span class="paso">Leyendo la charla</span><span class="pts"><i></i><i></i><i></i></span>` +
+        `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">unos ${Math.round(est)} s</span></small></div></div>`;
+    const caja = out.querySelector('.ia-esp'), seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'),
+        emo = out.querySelector('.emo'), falta = out.querySelector('.falta');
+    let ult = 0, n = 0;
     const tick = () => {
         if (!seg.isConnected) return clearInterval(iv);
         const s = Math.max(0, (Date.now() - t0) / 1000), f = s / est;
-        seg.textContent = Math.round(s) + ' s';
-        // lineal hasta el 90 % en el tiempo estimado; después se acerca despacio (nunca llega sola al 100)
-        bar.style.width = (f <= 1 ? 90 * f : 90 + 8 * (1 - Math.exp(-(s - est) / 8))) + '%';
-        paso.textContent = f < .25 ? 'Leyendo la conversación…' : f < .55 ? 'Mirando el stock y el historial…' : f < 1 ? 'Escribiendo las respuestas…' : 'Terminando…';
-        const r = Math.round(est - s);
-        falta.textContent = r > 1 ? `faltan ~${r} s` : 'ya casi';
+        seg.textContent = (s < 10 ? s.toFixed(1) : Math.round(s)) + ' s';
+        bar.style.width = (f <= 1 ? 92 * f : 92 + 6 * (1 - Math.exp(-(s - est) / 5))) + '%';
+        const k = Math.min(PASOS_IA.length - 1, Math.floor(f * (PASOS_IA.length - 1)));
+        if (k !== ult) { ult = k; emo.textContent = PASOS_IA[k][0]; paso.textContent = PASOS_IA[k][1]; paso.style.animation = 'none'; void paso.offsetWidth; paso.style.animation = ''; }
+        const r = est - s;
+        falta.textContent = r > 1.5 ? `faltan ~${Math.round(r)} s` : r > 0 ? '¡ya casi!' : 'un toque más…';
+        // chispitas que salen del orbe
+        if (++n % 3 === 0) {
+            const c = document.createElement('span'); c.className = 'chispa'; c.textContent = ['✨', '⭐', '💫'][n % 3];
+            c.style.left = (24 + Math.random() * 20) + 'px'; c.style.top = '18px'; c.style.setProperty('--dx', (Math.random() * 30 - 15) + 'px');
+            caja.appendChild(c); setTimeout(() => c.remove(), 1700);
+        }
     };
-    const iv = setInterval(tick, 250); tick();
+    const iv = setInterval(tick, 200); tick();
 }
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
 // Caja de escribir fija abajo: UNA sola caja. ➤ manda lo escrito; si escribiste algo tuyo aparecen
@@ -2685,7 +2706,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06t';
+const APP_VER = '2026-12-06u';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
