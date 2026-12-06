@@ -274,6 +274,8 @@
         .msg.yo .burb { background: rgba(255,230,0,.13); border: 1px solid rgba(255,230,0,.25); border-bottom-right-radius: 5px; }
         .msg.nuevo .burb { box-shadow: 0 0 0 2px rgba(255,230,0,.45); }
         .mt { font-size: 10.5px; color: var(--muted); margin: 3px 5px 0; }
+        .mt-hace { color: var(--text); font-weight: 700; }
+        .cv-hace { font-size: 11px; color: var(--yellow, #ffe600); font-weight: 700; }
         .adj { margin-top: 4px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--blue); border-radius: 10px;
             padding: 7px 10px; font-size: 12.5px; text-align: left; }
         .adj-img { margin-top: 4px; max-width: 100%; max-height: 300px; border-radius: 12px; }
@@ -496,6 +498,17 @@ async function copiar(t) {
     } catch (e) { return false; }
 }
 // Fechas en hora Argentina: "14:32" hoy, "ayer 18:02", "lun 30/11"
+// "hace 5 min", "hace 3 h", "hace 2 días" (al lado de la hora, para no tener que hacer la cuenta)
+function hace(iso) {
+    const t = new Date(iso).getTime(); if (!t) return '';
+    const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (m < 1) return 'recién';
+    if (m < 60) return `hace ${m} min`;
+    const h = Math.floor(m / 60);
+    if (h < 24) return `hace ${h} h${m % 60 && h < 6 ? ` ${m % 60} min` : ''}`;
+    const d = Math.floor(h / 24);
+    return `hace ${d} día${d > 1 ? 's' : ''}`;
+}
 function cuando(iso) {
     const d = new Date(iso); if (isNaN(d)) return '';
     const dia = d.toLocaleDateString('sv-SE', { timeZone: TZ }), hoy = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
@@ -796,7 +809,8 @@ async function archivar(cuenta, venta, arch) {
 }
 // Orden de las listas: el último mensaje (de quien sea) más arriba
 const tUlt = c => Math.max(c.t || 0, (c.ult && new Date(c.ult.fecha).getTime()) || 0);
-const faltaResp = c =>!!(c.ult && !c.ult.yo && !c.ult.respondido);
+// con reclamo abierto, devolución o la charla bloqueada por ML no se puede escribir → nunca "Sin responder"
+const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && c.rec !== 'abierto');
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 function ultimos(msgs, uid) {
@@ -953,7 +967,7 @@ function tarjeta(c, sinleer) {
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}">${esc(c.cuenta.toUpperCase())}</span>` +
         `<span class="cv-nick">${esc(nick)}</span>` +
         (falta ? `<span class="cv-ic falta">💬 Sin responder</span>` : mia ? `<span class="cv-ic ok">✓ Respondido</span>` : '') +
-        (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}</span>` : '') +
+        (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}<small class="cv-hace" data-hace="${esc(ult.fecha)}"> · ${esc(hace(ult.fecha))}</small></span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
         (!ult ? `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`
             : ult.respondido && ult.mio ? `<div class="cv-msg mia">${esc(ult.mio)}</div>`   // ya le contestaste: se ve tu respuesta
@@ -2061,7 +2075,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         const visto = yo ? (md.read ? ' · ✓✓ lo leyó' : ' · enviado') : '';
         const nuevo = !yo && nNuevos && k >= msgs.length - nNuevos;
         return `<div class="msg ${yo ? 'yo' : 'el'} ${nuevo ? 'nuevo' : ''}">${m.text ? `<div class="burb">${esc(m.text)}</div>` : ''}${adj}` +
-            `<div class="mt">${yo ? 'Nosotros' : 'Comprador'} · ${esc(cuando(cuandoMsg(m)))}${visto}${mod}</div></div>`;
+            `<div class="mt">${yo ? 'Nosotros' : 'Comprador'} · ${esc(cuando(cuandoMsg(m)))} · <b class="mt-hace" data-hace="${esc(cuandoMsg(m))}">${esc(hace(cuandoMsg(m)))}</b>${visto}${mod}</div></div>`;
     };
     const activa = !!(estado && estado.status === 'active');
     let escribir;
@@ -2299,7 +2313,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06h';
+const APP_VER = '2026-12-06i';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
@@ -2309,6 +2323,9 @@ document.addEventListener('visibilitychange', async () => {
     if (await versionNueva() && !ABIERTA) return location.reload();
     cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
 });
+setInterval(() => document.querySelectorAll('[data-hace]').forEach(el => {
+    const h = hace(el.dataset.hace); el.textContent = el.classList.contains('cv-hace') ? ' · ' + h : h;
+}), 30000);
 setInterval(async () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
     if (await versionNueva() && !ABIERTA) return location.reload();      // hay versión nueva: se actualiza sola
