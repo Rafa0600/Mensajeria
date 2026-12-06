@@ -335,6 +335,13 @@
         .ia-op em { display: block; font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--purple); margin-bottom: 3px; }
         .ia-acc { display: flex; gap: 6px; margin-top: 8px; }
         .ia-duda { background: rgba(64,196,255,.08); border: 1px solid rgba(64,196,255,.3); border-radius: 12px; padding: 8px 10px; margin-top: 6px; font-size: 13px; }
+        .duda-ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+        .duda-ops button { border: 1px solid rgba(64,196,255,.45); background: rgba(64,196,255,.12); color: var(--text); border-radius: 9px; padding: 7px 12px; font: 700 14px inherit; font-family: inherit; }
+        .duda-ops button.sel { background: #40c4ff; color: #04121c; }
+        .duda-otra { display: flex; gap: 6px; margin-top: 7px; }
+        .duda-otra input { flex: 1; min-width: 0; background: var(--bg-2, #12131c); border: 1px solid rgba(64,196,255,.35); border-radius: 9px; color: var(--text); padding: 7px 9px; font: 14px inherit; font-family: inherit; }
+        .duda-otra button { border: 0; background: #40c4ff; color: #04121c; border-radius: 9px; padding: 0 12px; font-weight: 800; }
+        .duda-ok { margin-top: 6px; font-size: 12px; color: var(--green); }
         /* cartel de confirmar (en vez del confirm() de Chrome) */
         .conf { position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,.72); display: flex; align-items: flex-end;
             justify-content: center; animation: fundido .15s ease-out; }
@@ -1672,6 +1679,18 @@ async function aclararCelu({ id, caso, d, texto, boton, est, alListo }) {
     } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); boton.disabled = false; boton.textContent = 'Aclarar'; return; }
     await esperarCq({ id, caso, d, go: boton, est, alListo, txtGo: 'Aclarar', tAntes });
 }
+// ❓ Lo que respondés a una duda de la IA queda en la nube (/ml-dudas): la próxima pregunta de esa publicación
+// (o una parecida) ya lo sabe y no te vuelve a preguntar.
+async function guardarDuda(caso, duda, respuesta, out) {
+    if (!caso || caso.tipo !== 'pregunta' || !duda || !respuesta) return;
+    const ok = out && out.querySelector('.duda-ok');
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-dudas`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cuenta: caso.cuenta, item_id: caso.item_id, titulo: (caso.publicacion || {}).titulo, duda, respuesta, pregunta: caso.pregunta }) }, 15000);
+        const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
+        if (ok) ok.textContent = `📘 Anotado: «${respuesta}». La próxima ya lo sabe.`;
+    } catch (e) { if (ok) ok.textContent = '⚠️ No se pudo anotar: ' + (e.message || e); }
+}
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -1686,7 +1705,9 @@ async function correrIA(datosFn, txt, key) {
         out.innerHTML = `<div class="ia">` +
             ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(renglon).join('<br>')}</div>` : '') +
             ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(renglon).join('<br>')}</div>` : '') +
-            (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b> — elegí la respuesta que corresponde:</div>` : '') +
+            (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b> — tocá la que corresponde (queda anotado y la próxima ya lo sabe):` +
+                `<div class="duda-ops">${(d.duda.opciones || []).map((o, k) => `<button data-dudaop="${k}">${esc(o)}</button>`).join('')}<button data-dudaotra>✏️ Otra</button></div>` +
+                `<div class="duda-otra" hidden><input placeholder="Escribí la respuesta (ej. XL)"><button data-dudaotrago>Listo</button></div><div class="duda-ok"></div></div>` : '') +
             d.opciones.map((o, k) => `<div class="ia-opc">` +
                 `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)} · ${o.texto.length}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
             `<div class="ia-comb" hidden><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar</button><button class="btn2" data-salir>✕</button></div>` +
@@ -1720,7 +1741,28 @@ async function correrIA(datosFn, txt, key) {
             if (op) {
                 if (largo) { largo = false; return; }                       // fue el mantener apretado
                 if (modo) return alternar(+op.dataset.op);
-                txt.value = txt.dataset.ia = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return;
+                txt.value = txt.dataset.ia = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input'));
+                if (d.duda && (d.duda.opciones || [])[+op.dataset.op]) guardarDuda(caso, d.duda.pregunta, d.duda.opciones[+op.dataset.op], out);
+                return;
+            }
+            const dop = e.target.closest('[data-dudaop]');
+            if (dop) {
+                const k = +dop.dataset.dudaop;
+                out.querySelectorAll('[data-dudaop]').forEach(b => b.classList.toggle('sel', b === dop));
+                if (d.opciones[k]) { txt.value = txt.dataset.ia = d.opciones[k].texto; txt.dispatchEvent(new Event('input')); }
+                return guardarDuda(caso, d.duda.pregunta, d.duda.opciones[k], out);
+            }
+            if (e.target.closest('[data-dudaotra]')) { const f = out.querySelector('.duda-otra'); f.hidden = false; f.querySelector('input').focus(); return; }
+            if (e.target.closest('[data-dudaotrago]')) {
+                const inp = out.querySelector('.duda-otra input'), resp = inp.value.trim();
+                if (!resp) return inp.focus();
+                const go = e.target.closest('[data-dudaotrago]'); go.disabled = true; go.textContent = '🤖…';
+                guardarDuda(caso, d.duda.pregunta, resp, out);
+                try {
+                    const nd = await sugerirIA(caso, `Respuesta a tu duda "${d.duda.pregunta}": ${resp}`);
+                    if (out.isConnected) { pintarRes(nd); if (nd.opciones[0]) { txt.value = txt.dataset.ia = nd.opciones[0].texto; txt.dispatchEvent(new Event('input')); } }
+                } catch (err) { toast('No se pudo: ' + (err.message || err)); go.disabled = false; go.textContent = 'Listo'; }
+                return;
             }
             if (e.target.closest('[data-salir]')) { sel.clear(); refrescar(); return; }
             if (e.target.closest('[data-aclarar]')) {
@@ -2233,7 +2275,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06e';
+const APP_VER = '2026-12-06f';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
@@ -2243,8 +2285,9 @@ document.addEventListener('visibilitychange', async () => {
     if (await versionNueva() && !ABIERTA) return location.reload();
     cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
 });
-setInterval(() => {
+setInterval(async () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
+    if (await versionNueva() && !ABIERTA) return location.reload();      // hay versión nueva: se actualiza sola
     cargarMensajes(Date.now() - ULT_COMPLETO > 5 * 60000);          // cada 90 s lo nuevo; cada 5 min revisa las recientes
     if (Date.now() - PREG_T > 3 * 60000) pregDeFondo();
     bajarArchivados();
