@@ -369,6 +369,23 @@
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
             font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
+        #btnCq { position: relative; }
+        #btnCq i { position: absolute; top: -5px; right: -5px; font-style: normal; font-size: 10.5px; font-weight: 800; background: #ff9100; color: #000; border-radius: 9px; padding: 0 5px; }
+        #btnCq i:empty { display: none; }
+        .corr { margin: 12px 0 4px; border: 1px dashed rgba(255,145,0,.6); border-radius: 14px; padding: 8px 10px; background: rgba(255,145,0,.06); }
+        .corr summary { color: #ffb24d; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+        .corr textarea { width: 100%; margin-top: 8px; min-height: 64px; background: var(--bg, #0f0f1a); color: var(--text); border: 1px solid rgba(255,145,0,.45); border-radius: 10px; padding: 8px; font: inherit; font-size: 14px; }
+        .corr .cq-go { width: 100%; margin-top: 8px; height: 42px; border: 0; border-radius: 11px; background: #ff9100; color: #000; font-weight: 800; font-size: 14px; }
+        .corr .cq-go:disabled { opacity: .6; }
+        .corr .cq-est { font-size: 13px; margin-top: 8px; color: var(--muted-2); }
+        .aprendi { background: rgba(0,230,118,.08); border: 1px solid rgba(0,230,118,.4); border-radius: 12px; padding: 8px 10px; margin: 8px 0; font-size: 13.5px; color: #9be7bf; }
+        .cq-it { border-bottom: 1px solid var(--border); padding: 10px 2px; font-size: 13.5px; line-height: 1.45; }
+        .cq-it .st { font-weight: 800; }
+        .cq-it .q { color: var(--text); margin-top: 2px; }
+        .cq-it .rg { color: #9be7bf; margin-top: 4px; }
+        .cq-it .er { color: var(--red, #ff5c5c); margin-top: 4px; }
+        .cq-it small { color: var(--muted-2); }
+        .cq-it button { margin-top: 6px; }
         .toast button { background: none; border: none; color: var(--yellow); font-weight: 700; font-size: 14px; }
     </style>
 </head>
@@ -378,6 +395,7 @@
         <button class="fil on" data-c="">Todas</button>
         <button class="fil Mikra" data-c="Mikra">Mikra</button>
         <button class="fil Chaya" data-c="Chaya">Chaya</button>
+        <button class="hdr-btn" id="btnCq" title="Correcciones a la IA: cuáles ya están hechas">🛠<i id="nCq"></i></button>
         <button class="hdr-btn" id="btnRef" title="Actualizar">↻</button>
     </div>
     <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Buscar: nombre, mensaje, artículo o N° de venta" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -1428,6 +1446,91 @@ function tomarNota(txt) {
     }
     return h.value.trim();
 }
+// ── 🛠 Corregir a la IA: la corrección va a la nube → una PC (Claude) arma una REGLA nueva para siempre
+// (PC + celu), la publica y vuelve a pensar las respuestas. La lista 🛠 de arriba muestra en qué está cada una.
+const EST_CQ = { espera: '⏳ En espera (la PC la toma enseguida)', pensando: '🤖 Claude pensando…', lista: '✅ Lista y publicada', lista_pc: '✅ Lista (falta subir)',
+    error: '❌ Error', deshaciendo: '↩ Deshaciendo…', borrando: '↩ Deshaciendo…', deshecha: '↩ Deshecha' };
+const cqEnCurso = x => ['espera', 'pensando', 'deshaciendo', 'borrando'].includes(x.estado);
+let CQ = [], CQ_T = null;
+async function leerCq() {
+    if (!claveStock()) return CQ;
+    try {
+        const r = await fetchT(`${ECOMM_PROXY}/ml-correcciones`, { headers: { 'X-Clave': claveStock() } }, 15000);
+        if (r.ok) CQ = (await r.json()).lista || [];
+    } catch (e) {}
+    $('nCq').textContent = CQ.filter(cqEnCurso).length || '';
+    clearTimeout(CQ_T);
+    CQ_T = setTimeout(leerCq, CQ.some(cqEnCurso) || document.querySelector('.cq-lista') ? 5000 : 120000);
+    const l = document.querySelector('.cq-lista'); if (l) pintarCq(l);
+    return CQ;
+}
+const haceCq = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
+function pintarCq(l) {
+    l.innerHTML = !CQ.length ? '<div class="ayuda" style="padding:12px 4px">Todavía no hay correcciones. Abajo de las respuestas de la IA está "🛠 Corregir a la IA".</div>'
+        : CQ.map(x => `<div class="cq-it"><span class="st">${EST_CQ[x.estado] || esc(x.estado)}</span><br>${x.tipo === 'pregunta' ? '❓' : '💬'} ${esc(x.nombre || x.ref || '')}` +
+            ` <small>${x.origen === 'celu' ? '📱 celu' : '💻 PC'} · ${haceCq(x.creada)}</small>` +
+            `<div class="q">“${esc(x.correccion)}”</div>` + (x.regla ? `<div class="rg">📘 ${esc(x.regla.regla)}</div>` : '') +
+            (x.error ? `<div class="er">${esc(x.error)}</div>` : '') +
+            (x.regla && /^lista/.test(x.estado) ? `<button class="btn2" data-dsh="${esc(x.id)}">↩ Deshacer esta regla</button>` : '') + `</div>`).join('');
+}
+function verCq() {
+    const o = document.createElement('div');
+    o.className = 'conf';
+    o.innerHTML = `<div class="conf-in hoja" style="height:88dvh"><div class="conf-hd"><b style="flex:1">🛠 Correcciones a la IA</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="ayuda" style="margin:0 2px 6px">Cada corrección se vuelve una regla que la IA usa siempre (PC y celu). ✅ = ya está publicada y se usa.</div>` +
+        `<div class="cq-lista" style="overflow:auto;flex:1"><div class="cargando">Cargando…</div></div></div>`;
+    o.onclick = async e => {
+        const b = e.target.closest('[data-dsh]');
+        if (b) {
+            if (!confirm('¿Deshacer esta regla? La IA deja de usarla (en la PC y en el celu).')) return;
+            try { await fetchConClave(`${ECOMM_PROXY}/ml-corregir-deshacer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.dsh }) }); toast('↩ Se deshace en unos segundos'); }
+            catch (er) { toast('No se pudo: ' + (er.message || er)); }
+            return leerCq();
+        }
+        if (e.target.closest('[data-x]') || e.target === o) o.remove();
+    };
+    document.body.appendChild(o);
+    pintarCq(o.querySelector('.cq-lista'));
+    leerCq();
+}
+async function corregirCelu({ caso, d, texto, box, alListo }) {
+    texto = String(texto || '').trim();
+    const est = box.querySelector('.cq-est'), go = box.querySelector('[data-corregir]');
+    if (!texto) { est.textContent = 'Escribí qué estuvo mal.'; return; }
+    const esPreg = String(IA_KEY_ABIERTA || '').startsWith('preg|');
+    const nombre = ((document.querySelector('#subIn .sub-hd b') || {}).textContent || '').trim();
+    const ref = String(IA_KEY_ABIERTA || '').split('|').slice(0, 2).join(' ').replace(/^preg /, '');
+    go.disabled = true; go.textContent = '⏳ Mandando…';
+    let id;
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-corregir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tipo: esPreg ? 'pregunta' : 'mensaje', correccion: texto, nombre, ref,
+                datos: { caso, opciones: (d.opciones || []).map(o => o.texto) } }) });
+        const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
+        id = j.id;
+    } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); go.disabled = false; go.textContent = 'Corregir y volver a pensar'; return; }
+    const t0 = Date.now();
+    leerCq();
+    for (;;) {
+        await sleep(4000);
+        const x = (await leerCq()).find(c => c.id === id);
+        const s = Math.round((Date.now() - t0) / 1000);
+        if (!x || cqEnCurso(x)) {
+            go.textContent = `${x ? EST_CQ[x.estado] : '⏳'} ${s} s`;
+            est.textContent = s > 60 && x && x.estado === 'espera' ? '⏳ Ninguna PC la tomó todavía (¿está prendida la PC con RESPUESTAS IA?). Queda en la lista 🛠: se hace sola cuando la PC la vea.' : 'Podés cerrar: queda en la lista 🛠 de arriba.';
+            if (s > 600) return;
+            continue;
+        }
+        if (x.estado === 'error') { est.textContent = '😕 ' + (x.error || 'error'); go.disabled = false; go.textContent = 'Corregir y volver a pensar'; return; }
+        toast('✅ Aprendido y publicado');
+        if (x.opciones && x.opciones.length) {
+            const nd = { ...d, opciones: x.opciones, aprendi: x.regla && x.regla.regla };
+            if (IA_KEY_ABIERTA) iaCache.poner(IA_KEY_ABIERTA, nd, caso);
+            alListo(nd);
+        } else est.textContent = '✅ Listo: ' + ((x.regla || {}).regla || '');
+        return;
+    }
+}
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -1446,7 +1549,11 @@ async function correrIA(datosFn, txt, key) {
             d.opciones.map((o, k) => `<div class="ia-opc">` +
                 `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)} · ${o.texto.length}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
             `<div class="ia-comb" hidden><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar</button><button class="btn2" data-salir>✕</button></div>` +
-            `<div class="ayuda">Tocá una y queda escrita abajo.${d.opciones.length > 1 ? ' Para combinar: mantené apretada una y tocá las otras.' : ''}</div></div>`;
+            `<div class="ayuda">Tocá una y queda escrita abajo.${d.opciones.length > 1 ? ' Para combinar: mantené apretada una y tocá las otras.' : ''}</div>` +
+            (d.aprendi ? `<div class="aprendi">✅ <b>Aprendido y publicado</b> — estas ya salen con la regla nueva:<br>📘 ${esc(d.aprendi)}</div>` : '') +
+            `<details class="corr"><summary>🛠 Corregir a la IA (para que aprenda)</summary>` +
+            `<textarea class="cq-t" placeholder="Qué estuvo mal o qué querías. Ej.: &quot;ya recibió la M, no le confirmes que la tenemos&quot;"></textarea>` +
+            `<button class="cq-go" data-corregir>Corregir y volver a pensar</button><div class="cq-est"></div></details></div>`;
         // Mantener apretada = modo combinar; ahí cada toque marca/desmarca
         const sel = new Set(); let modo = false, largo = false, tm = null, x0 = 0, y0 = 0;
         const barra = out.querySelector('.ia-comb'), bComb = out.querySelector('[data-combinar]');
@@ -1474,6 +1581,10 @@ async function correrIA(datosFn, txt, key) {
                 txt.value = txt.dataset.ia = d.opciones[+op.dataset.op].texto; txt.dispatchEvent(new Event('input')); return;
             }
             if (e.target.closest('[data-salir]')) { sel.clear(); refrescar(); return; }
+            if (e.target.closest('[data-corregir]')) {
+                const box = e.target.closest('.corr');
+                return corregirCelu({ caso, d, texto: box.querySelector('.cq-t').value, box, alListo: nd => { if (out.isConnected) pintarRes(nd); } });
+            }
             const cb = e.target.closest('[data-combinar]');
             if (!cb || sel.size < 2) return;
             const textos = [...sel].sort().map(k => d.opciones[k].texto);
@@ -1856,6 +1967,8 @@ document.querySelectorAll('.fil').forEach(b => b.onclick = () => {
     pintar();
 });
 $('btnFil').onclick = abrirFiltros;
+$('btnCq').onclick = () => verCq();
+setTimeout(leerCq, 3000);
 $('btnRef').onclick = () => {
     if (SECCION === 'preguntas') return cargarPreguntas();
     INFO.clear(); RT.clear(); cargarMensajes(true); estadoAppML();
