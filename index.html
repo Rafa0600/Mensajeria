@@ -1180,7 +1180,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v6', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v7', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -2176,7 +2176,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-05c';
+const APP_VER = '2026-12-05d';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
