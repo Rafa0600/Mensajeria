@@ -96,6 +96,16 @@
         .resp-dem.ok { color: var(--green); background: rgba(0,230,118,.12); }
         .resp-dem.med { color: var(--yellow); background: rgba(255,230,0,.12); }
         .resp-dem.mal { color: var(--orange); background: rgba(255,145,0,.14); }
+        .zona.dir { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+        .dir-box { background: var(--surface-2); border-radius: 12px; padding: 12px; font-size: 14.5px; line-height: 1.45; }
+        .dir-nom { font-weight: 700; margin-bottom: 4px; }
+        .dir-l1 { font-weight: 700; font-size: 16px; }
+        .dir-l2 { color: var(--muted-2); }
+        .dir-ref { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-bright); }
+        .dir-ref span { display: block; font-size: 11px; font-weight: 800; letter-spacing: .5px; color: var(--muted-2); margin-bottom: 3px; text-transform: uppercase; }
+        .dir-ref .tel { color: var(--blue); font-weight: 700; white-space: nowrap; }
+        .dir-ref .tel.wa { color: var(--green); }
+        .dir-bt .btn2 { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 42px; text-decoration: none; }
         .pub-tit { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-2); margin: 2px 2px 8px; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
@@ -744,6 +754,54 @@ function getZonaDetallada(barrio,ciudad,zipCode){
   return ciudadNorm||barrioNorm||'Otras zonas';
 }
 function _addrName(x){ return (x&&typeof x==='object'&&x.name)?x.name:(typeof x==='string'?x:''); }
+// 📍 Dirección completa del envío (con las referencias, donde a veces dejan el teléfono)
+let DIR_LARGO = false;
+const nom = x => (x && (x.name || x.id)) || '';
+function conTelefonos(txt) {
+    return esc(txt).replace(/(\+?\d[\d\s.-]{6,}\d)/g, m => {
+        let d = m.replace(/\D/g, ''); if (d.length < 8) return m;
+        const wa = d.startsWith('54') ? d : '549' + d.replace(/^0/, '').replace(/^(\d{2,4})15/, '$1');
+        return `<a class="tel" href="tel:${d}">📞 ${m}</a> <a class="tel wa" target="_blank" href="https://wa.me/${wa}">WhatsApp</a>`;
+    });
+}
+function verDireccion(cuenta, sh) {
+    const ra = (sh && sh.receiver_address) || {};
+    const lineas = [ra.address_line || [ra.street_name, ra.street_number].filter(Boolean).join(' '),
+        [nom(ra.neighborhood), nom(ra.city)].filter(Boolean).join(', '), [nom(ra.state), ra.zip_code ? 'CP ' + ra.zip_code : ''].filter(Boolean).join(' · ')].filter(Boolean);
+    const copiaTxt = [ra.receiver_name, ...lineas, ra.comment].filter(Boolean).join('\n');
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">📍 Dirección de entrega</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="dir-box">${ra.receiver_name ? `<div class="dir-nom">👤 ${esc(ra.receiver_name)}</div>` : ''}` +
+        `${lineas.map((l, i) => `<div class="${i ? 'dir-l2' : 'dir-l1'}">${esc(l)}</div>`).join('')}` +
+        (ra.comment ? `<div class="dir-ref"><span>📝 Referencias</span>${conTelefonos(ra.comment)}</div>` : '') + `</div>` +
+        `<div class="bt-extra dir-bt"><button data-copdir>📋 Copiar</button>` +
+        (ra.latitude ? `<a class="btn2" target="_blank" href="https://www.google.com/maps?q=${ra.latitude},${ra.longitude}">🗺 Mapa</a>` : '') +
+        `<button data-etq>🏷 Etiqueta</button></div></div>`;
+    o.onclick = async e => {
+        if (e.target.closest('[data-copdir]')) { if (await copiar(copiaTxt)) toast('✓ Dirección copiada'); return; }
+        if (e.target.closest('[data-etq]')) { o.remove(); return verEtiqueta(cuenta, sh); }
+        if (e.target.closest('[data-x]') || e.target === o) o.remove();
+    };
+    document.body.appendChild(o);
+}
+// 🏷 Etiqueta original de ML. ML solo la da mientras el envío no salió; si todavía está "sin imprimir",
+// bajarla la marca como impresa → se pregunta antes.
+async function verEtiqueta(cuenta, sh) {
+    const cta = ctaDe(cuenta); if (!cta || !sh || !sh.id) return toast('No encontré el envío');
+    toast('🏷 Buscando la etiqueta…', 2500);
+    const s = await mlGet(cta, `/api/shipments/${sh.id}`).catch(() => null) || sh;
+    if (s.status !== 'ready_to_ship') return toast('Mercado Libre ya no da la etiqueta: el envío ' + (s.status === 'delivered' ? 'fue entregado' : s.status === 'shipped' ? 'ya salió' : 'no está para despachar') + '. Tocá la dirección para verla completa.', 6000);
+    if (s.substatus === 'ready_to_print' && !confirm('Esta etiqueta todavía NO está impresa. Si la abro, Mercado Libre la marca como impresa (y deja de figurar "sin imprimir"). ¿Abrirla igual?')) return;
+    const win = window.open('', '_blank');
+    try {
+        const { access_token } = await getToken(cta);
+        const r = await fetchT(`${cta.proxy}/api/shipment_labels?shipment_ids=${sh.id}&response_type=pdf`, { headers: { Authorization: `Bearer ${access_token}` } }, 30000);
+        const ct = r.headers.get('content-type') || '';
+        if (!r.ok || !/pdf|octet/.test(ct)) throw new Error('ML no la dio (' + r.status + ')');
+        const url = URL.createObjectURL(await r.blob());
+        if (win) win.location.href = url; else { const a = document.createElement('a'); a.href = url; a.download = `etiqueta-${sh.id}.pdf`; a.click(); }
+    } catch (e) { if (win) win.close(); toast('😕 ' + (e.message || e), 6000); }
+}
 function zonaDe(sh){ const ra=(sh&&sh.receiver_address)||{}; if(!ra.city&&!ra.neighborhood&&!ra.zip_code) return ''; return getZonaDetallada(_addrName(ra.neighborhood),_addrName(ra.city),ra.zip_code||''); }
 // "hoy" / "ayer" / "hace 5 días" (días de calendario, hora Argentina)
 function haceDias(iso) {
@@ -2334,7 +2392,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
 
     const compra = `<details class="compra" open><summary><span class="comp-lbl">🛍 COMPRÓ${arts.length > 1 ? ` (${arts.reduce((n, a) => n + a.q, 0)})` : ''}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
-        (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
+        (zonaDe(info.ship) ? `<span class="zona dir" data-dir title="Tocá: dirección completa · Mantené apretado: etiqueta">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') +
         `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
@@ -2411,6 +2469,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && claveStock())
         correrIA(() => casoMensaje(cuenta, venta, info, r), txt, IA_KEY_ABIERTA);
 
+    { let tm = null;
+      si.onpointerdown = e => { if (!e.target.closest('[data-dir]')) return; clearTimeout(tm);
+          tm = setTimeout(() => { DIR_LARGO = true; if (navigator.vibrate) navigator.vibrate(25); verEtiqueta(cuenta, info.ship); }, 550); };
+      si.onpointerup = si.onpointercancel = si.onpointerleave = () => clearTimeout(tm);
+      si.oncontextmenu = e => { if (e.target.closest('[data-dir]')) e.preventDefault(); }; }
     si.onclick = async e => {
         const t = e.target;
         if (t.closest('[data-cerrar]')) return history.back();
@@ -2433,6 +2496,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
             return verPrep(PREP_FILAS);
         }
         if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
+        if (t.closest('[data-dir]')) { e.preventDefault(); if (DIR_LARGO) { DIR_LARGO = false; return; } return verDireccion(cuenta, info.ship); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
@@ -2598,7 +2662,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06q';
+const APP_VER = '2026-12-06r';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
