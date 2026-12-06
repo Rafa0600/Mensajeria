@@ -433,6 +433,25 @@
         .ia-esp small { color: var(--muted-2); font-size: 12px; }
         .ia-esp .chispa { position: absolute; font-size: 12px; pointer-events: none; animation: chispa 1.6s ease-out forwards; }
         @keyframes chispa { from { opacity: 1; transform: translate(0, 0) scale(.6); } to { opacity: 0; transform: translate(var(--dx), -26px) scale(1.2); } }
+        .cpre { max-height: 92vh; overflow-y: auto; }
+        .cpre-l { font-size: 12px; font-weight: 800; color: var(--muted-2); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .4px; }
+        .cpre-l small { text-transform: none; font-weight: 400; letter-spacing: 0; }
+        .cpre-dejas { display: flex; flex-direction: column; gap: 6px; }
+        .cpre-it { display: flex; gap: 10px; align-items: center; text-align: left; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--border, rgba(127,127,160,.3)); background: none; color: var(--text); }
+        .cpre-it.on { border-color: var(--yellow); background: rgba(255,230,0,.08); }
+        .cpre-it img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; }
+        .cpre-it span { display: flex; flex-direction: column; } .cpre-it small { color: var(--muted-2); font-size: 12px; }
+        .cpre .st td[data-lleva] { cursor: pointer; }
+        .cpre .st td.elegido { outline: 3px solid #4caf50; outline-offset: -3px; font-weight: 900; }
+        .cpre-q { margin: 10px 0 0; display: flex; gap: 10px; align-items: center; }
+        .cpre-q button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border, rgba(127,127,160,.3)); background: none; color: var(--text); font-size: 18px; }
+        .cpre-res { margin: 12px 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(76,175,80,.08); border: 1px solid rgba(76,175,80,.35); font-size: 15px; }
+        .cpre-res .de { color: #ef5350; font-weight: 700; } .cpre-res .a { color: #4caf50; font-weight: 800; } .cpre-res .fl { color: var(--muted-2); padding-left: 8px; }
+        .cpre-res.vacio { background: none; border-style: dashed; color: var(--muted-2); text-align: center; }
+        .cpre-sin { color: #ff9800; font-size: 12px; }
+        .cpre-chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; } .cpre-chk small { color: var(--muted-2); }
+        .cpre-est { font-size: 13px; margin: 6px 0; line-height: 1.6; } .cpre-est .mal { color: #ef5350; font-weight: 700; }
+        .cpre-btn { color: #4caf50; border-color: rgba(76,175,80,.45); font-weight: 700; }
         .marcar-resp { width: 100%; height: 40px; margin-top: 8px; font-weight: 700; color: var(--green, #4caf50); border-color: rgba(76,175,80,.45); }
         .marcar-resp.hecho { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); font-weight: 400; }
         .preg-stock { margin: 6px 0 4px; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 8px 10px; }
@@ -2471,7 +2490,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
-        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button></div></details>`;
+        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
+        (sinImprimir(info.ship) && arts.some(a => a.sku) ? `<button class="btn2 cpre-btn" data-cambiopre>🔁 Registrar cambio</button>` : '') + `</div></details>`;
     const burbuja = (m, k) => {
         const yo = String((m.from || {}).user_id) === uid;
         const md = m.message_date || {};
@@ -2567,6 +2587,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
             return;
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
+        if (t.closest('[data-cambiopre]')) return abrirCambioPre({ cuenta, venta, arts, ship: info.ship,
+            textos: [...msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || ''), txt ? txt.value : ''] });
         if (t.closest('[data-prep]')) {
             e.preventDefault();
             if (!PREP_FILAS) { if (await pedirClaveStock(false)) { PREP_CACHE.clear(); abrirConversacion(cuenta, venta, true); } return; }
@@ -2585,6 +2607,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
                 toast('✓ Mensaje enviado');
                 $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
                 convs.poner({ cuenta, venta, visto: Date.now(), manual: false });      // si respondiste, ya lo leíste
+                if (sinImprimir(info.ship) && arts.some(a => a.sku) && esCharlaCambio(msgs, uid, texto)) {
+                    await ofrecerCambio({ cuenta, venta, arts, ship: info.ship,
+                        textos: [...msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || ''), texto] });
+                    return;            // no se recarga: quedaría abajo del cartel (se ve al cerrar con ↻)
+                }
                 await sleep(1200);
                 // se recarga la conversación: queda a la vista el mensaje enviado
                 if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta, true);
@@ -2656,6 +2683,129 @@ function mostrarStock(arts, btn, leyenda) {
             }
         }));
         const st = $('stEst' + k); if (st) st.textContent = '✓ stock real de Ecom';
+    });
+}
+// ══ 🔁 CAMBIO ANTES DE ENVIAR (etiqueta sin imprimir) ═════════════════════════
+// Deja = lo que compró · Lleva = otra variante del mismo artículo. Hace el cambio en Ecom como el
+// ↔ Cambiar de Ubicaciones (primero "Cambio −" lo que lleva, después "Cambio +" lo que deja → sale en
+// Movimientos para el Excel) y pone la nota "🔁 CAMBIO · DEJA … · LLEVA …" en la venta de ML.
+const SIN_IMP_SUB = ['ready_to_print', 'invoice_pending', 'printing', 'ready_for_pkg_creation', 'buffered', 'waiting_for_capacity'];
+const sinImprimir = s => !!s && ['ready_to_ship', 'pending', 'handling'].includes(s.status) && (SIN_IMP_SUB.includes(s.substatus) || (!s.substatus && s.status !== 'ready_to_ship'));
+const RE_CAMBIO = /cambi|talle|en vez|otro color|m[aá]s grande|m[aá]s chic|me queda|no me va/i;
+function esCharlaCambio(msgs, uid, extra) {
+    const delCli = (msgs || []).filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '');
+    return RE_CAMBIO.test([...delCli, extra || ''].join(' '));
+}
+// talle / color que se nombran en la charla (para dejar elegido lo que pidió)
+function sugerirLleva(g, deja, textos) {
+    const tx = ' ' + sinAc(textos.join(' ')).replace(/[^a-z0-9ñ]+/g, ' ') + ' ';
+    const esta = w => w && tx.includes(' ' + sinAc(String(w)).replace(/[^a-z0-9ñ]+/g, ' ').trim() + ' ');
+    const ts = g.talles.filter(t => t !== deja.t && esta(t)), cs = g.colores.filter(c => c !== deja.c && esta(c));
+    const e = g.celda(cs.length === 1 ? cs[0] : deja.c, ts.length === 1 ? ts[0] : deja.t);
+    return e && e.sku !== deja.sku && (ts.length === 1 || cs.length === 1) ? e.sku : '';
+}
+const descVar = (e, q) => `${e.titulo || e.n} ${e.color || e.c || ''} T: ${e.talle || e.t || ''}`.replace(/\s+/g, ' ').trim() + (q > 1 ? ` ×${q}` : '');
+async function postStock(items) {
+    const r = await fetchConClave(`${ECOMM_PROXY}/bulk-update-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) });
+    let d = null; try { d = await r.json(); } catch (e) {}
+    const x = d && d.results && d.results[0];
+    if (!r.ok || !x || x.error) throw new Error((x && x.error) || (d && d.error) || ('Ecom respondió ' + r.status));
+    return x;
+}
+function abrirCambioPre({ cuenta, venta, arts, ship, textos }) {
+    const opc = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
+    if (!opc.length) return toast('No encontré lo que compró en el catálogo');
+    const S = { k: 0, lleva: '', q: 1, ecom: true, nota: true, hecho: false };
+    const o = document.createElement('div'); o.className = 'conf';
+    const deja = () => opc[S.k];
+    const sugerir = () => { const g = grillaDe(deja().n); S.lleva = sugerirLleva(g, deja(), textos || []); S.q = 1; };
+    sugerir();
+    const clase = n => n == null ? 'nada' : n <= 0 ? 'cero' : n < 5 ? 'poco' : '';
+    const pintar = () => {
+        const d = deja(), g = grillaDe(d.n), ll = S.lleva && CAT.bySku[S.lleva];
+        const cs = [d.c, ...g.colores.filter(c => c !== d.c)];
+        o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">🔁 Cambio antes de enviar</b><button class="hdr-btn" data-x>✕</button></div>` +
+            `<div class="cpre-l">📤 Deja (lo que compró)</div>` +
+            `<div class="cpre-dejas">${opc.map((a, i) => `<button class="cpre-it${i === S.k ? ' on' : ''}" data-k="${i}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}</b><small>${esc(a.n)}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`).join('')}</div>` +
+            `<div class="cpre-l">📥 Lleva <small>tocá el talle/color · números = stock real de Ecom</small></div>` +
+            `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
+            cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
+                const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
+                const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
+                return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === S.lleva ? 'elegido' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
+            }).join('') + `</tr>`).join('') + `</table></div>` +
+            (d.q > 1 ? `<div class="cpre-q">Cantidad <button data-q="-1">−</button><b>${S.q}</b><button data-q="1">＋</button> <small>de ${d.q}</small></div>` : '') +
+            (ll ? `<div class="cpre-res"><div class="de">📤 ${esc(descVar(d, S.q))}</div><div class="fl">↓</div><div class="a">📥 ${esc(descVar(ll, S.q))}` +
+                (((ECOM_VIVO.get(ll.sku) || [])[1] ?? 1) <= 0 ? ' <span class="cpre-sin">⚠️ sin stock en Ecom</span>' : '') + `</div></div>` : `<div class="cpre-res vacio">Elegí qué lleva en la tabla</div>`) +
+            `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
+            `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
+            `<div class="cpre-est" id="cpreEst"></div>` +
+            `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${ll && ll.sku !== d.sku && (S.ecom || S.nota) ? '' : 'disabled'}>✓ Registrar cambio</button></div></div>`;
+    };
+    const vivo = async () => {          // stock real de Ecom de la grilla, de a 6
+        const d = deja(), skus = grillaDe(d.n).vs.map(e => e.sku).filter(k => !ECOM_VIVO.has(k)).slice(0, 120);
+        let i = 0, cambio = false;
+        await Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) { await ecomVivo(skus[i++]); cambio = true; } }));
+        if (cambio && o.isConnected && !S.hecho) pintar();
+    };
+    o.onclick = async e => {
+        const t = e.target;
+        if (S.corriendo) return;
+        if (t.closest('[data-x]') || t === o) return o.remove();
+        const k = t.closest('[data-k]'); if (k) { S.k = +k.dataset.k; sugerir(); pintar(); vivo(); return; }
+        const ll = t.closest('[data-lleva]'); if (ll) { S.lleva = ll.dataset.lleva === deja().sku ? '' : ll.dataset.lleva; return pintar(); }
+        const q = t.closest('[data-q]'); if (q) { S.q = Math.min(deja().q, Math.max(1, S.q + +q.dataset.q)); return pintar(); }
+        if (t.matches('[data-ecom]')) { S.ecom = t.checked; return pintar(); }
+        if (t.matches('[data-nota]')) { S.nota = t.checked; return pintar(); }
+        if (t.closest('[data-ok]')) {
+            const d = deja(), ll2 = CAT.bySku[S.lleva], est = $('cpreEst'), btn = t.closest('[data-ok]');
+            const paso = h => { est.innerHTML += `<div>${h}</div>`; };
+            S.corriendo = true; btn.disabled = true; btn.textContent = 'Haciendo…'; est.innerHTML = '';
+            try {
+                // 1) que siga sin imprimir (recién consultado a ML)
+                const sh = ship && ship.id ? await mlGet(ctaDe(cuenta), `/api/shipments/${ship.id}`).catch(() => null) : null;
+                if (!sinImprimir(sh || ship)) throw new Error('La etiqueta ya está impresa (o el envío salió): hacé el cambio a mano.');
+                paso('✓ Etiqueta sin imprimir');
+                // 2) Ecom: primero sale lo que lleva, después vuelve lo que deja
+                if (S.ecom) {
+                    const a = await postStock([{ sku: ll2.sku, qty: S.q, motivo: 'Cambio −' }]);
+                    paso(`✓ Ecom: ${esc(descVar(ll2))} ${a.stock_anterior} → ${a.stock_nuevo}`);
+                    const b = await postStock([{ sku: d.sku, qty: -S.q, motivo: 'Cambio +' }]);
+                    paso(`✓ Ecom: ${esc(descVar(d))} ${b.stock_anterior} → ${b.stock_nuevo}`);
+                    ECOM_VIVO.delete(ll2.sku); ECOM_VIVO.delete(d.sku);
+                }
+                // 3) nota en la venta
+                if (S.nota) {
+                    const texto = `🔁 CAMBIO · DEJA: ${descVar(d, S.q)} · LLEVA: ${descVar(ll2, S.q)}`;
+                    const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, agregar: true }) });
+                    let j = null; try { j = await r.json(); } catch (x) {}
+                    if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
+                    paso('✓ Nota puesta en la venta');
+                }
+                S.hecho = true; btn.textContent = '✅ Listo'; toast('✅ Cambio registrado');
+                setTimeout(() => o.remove(), 2500);
+            } catch (err) {
+                paso(`<span class="mal">⚠️ ${esc(err.message || err)}</span>`);
+                btn.textContent = 'Reintentar'; btn.disabled = false;
+            }
+            S.corriendo = false;
+        }
+    };
+    pintar(); document.body.appendChild(o); vivo();
+}
+// Después de mandar un mensaje en una charla de cambio (y sin imprimir): ¿registrarlo?
+function ofrecerCambio(args) {
+    return new Promise(res => {
+        const o = document.createElement('div'); o.className = 'conf';
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>🔁 ¿Registrar el cambio?</b></div>` +
+            `<div class="conf-pie" style="font-size:14px;margin:6px 0 12px">La etiqueta todavía no está impresa: hago el cambio en Ecom y le pongo la nota a la venta.</div>` +
+            `<div class="conf-bt"><button class="editar" data-no>No</button><button class="si" data-si>🔁 Sí, registrar</button></div></div>`;
+        o.onclick = e => {
+            if (e.target.closest('[data-si]')) { o.remove(); abrirCambioPre(args); return res(true); }
+            if (e.target.closest('[data-no]') || e.target === o) { o.remove(); res(false); }
+        };
+        document.body.appendChild(o);
     });
 }
 const ADJ = new Map();             // archivo → [url, tipo] (no se vuelve a bajar)
@@ -2739,7 +2889,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06v';
+const APP_VER = '2026-12-06w';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
