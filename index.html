@@ -2699,8 +2699,8 @@ function notaCambio(d, ll, q) {
     else if (A.c === B.c) { tipo = 'CAMBIO DE TALLE'; item = j(A.n, A.c); de = 'Talle ' + A.t; a = 'Talle ' + B.t; }
     else if (A.t === B.t) { tipo = 'CAMBIO DE COLOR'; item = j(A.n, A.t ? '· Talle ' + A.t : ''); de = A.c; a = B.c; }
     else { tipo = 'CAMBIO DE COLOR Y TALLE'; item = A.n; de = j(A.c, 'Talle ' + A.t); a = j(B.c, 'Talle ' + B.t); }
-    if (q > 1) item = j(item, `(×${q})`);
-    return [`✅ ${tipo}`, item, `${de} ➜ ${a}`].filter(Boolean).join(' | ');
+    // la cantidad SIEMPRE (si no, parece que se cambian todas las del mismo talle)
+    return [`✅ ${tipo} · ${q} ${q === 1 ? 'unidad' : 'unidades'}`, item, `${de} ➜ ${a}`].filter(Boolean).join(' | ');
 }
 const esNotaCambio = t => /^(🔁|✅) CAMBIO/.test(String(t || ''));
 async function postStock(items) {
@@ -2914,7 +2914,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z2';
+const APP_VER = '2026-12-06z3';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
