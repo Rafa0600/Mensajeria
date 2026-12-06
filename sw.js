@@ -1,7 +1,7 @@
 // Mikra Mensajes — service worker (para instalarla como app)
 // La página SIEMPRE se baja de internet (así nunca queda una versión vieja);
 // la copia guardada se usa solo si no hay conexión. ML y la nube (workers.dev) no se tocan.
-const CACHE = 'mikra-mensajes-v2';
+const CACHE = 'mikra-mensajes-v3';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -11,7 +11,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'mm-badge').map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -25,8 +25,14 @@ self.addEventListener('push', event => {
     body: d.body || '', icon: 'icon-192.png', badge: 'badge-96.png',
     tag: d.tag || 'mensajes', renotify: true, data: { url: d.url || './' },
   })];
+  // numerito solo si cambia (borrarlo en Windows hace que Chrome muestre la foto del perfil); se anota para la página
   if (typeof d.n === 'number' && self.navigator && self.navigator.setAppBadge)
-    tareas.push((d.n ? self.navigator.setAppBadge(d.n) : self.navigator.clearAppBadge()).catch(() => {}));
+    tareas.push(caches.open('mm-badge').then(async c => {
+      const r = await c.match('/n'), ant = r ? await r.text() : null;
+      if (ant === String(d.n) || (ant === null && !d.n)) return;
+      await c.put('/n', new Response(String(d.n)));
+      await (d.n ? self.navigator.setAppBadge(d.n) : self.navigator.clearAppBadge());
+    }).catch(() => {}));
   event.waitUntil(Promise.all(tareas));
 });
 
