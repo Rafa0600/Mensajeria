@@ -377,6 +377,9 @@
         .ia-caja.conv h6 { color: var(--yellow); }
         .ia-caja b { color: var(--text); }
         .ia-opc { margin-top: 7px; }
+        .ia-ojo { margin: 4px 2px 0; padding: 6px 9px; border-radius: 9px; background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--text); font-size: 12.5px; border: 1px solid var(--red); }
+        .st-ref { border: 1px solid var(--border-bright); background: var(--surface-3); color: var(--text); border-radius: 8px; padding: 2px 9px; font-size: 13px; cursor: pointer; }
+        .st-ref:disabled { opacity: .5; }
         .ia-opc .ia-op { margin-top: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; position: relative; }
         .ia-op.sel { border-color: var(--purple); background: rgba(179,136,255,.14); box-shadow: 0 0 0 1px var(--purple) inset; }
         .ia-op.sel::after { content: '✓'; position: absolute; top: 8px; right: 10px; width: 22px; height: 22px; border-radius: 50%;
@@ -1737,7 +1740,8 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const esMio = m => String((m.from || {}).user_id) === uid;
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
-    const [stock, ctx] = await Promise.all([stockReal(arts), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null)]);
+    const cliTxt = msgs.filter(m => !esMio(m)).slice(-3).map(m => m.text || '').join(' . ');
+    const [stock, ctx] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null)]);
     const a = arAhora(), envio = envioIA(info.ship);
     return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
         ahora: `${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1} ${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`,
@@ -2242,6 +2246,23 @@ function verTutorial(forzar) {
     };
     pintarT(); document.body.appendChild(o);
 }
+// ⚠️ Control de la respuesta de la IA: ¿ofrece un color/talle que NO hay? (ej. "En 2XL hay … Rojo" con Rojo 2XL = 0)
+// Se mira cada frase: colores y talles del artículo que nombra; las frases con "no hay / no queda / sin stock" no cuentan.
+function chequeoStock(texto, caso) {
+    if (!CAT || !caso || !texto) return [];
+    const tits = [...(caso.stock_disponible || []).map(x => x.articulo), ...Object.keys(caso.stock_por_articulo || {})].filter(t => grillaDe(t).vs.length);
+    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const malos = new Set(), frases = String(texto).split(/[.!?¿¡\n;]+|\bpero\b/i);
+    [...new Set(tits)].forEach(n => {
+        const g = grillaDe(n), todo = nombrados(g, texto).ts;
+        frases.forEach(f => {
+            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos/.test(sinAcento(f))) return;
+            const x = nombrados(g, f), ts = x.ts.length ? x.ts : todo;
+            x.cs.forEach(c => ts.forEach(t => { const e = g.celda(c, t); if (!e || num(e) <= 0) malos.add(`${c} ${t}`); }));
+        });
+    });
+    return [...malos];
+}
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -2262,8 +2283,9 @@ async function correrIA(datosFn, txt, key) {
             (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b>` +
                 `<div class="duda-ops">${(d.duda.opciones || []).map((o, k) => `<button data-dudaop="${k}">${esc(o)}</button>`).join('')}<button data-dudaotra>✏️ Otra</button></div>` +
                 `<div class="duda-otra" hidden><input placeholder="Otra respuesta"><button data-dudaotrago>Listo</button></div><div class="duda-ok"></div></div>` : '') +
-            d.opciones.map((o, k) => `<div class="ia-opc">` +
-                `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)}</em>` : ''}${esc(o.texto)}</button></div>`).join('') +
+            d.opciones.map((o, k) => { const mal = chequeoStock(o.texto, caso); return `<div class="ia-opc">` +
+                `<button class="ia-op" data-op="${k}">${o.titulo ? `<em>${k + 1}. ${esc(o.titulo)}</em>` : ''}${esc(o.texto)}</button>` +
+                (mal.length ? `<div class="ia-ojo">⚠️ Ojo: <b>${esc(mal.join(', '))}</b> no hay en stock. Corregilo antes de mandar.</div>` : '') + `</div>`; }).join('') +
             `<div class="ia-comb" hidden><button class="btn2 ia-btn" data-combinar disabled>🔀 Combinar</button><button class="btn2" data-salir>✕</button></div>` +
             (d.aprendi ? `<div class="aprendi">📘 ${esc(d.aprendi)}` +
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
@@ -2356,19 +2378,42 @@ function precargarStock(arts) {
 }
 // Stock REAL de Ecom del artículo comprado (todos sus colores y talles), como lo arma la PC
 const PREGUNTA_ENVIO = /lleg|demor|tard[aeo]|despach|seguimiento|ma[nñ]ana|cu[aá]ndo|d[oó]nde est|en camino|colecta|correo|retir|horario|no (me )?(vino|lleg)|entreg|direcci[oó]n|domicilio/i;
-async function stockReal(arts) {
+// Talles y colores del artículo que nombra el comprador ("cambiar a 2xl", "lo tenés en rojo")
+const TALLE_ALIAS = { xxl: '2XL', xxxl: '3XL', xxxxl: '4XL' };
+const nrmPal = t => ' ' + sinAcento(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+function nombrados(g, texto) {
+    const tx = nrmPal(texto);
+    if (!tx.trim()) return { ts: [], cs: [] };
+    const ts = g.talles.filter(t => String(t).trim() && tx.includes(nrmPal(t)));
+    Object.entries(TALLE_ALIAS).forEach(([a, t]) => { const r = g.talles.find(x => String(x).toUpperCase() === t); if (r && tx.includes(' ' + a + ' ') && !ts.includes(r)) ts.push(r); });
+    return { ts, cs: g.colores.filter(c => String(c).trim() && tx.includes(nrmPal(c))) };
+}
+async function stockReal(arts, textoCli) {
     const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n)).slice(0, 3);
-    const stock_disponible = [], colores_con_stock_por_talle = {};
+    const stock_disponible = [], colores_con_stock_por_talle = {}, lo_que_pide = {};
     for (const n of titulos) {
         const g = grillaDe(n);
-        const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c));
-        // se espera solo el color que compró (rápido); el resto ya se fue trayendo de fondo
-        // al abrir la conversación (precargarStock) y, si no llegó, va el de la nube
-        const skus = g.vs.filter(e => compCol.has(e.color)).map(e => e.sku);
+        const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c)), compTal = [...new Set(arts.filter(a => a.n === n).map(a => a.t))];
+        const pide = nombrados(g, textoCli);
+        // se espera el color que compró y lo que nombra (talle/color que pide): eso va EN VIVO de Ecom;
+        // el resto ya se fue trayendo de fondo al abrir la conversación (precargarStock) o va el de la nube
+        const skus = [...new Set(g.vs.filter(e => compCol.has(e.color) || pide.ts.includes(e.talle) || pide.cs.includes(e.color)).map(e => e.sku))];
         let i = 0;
-        // Ecom tarda ~2 s por SKU: se espera como mucho 0,7 s; lo que no llegó va con el stock de la nube (catálogo)
-        await Promise.race([Promise.all(Array.from({ length: 8 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); })), sleep(700)]);
+        // Ecom tarda ~2 s por SKU: se espera 0,7 s (o 5 s si pide otro talle/color); lo que no llegó va con la nube
+        await Promise.race([Promise.all(Array.from({ length: 8 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); })),
+            sleep(pide.ts.length || pide.cs.length ? 5000 : 700)]);
         const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+        // lo que pide, ya resuelto: así la IA no tiene que deducir (y no ofrece algo que no hay)
+        if (pide.ts.length || pide.cs.length) {
+            const L = [], hay = (c, t) => { const e = g.celda(c, t); const k = e ? num(e) : 0; return `${c} talle ${t}: ${k > 0 ? `HAY (${k})` : e ? 'NO HAY (0)' : 'NO EXISTE'}`; };
+            const tsP = pide.ts.length ? pide.ts : compTal;
+            [...new Set([...compCol, ...pide.cs])].forEach(c => tsP.forEach(t => L.push(hay(c, t))));
+            pide.ts.filter(t => !compTal.includes(t)).forEach(t => {
+                const cs = g.colores.filter(c => { const e = g.celda(c, t); return e && num(e) > 0; });
+                L.push(`Colores con stock en talle ${t} (TODOS y SOLO estos): ${cs.length ? cs.join(', ') : 'ninguno'}`);
+            });
+            lo_que_pide[n] = [...new Set(L)];
+        }
         const por_color = {}, por_talle = {};
         g.colores.forEach(c => {
             const ts = g.talles.map(t => g.celda(c, t)).filter(Boolean);
@@ -2378,7 +2423,7 @@ async function stockReal(arts) {
         stock_disponible.push({ articulo: n, por_color });
         colores_con_stock_por_talle[n] = por_talle;
     }
-    return titulos.length ? { stock_disponible, colores_con_stock_por_talle }
+    return titulos.length ? { stock_disponible, colores_con_stock_por_talle, ...(Object.keys(lo_que_pide).length ? { lo_que_pide } : {}) }
         : { aviso: 'No se pudo leer el stock: no afirmes disponibilidad.' };
 }
 async function abrirPregunta(id) {
@@ -2768,7 +2813,7 @@ function mostrarStock(arts, btn, leyenda) {
         const g = grillaDe(n);
         // primero los colores de lo que compró
         const cs = [...g.colores].sort((a, b) => (arts.some(x => x.n === n && x.c === b) ? 1 : 0) - (arts.some(x => x.n === n && x.c === a) ? 1 : 0));
-        return `<div class="stock"><h5>📦 ${esc(n)}<span id="stEst${k}">nube · buscando Ecom…</span></h5><div class="st-wrap"><table class="st"><tr><th></th>` +
+        return `<div class="stock"><h5>📦 ${esc(n)}<span id="stEst${k}">nube · buscando Ecom…</span><button class="st-ref" data-stref="${k}" title="Volver a traer el stock real de Ecom">↻</button></h5><div class="st-wrap"><table class="st"><tr><th></th>` +
             g.talles.map(t => `<th>${esc(t)}</th>`).join('') + `</tr>` +
             cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
                 const e = g.celda(c, t);
@@ -2778,10 +2823,13 @@ function mostrarStock(arts, btn, leyenda) {
             }).join('') + `</tr>`).join('') + `</table></div>` +
             `<div class="st-ley">${esc(leyenda || 'Recuadro amarillo = lo que compró')} · rojo 0 · naranja menos de 5 · claro = de la nube, fuerte = real de Ecom</div></div>`;
     }).join('');
-    // stock REAL de Ecom, de a 6, primero lo que compró
-    titulos.forEach(async (n, k) => {
+    // stock REAL de Ecom, de a 6, primero lo que compró. ↻ = olvidar lo traído y pedirlo todo de nuevo (en vivo)
+    const cargar = async (n, k, forzar) => {
         const g = grillaDe(n);
         const skus = g.vs.map(e => e.sku).sort((a, b) => (compro.has(b) ? 1 : 0) - (compro.has(a) ? 1 : 0)).slice(0, 120);
+        if (forzar) skus.forEach(s => ECOM_VIVO.delete(s));
+        const bt = box.querySelector(`[data-stref="${k}"]`); if (bt) bt.disabled = true;
+        if (forzar) { const st = $('stEst' + k); if (st) st.textContent = 'actualizando…'; }
         let i = 0, hechos = 0;
         await Promise.all(Array.from({ length: 6 }, async () => {
             while (i < skus.length) {
@@ -2793,8 +2841,11 @@ function mostrarStock(arts, btn, leyenda) {
                 const st = $('stEst' + k); if (st) st.textContent = `Ecom ${hechos}/${skus.length}`;
             }
         }));
-        const st = $('stEst' + k); if (st) st.textContent = '✓ stock real de Ecom';
-    });
+        const st = $('stEst' + k); if (st) st.textContent = `✓ Ecom ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+        if (bt) bt.disabled = false;
+    };
+    titulos.forEach((n, k) => cargar(n, k, false));
+    box.onclick = e => { const b = e.target.closest('[data-stref]'); if (b && !b.disabled) cargar(titulos[+b.dataset.stref], +b.dataset.stref, true); };
 }
 // ══ 🔁 CAMBIO ANTES DE ENVIAR (etiqueta sin imprimir) ═════════════════════════
 // Deja = lo que compró · Lleva = otra variante del mismo artículo. Hace el cambio en Ecom como el
@@ -3041,7 +3092,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z11';
+const APP_VER = '2026-12-06z12';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
