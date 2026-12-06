@@ -2689,16 +2689,18 @@ function sugerirLleva(g, deja, textos) {
     return e && e.sku !== deja.sku && (ts.length === 1 || cs.length === 1) ? e.sku : '';
 }
 const descVar = (e, q) => `${e.titulo || e.n} ${e.color || e.c || ''} T: ${e.talle || e.t || ''}`.replace(/\s+/g, ' ').trim() + (q > 1 ? ` ×${q}` : '');
-// Nota corta: solo lo que cambia. "✅ CAMBIO HECHO · Short Dama Liso Negro: ❌ M ➜ ✅ L"
+// Nota clara, en 3 partes separadas por " | " (el script PRINCIPAL la muestra en 3 renglones):
+// "✅ CAMBIO DE COLOR | Pollera EcoCuero Evase - Rodilla · Talle XL | Verde Oliva ➜ Negro"
 function notaCambio(d, ll, q) {
     const A = { n: d.n || d.titulo, c: d.c ?? d.color ?? '', t: d.t ?? d.talle ?? '' }, B = { n: ll.titulo || ll.n, c: ll.color ?? ll.c ?? '', t: ll.talle ?? ll.t ?? '' };
     const j = (...x) => x.filter(Boolean).join(' ');
-    let tx;
-    if (A.n !== B.n) tx = `❌ ${j(A.n, A.c, A.t)} ➜ ✅ ${j(B.n, B.c, B.t)}`;
-    else if (A.c === B.c) tx = `${j(A.n, A.c)}: ❌ ${A.t} ➜ ✅ ${B.t}`;
-    else if (A.t === B.t) tx = `${A.n}${A.t ? ' T: ' + A.t : ''}: ❌ ${A.c} ➜ ✅ ${B.c}`;
-    else tx = `${A.n}: ❌ ${j(A.c, A.t)} ➜ ✅ ${j(B.c, B.t)}`;
-    return `✅ CAMBIO HECHO · ${tx}${q > 1 ? ' ×' + q : ''}`;
+    let tipo, item, de, a;
+    if (A.n !== B.n) { tipo = 'CAMBIO DE ARTÍCULO'; item = ''; de = j(A.n, A.c, A.t ? 'Talle ' + A.t : ''); a = j(B.n, B.c, B.t ? 'Talle ' + B.t : ''); }
+    else if (A.c === B.c) { tipo = 'CAMBIO DE TALLE'; item = j(A.n, A.c); de = 'Talle ' + A.t; a = 'Talle ' + B.t; }
+    else if (A.t === B.t) { tipo = 'CAMBIO DE COLOR'; item = j(A.n, A.t ? '· Talle ' + A.t : ''); de = A.c; a = B.c; }
+    else { tipo = 'CAMBIO DE COLOR Y TALLE'; item = A.n; de = j(A.c, 'Talle ' + A.t); a = j(B.c, 'Talle ' + B.t); }
+    if (q > 1) item = j(item, `(×${q})`);
+    return [`✅ ${tipo}`, item, `${de} ➜ ${a}`].filter(Boolean).join(' | ');
 }
 const esNotaCambio = t => /^(🔁|✅) CAMBIO/.test(String(t || ''));
 async function postStock(items) {
@@ -2912,7 +2914,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z';
+const APP_VER = '2026-12-06z2';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
