@@ -83,6 +83,9 @@
         .pub-ot { text-align: left; padding: 7px 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); display: flex; flex-direction: column; gap: 2px; min-width: 0; font: inherit; }
         .pub-ot .pub-t { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .pub-ot small { font-size: 11px; color: var(--muted-2); }
+        .pz s { color: var(--muted); font-size: 11px; }
+        .pz .pz-f { color: var(--text); font-weight: 700; font-size: 12.5px; }
+        .pz .pz-d { color: var(--green); font-weight: 800; font-size: 11px; }
         .pub-tit { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-2); margin: 2px 2px 8px; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
@@ -251,6 +254,13 @@
         @keyframes sube { from { transform: translateY(30px); opacity: 0; } }
         .sub-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
         .sub-hd b { flex: 1; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .hd-nom { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+        .hd-nom b { flex: none; }
+        .hd-nom span { display: flex; gap: 4px; align-items: center; overflow: hidden; }
+        #subIn .sub-hd { gap: 5px; }
+        .hd-venta { border: 0; background: none; color: var(--muted-2); font-family: 'Space Mono', monospace; font-size: 10.5px; padding: 1px 0; }
+        .hdr-btn.ic { width: 32px; height: 32px; border-radius: 10px; font-size: 15px; flex: none; text-decoration: none; }
+        .hdr-btn.ic.amarillo { border-color: rgba(255,230,0,.5); }
         .sub-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); margin-bottom: 8px; }
         .chip { font-family: 'Space Mono', monospace; font-size: 11px; font-weight: 700; color: var(--text); background: var(--surface-2);
             border: 1px solid var(--border-bright); border-radius: 8px; padding: 4px 7px; }
@@ -446,7 +456,32 @@
         .prep-c .c { font-size: 11.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .prep-c i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
         .toast button { background: none; border: none; color: var(--yellow); font-weight: 700; font-size: 14px; }
+
+        /* ☀️ Modo claro (Ajustes, en ⚙ Filtrar) */
+        html.claro {
+            --bg: #f3f4f8; --surface: #ffffff; --surface-2: #eef0f5; --surface-3: #e6e9f0;
+            --border: #e2e4eb; --border-bright: #cdd1db;
+            --text: #1b1c2a; --muted: #7a7d8f; --muted-2: #5d6072;
+            --yellow: #c9a400; --green: #0f9d58; --blue: #0b8ad8; --red: #e0283d;
+            --purple: #7b4fd6; --orange: #d97a00;
+            color-scheme: light;
+        }
+        html.claro .hdr, html.claro .secc { background: rgba(243,244,248,.95); }
+        html.claro .sub { background: rgba(20,20,40,.35); }
+        html.claro .conf, html.claro .tuto { background: rgba(20,20,40,.45); }
+        html.claro .conv { box-shadow: 0 1px 2px rgba(20,20,60,.06); }
+        html.claro .cv-msg.mia { color: #1f7a4b; }
+        html.claro .tk.leido { color: #0b8ad8; }
+        html.claro .msg.yo .burb { background: #fff6c2; border-color: #f0dc70; }
+        html.claro .msg.nuevo .burb { box-shadow: 0 0 0 2px #f0c400; }
+        html.claro .prep-chip { color: #8a6a00; background: #fff3c4; border-color: #ecd47a; }
+        html.claro .comp-acc .instr { color: #b35f00; }
+        html.claro .cq-it .rg, html.claro .aprendi { color: #1f7a4b; }
+        html.claro .toast { background: #1b1c2a; color: #fff; }
+        html.claro .btn-env, html.claro .tuto-bt .sig, html.claro .conf-bt .si { background: #ffd600; color: #1b1c2a; }
+        html.claro .tab.on, html.claro .chipf.on, html.claro .fil.on { color: #1b1c2a; }
     </style>
+    <script>try { if (localStorage.getItem('mensajes_tema') === 'claro') document.documentElement.classList.add('claro'); } catch (e) {}</script>
 </head>
 <body>
 <header class="hdr">
@@ -946,6 +981,12 @@ function pasaFiltros(c) {
     if (FIL.resp === 'resp' && faltaResp(c)) return false;
     return true;
 }
+const temaActual = () => document.documentElement.classList.contains('claro') ? 'claro' : 'oscuro';
+function ponerTema(t) {
+    document.documentElement.classList.toggle('claro', t === 'claro');
+    try { localStorage.setItem('mensajes_tema', t); } catch (e) {}
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'claro' ? '#f3f4f8' : '#080810';
+}
 function abrirFiltros() {
     const o = document.createElement('div');
     o.className = 'conf';
@@ -955,6 +996,8 @@ function abrirFiltros() {
             `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
             Object.entries(SECCION === 'mensajes' ? FIL_OPS : {}).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
                 ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
+            `<h6>Ajustes · Apariencia</h6><div class="chips">` +
+            [['oscuro', '🌙 Modo nocturno'], ['claro', '☀️ Modo diurno']].map(([v, t]) => `<button class="chipf ${temaActual() === v ? 'on' : ''}" data-tema="${v}">${t}</button>`).join('') + `</div>` +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
     };
@@ -962,6 +1005,8 @@ function abrirFiltros() {
     o.onclick = e => {
         const ch = e.target.closest('[data-g]');
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
+        const tm = e.target.closest('[data-tema]');
+        if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
         const ct = e.target.closest('[data-cta]');
         if (ct) { FILTRO = ct.dataset.cta; dibujar(); pintar(); return; }
         if (e.target.closest('[data-cq]')) { o.remove(); return verCq(); }
@@ -1550,6 +1595,29 @@ function insertarTexto(txt, s) {
     txt.value = antes + (antes && !/\s$/.test(antes) ? ' ' : '') + s + (despues && !/^\s/.test(despues) ? ' ' : '') + despues;
     txt.dispatchEvent(new Event('input')); toast('🔗 Link agregado al mensaje');
 }
+// 💲 Precio FINAL (con la oferta/promoción vigente): /items/{id}/sale_price, solo de las que se ven
+const PRECIO_FINAL = new Map();
+const pesos = n => '$' + Math.round(Number(n || 0)).toLocaleString('es-AR');
+function precioHTML(sp, lista) {
+    if (!sp) return pesos(lista);
+    const reg = sp.regular_amount || 0;
+    return reg && reg > sp.amount ? `<b class="pz-f">${pesos(sp.amount)}</b> <s>${pesos(reg)}</s> <span class="pz-d">-${Math.round((1 - sp.amount / reg) * 100)}%</span>` : `<b class="pz-f">${pesos(sp.amount)}</b>`;
+}
+async function llenarPrecios(cont, cuenta) {
+    const cta = ctaDe(cuenta); if (!cta) return;
+    const ids = [...new Set([...cont.querySelectorAll('[data-pz]')].map(e => e.dataset.pz))].filter(id => !PRECIO_FINAL.has(id));
+    let i = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+        while (i < ids.length) {
+            const id = ids[i++];
+            const d = await mlGet(cta, `/api/items/${id}/sale_price?context=channel_marketplace`).catch(() => null);
+            if (d && d.amount) {
+                PRECIO_FINAL.set(id, d);
+                cont.querySelectorAll(`[data-pz="${id}"]`).forEach(e => { e.innerHTML = precioHTML(d); });
+            }
+        }
+    }));
+}
 const sinAc = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 // nombre de MI artículo de un grupo de publicaciones (por sus SKU; los packs por su primer componente)
 function articuloDe(g) {
@@ -1598,7 +1666,7 @@ function elegirPublicacion(cuenta, base) {
             if (q) { const f = fams.filter(x => nombreCoincide(x.art, q)); if (f.length) fams = f; }   // fuera combos de otros artículos
             const arts = new Map();
             fams.forEach(f => { if (!arts.has(f.art)) arts.set(f.art, []); arts.get(f.art).push(f); });
-            const precio = f => `$${Number(f.rep.price || 0).toLocaleString('es-AR')} · ${f.stock > 0 ? `stock ${f.stock}` : '<span style="color:var(--red)">sin stock</span>'}${!f.activa ? ' · pausada' : ''}`;
+            const precio = f => `<span class="pz" data-pz="${esc(f.rep.id)}">${precioHTML(PRECIO_FINAL.get(f.rep.id), f.rep.price)}</span> · ${f.stock > 0 ? `stock ${f.stock}` : '<span style="color:var(--red)">sin stock</span>'}${!f.activa ? ' · pausada' : ''}`;
             lista.innerHTML = (ayuda ? `<div class="pub-tit">${esc(ayuda)}</div>` : '') + (arts.size ? [...arts].slice(0, 40).map(([art, [f, ...otras]], k) =>
                 `<div class="pub-grp"><button class="pub-it" data-id="${esc(f.rep.id)}">${f.rep.thumbnail ? `<img src="${esc(f.rep.thumbnail)}" loading="lazy" alt="">` : ''}<span class="pt"><b>${esc(art)}</b>` +
                 `<small class="pub-t">${esc(f.rep.title)}</small><small>${precio(f)}</small></span>` +
@@ -1606,6 +1674,7 @@ function elegirPublicacion(cuenta, base) {
                 (otras.length ? `<div class="pub-otras" id="pubOt${k}" hidden>${otras.map(x => `<button class="pub-ot" data-id="${esc(x.rep.id)}">` +
                     `<span class="pub-t">${esc(x.rep.title)}</span><small>${precio(x)}</small></button>`).join('')}</div>` : '') + `</div>`).join('')
                 : '<div class="vacio" style="padding:18px 8px">No encontré publicaciones.</div>');
+            llenarPrecios(lista, cuenta);
         };
         const traer = async (url, opts, ayuda, siVacio, q) => {
             const yo = ++n; lista.innerHTML = '<div class="cargando">Buscando…</div>';
@@ -2134,8 +2203,15 @@ async function abrirConversacion(cuenta, venta, recargar) {
     ABIERTA = `${cuenta}|${venta}`;
     const sub = $('sub'), si = $('subIn');
     if (!recargar) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
-    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b>${esc(nick || 'Conversación')}</b>` +
-        `<button class="hdr-btn" data-recargar title="Actualizar">↻</button><button class="hdr-btn" data-cerrar>✕</button></div>`;
+    const arch = esArchivada(convs.leer()[`${cuenta}|${venta}`] || {});
+    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
+        `<div class="hd-nom"><b>${esc(nick || 'Conversación')}</b><span><button class="hd-venta" data-copiar="${esc(venta)}" title="Copiar">#${esc(venta)}</button>` +
+        `<button class="hd-venta" data-recargar title="Actualizar">↻</button></span></div>` +
+        `<a class="hdr-btn ic amarillo" target="_blank" title="Cambiar" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁</a>` +
+        `<a class="hdr-btn ic" target="_blank" title="Ver en Mercado Libre" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">↗</a>` +
+        `<button class="hdr-btn ic" data-noleido title="Dejar sin leer">●</button>` +
+        (arch ? `<button class="hdr-btn ic" data-desarch title="Desarchivar">↩</button>` : `<button class="hdr-btn ic" data-arch title="Archivar">🗑</button>`) +
+        `<button class="hdr-btn ic" data-cerrar title="Cerrar">✕</button></div>`;
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
     sub.classList.add('open');
     let info, r;
@@ -2171,8 +2247,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
-        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
-        `<button class="btn2" data-prep id="prepBtn" disabled>🎥 Armado: buscando…</button></div></details>`;
+        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button></div></details>`;
     const burbuja = (m, k) => {
         const yo = String((m.from || {}).user_id) === uid;
         const md = m.message_date || {};
@@ -2195,18 +2270,12 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
-    si.innerHTML = hd(info.nick) +
-        `<div class="sub-sub"><button class="chip" data-copiar="${esc(venta)}">venta ${esc(venta)}</button>` +
-        `<button class="btn2" data-noleido>● Dejar sin leer</button>` +
-        (esArchivada(convs.leer()[`${cuenta}|${venta}`] || {}) ? `<button class="btn2" data-desarch>↩ Desarchivar</button>` : `<button class="btn2" data-arch>🗄 Archivar</button>`) +
-        `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">Ver en ML ↗</a>` +
-        `<a class="btn2 amarillo" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁 Cambiar</a>` +
-        `</div>` +
+    si.innerHTML = hd(info.nick) + `<div class="cuerpo" id="cuerpo">` +
         compra + `<div id="stockBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
         `<div id="iaOut"></div>`;
-    si.innerHTML = si.innerHTML.replace('<div class="sub-sub">', '<div class="cuerpo" id="cuerpo"><div class="sub-sub">') + `</div>` + escribir;
+    si.innerHTML += `</div>` + escribir;
     { const u = msgs[msgs.length - 1];
       convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
           t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
@@ -2227,12 +2296,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
     });
     let PREP_FILAS = null;
     prepDe([venta, ...info.orders.map(o => o.id), (info.ship || {}).id]).then(f => {
-        PREP_FILAS = f; const b = $('prepBtn'), ch = $('prepChip'); if (!b) return;
-        if (!f) { b.textContent = '🎥 Armado: falta la clave'; b.disabled = false; if (ch) ch.textContent = '🎥 armado: tocá (clave)'; return; }
-        if (!f.length) { b.textContent = '🎥 Sin datos de armado'; if (ch) ch.remove(); return; }
+        PREP_FILAS = f; const ch = $('prepChip'); if (!ch) return;
+        if (!f) { ch.textContent = '🎥 armado: tocá (clave)'; return; }
+        if (!f.length) { ch.remove(); return; }
         const x = f[0];
-        b.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`; b.disabled = false;
-        if (ch) ch.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`;
+        ch.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`;
     });
     si.querySelectorAll('[data-foto]').forEach(async el => {
         if (!el.dataset.foto) return;
@@ -2434,7 +2502,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06m';
+const APP_VER = '2026-12-06n';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
