@@ -141,6 +141,7 @@
         .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
         .est.bad { color: var(--red); background: rgba(255,77,94,.12); }
+        .prep-chip { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; flex: none; color: #ffd54a; background: rgba(255,213,74,.13); border: 1px solid rgba(255,213,74,.35); cursor: pointer; }
 
         /* ── Buscar ── */
         .busq { display: flex; gap: 6px; }
@@ -1932,7 +1933,8 @@ async function abrirConversacion(cuenta, venta, recargar) {
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
         (zonaDe(info.ship) ? `<span class="zona">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
-        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') + `</summary>` +
+        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') +
+        `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<span class="q">×${a.q}</span></div>`).join('') +
@@ -1981,11 +1983,12 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (activa) precargarStock(arts);
     let PREP_FILAS = null;
     prepDe([venta, ...info.orders.map(o => o.id), (info.ship || {}).id]).then(f => {
-        PREP_FILAS = f; const b = $('prepBtn'); if (!b) return;
-        if (!f) { b.textContent = '🎥 Armado: falta la clave'; b.disabled = false; return; }
-        if (!f.length) { b.textContent = '🎥 Sin datos de armado'; return; }
+        PREP_FILAS = f; const b = $('prepBtn'), ch = $('prepChip'); if (!b) return;
+        if (!f) { b.textContent = '🎥 Armado: falta la clave'; b.disabled = false; if (ch) ch.textContent = '🎥 armado: tocá (clave)'; return; }
+        if (!f.length) { b.textContent = '🎥 Sin datos de armado'; if (ch) ch.remove(); return; }
         const x = f[0];
         b.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`; b.disabled = false;
+        if (ch) ch.textContent = `🎥 Armado ${diaCorto(x.est || x.impreso)} ${hhmm(x.est || x.impreso)} · ${x.numero || ''}`;
     });
     si.querySelectorAll('[data-foto]').forEach(async el => {
         if (!el.dataset.foto) return;
@@ -2019,6 +2022,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.closest('[data-prep]')) {
+            e.preventDefault();
             if (!PREP_FILAS) { if (await pedirClaveStock(false)) { PREP_CACHE.clear(); abrirConversacion(cuenta, venta, true); } return; }
             return verPrep(PREP_FILAS);
         }
@@ -2172,8 +2176,14 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-document.addEventListener('visibilitychange', () => {
+const APP_VER = '2026-12-05b';
+async function versionNueva() {
+    try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
+          const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
+}
+document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
+    if (await versionNueva() && !ABIERTA) return location.reload();
     cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
 });
 setInterval(() => {
