@@ -1066,6 +1066,7 @@ async function cargarMensajes(completo) {
             });
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
+    if (!ERRORES.length) ML_NOLEIDAS = new Set(enML.keys());
     const o = convs.leer();
     enML.forEach((x, k) => { o[k] = { ...(o[k] || { cuenta: x.cuenta, venta: x.venta, visto: 0, t: Date.now() }), n: x.n }; });
     for (const k in o) if (!enML.has(k) && !ERRORES.includes(o[k].cuenta)) o[k].n = 0;
@@ -1195,7 +1196,9 @@ async function avRevisar() {
     const sub = await avSub();
     if (!sub) { localStorage.setItem(AV_LS, 'off'); AV_MSG = 'Los avisos se desactivaron en este equipo (permiso quitado): volvé a elegir un modo.'; }
 }
-// numerito en el ícono de la app: sin leer + preguntas sin responder
+// numerito en el ícono de la app = lo mismo que avisa: conversaciones NO LEÍDAS EN ML + preguntas sin responder.
+// (no el "Sin leer" de este equipo: si la leíste en el celu o en ML, acá quedaba el 1 clavado)
+let ML_NOLEIDAS = null;            // Set "Cuenta|venta" según /messages/unread (null = todavía no se sabe)
 function ponerNumerito(n) {
     try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) {}
 }
@@ -1274,7 +1277,7 @@ function pintar() {
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
-    ponerNumerito(Object.values(convs.leer()).filter(esSinLeer).length + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
+    ponerNumerito((ML_NOLEIDAS ? ML_NOLEIDAS.size : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
     $('nFil').textContent = nAct || '';
@@ -2551,6 +2554,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
+    if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) pintar();
     // aunque hayas salido antes de que cargue: queda guardado el último mensaje real (si no, seguía "Sin responder")
     if (ABIERTA !== `${cuenta}|${venta}`) {
         const u = r.msgs[r.msgs.length - 1];
@@ -3027,7 +3031,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z6';
+const APP_VER = '2026-12-06z7';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
