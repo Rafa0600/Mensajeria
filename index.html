@@ -250,6 +250,10 @@
         .compra .it-tx .ct { display: block; margin-top: 3px; font-size: 15px; color: var(--text); }
         .compra .it-tx .ct .tl { font-size: 16px; }
         .compra .it .q { font-size: 17px; color: var(--text); }
+        .compra .q-col { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+        .stk-it { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; white-space: nowrap; color: var(--muted-2); background: rgba(255,255,255,.06); }
+        .stk-it.ok { color: var(--green); background: rgba(0,230,118,.1); }
+        .stk-it.no { color: var(--red); background: rgba(255,77,94,.12); }
         .compra .comp-acc { display: flex; gap: 6px; margin-top: 6px; }
         .compra .comp-acc .btn2 { flex: 1; height: 38px; }
         .it { display: flex; align-items: center; gap: 9px; padding: 5px; border-radius: 9px; background: var(--surface-3); margin-top: 5px; }
@@ -1180,7 +1184,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v7', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v8', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -1292,7 +1296,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         // como la PC: si no preguntó por el envío, solo si salió o no (para saber si se puede cambiar algo)
         envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) }
             : envio.cambio_moto_se_hace ? { estado: envio.estado, tipo: envio.tipo, entregado: envio.entregado, cambio_moto_se_hace: envio.cambio_moto_se_hace }
-            : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '' },
+            : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '', ...(envio.se_despacha ? { se_despacha: envio.se_despacha } : {}) },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
@@ -1937,7 +1941,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
-            `<span class="q">×${a.q}</span></div>`).join('') +
+            `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
         `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
         `<button class="btn2" data-prep id="prepBtn" disabled>🎥 Armado: buscando…</button></div></details>`;
     const burbuja = (m, k) => {
@@ -1981,6 +1985,17 @@ async function abrirConversacion(cuenta, venta, recargar) {
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
+    // 📦 stock real (Ecom) de cada cosa que compró, al costadito del ×n
+    si.querySelectorAll('[data-stksku]').forEach(async el => {
+        const sku = el.dataset.stksku;
+        let n = await ecomVivo(sku), nube = false;
+        if (n == null && CAT && CAT.bySku[sku] && CAT.bySku[sku].stock != null) { n = Number(CAT.bySku[sku].stock); nube = true; }
+        if (!el.isConnected) return;
+        if (n == null) { el.textContent = 'stock ?'; return; }
+        el.textContent = n > 0 ? `📦 quedan ${n}` : 'sin stock';
+        el.className = 'stk-it ' + (n > 0 ? 'ok' : 'no');
+        el.title = nube ? 'stock de la nube (Ecom no respondió)' : 'stock real de Ecom';
+    });
     let PREP_FILAS = null;
     prepDe([venta, ...info.orders.map(o => o.id), (info.ship || {}).id]).then(f => {
         PREP_FILAS = f; const b = $('prepBtn'), ch = $('prepChip'); if (!b) return;
@@ -2176,7 +2191,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-05d';
+const APP_VER = '2026-12-06a';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
