@@ -1771,7 +1771,8 @@ async function stockReal(arts) {
         // al abrir la conversación (precargarStock) y, si no llegó, va el de la nube
         const skus = g.vs.filter(e => compCol.has(e.color)).map(e => e.sku);
         let i = 0;
-        await Promise.all(Array.from({ length: 8 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); }));
+        // Ecom tarda ~2 s por SKU: se espera como mucho 0,7 s; lo que no llegó va con el stock de la nube (catálogo)
+        await Promise.race([Promise.all(Array.from({ length: 8 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); })), sleep(700)]);
         const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
         const por_color = {}, por_talle = {};
         g.colores.forEach(c => {
@@ -2226,7 +2227,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06b';
+const APP_VER = '2026-12-06c';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
