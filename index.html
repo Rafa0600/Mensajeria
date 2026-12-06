@@ -454,6 +454,7 @@
         .cpre-btn.reg { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); }
         .cpre-n { display: block; font-size: 13px; font-weight: 400; color: var(--text); margin: 2px 0 6px; } .cpre-n i { color: var(--muted-2); font-style: normal; }
         .noimp-btn { color: var(--muted-2); } .noimp-btn.hecho { color: #ffb74d; border-color: rgba(255,183,77,.45); font-weight: 700; }
+        .av-msg { font-size: 12.5px; color: var(--muted-2); margin: -2px 0 10px; min-height: 1em; }
         .cpre-btn { color: #4caf50; border-color: rgba(76,175,80,.45); font-weight: 700; }
         .marcar-resp { width: 100%; height: 40px; margin-top: 8px; font-weight: 700; color: var(--green, #4caf50); border-color: rgba(76,175,80,.45); }
         .marcar-resp.hecho { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); font-weight: 400; }
@@ -1127,6 +1128,78 @@ function ponerTema(t) {
     try { localStorage.setItem('mensajes_tema', t); } catch (e) {}
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'claro' ? '#f3f4f8' : '#080810';
 }
+// ── 🔔 Avisos (cada equipo por separado: PC y celu tienen su propio modo) ─────────────────
+// Los manda mikra-historial (cron cada minuto): mensajes sin leer y preguntas sin responder de Mikra y Chaya.
+// 'al' = al toque (al minuto de llegar) · '10'/'20'/'30' = junta lo nuevo y avisa como mucho cada N minutos.
+const VAPID_PUBLIC = 'BOF91aLGKbOwpVo91aDXqSfIMzJxtN7TEbmcemnFH0ToJJDqPs77h5xXg9WGXfJptacsiFL7XNT6egE1avkXeEw';
+const AV_MODOS = [['off', '🔕 Apagado'], ['al', '⚡ Al instante'], ['10', 'Cada 10 min'], ['20', 'Cada 20 min'], ['30', 'Cada 30 min']];
+const AV_LS = 'mensajes_avisos_modo';
+let AV_MSG = '';
+const avModo = () => { try { return localStorage.getItem(AV_LS) || 'off'; } catch (e) { return 'off'; } };
+const avSoportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+const b64uDec = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), ch => ch.charCodeAt(0)); };
+async function histPost(path, body) {
+    const clave = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
+    if (!clave && !(await pedirClaveStock(false))) throw new Error('Sin clave');
+    const r = await fetchT(`${HIST_URL}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json',
+        'X-Clave': (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock() }, body: JSON.stringify(body) }, 20000);
+    if (r.status === 401) throw new Error('Clave incorrecta');
+    return r.json();
+}
+async function avReg() { return Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 5000))]); }
+async function avSub() {
+    if (!avSoportado() || Notification.permission !== 'granted') return null;
+    try { const reg = await avReg(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
+}
+const avNombre = () => { const u = navigator.userAgent; return `Mensajes · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}`; };
+async function avCambiar(modo, redibujar) {
+    const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
+    const antes = avModo();
+    try {
+        if (modo === 'off') {
+            const sub = await avSub();
+            if (sub) { await histPost('/api/push/borrar', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+            localStorage.setItem(AV_LS, 'off'); pinta('Avisos apagados en este equipo.'); redibujar(); return;
+        }
+        if (!avSoportado()) throw new Error('Acá no se pueden recibir avisos: abrí la app instalada.');
+        if (Notification.permission === 'denied') throw new Error('Los avisos están bloqueados para esta app: habilitalos en el candadito de la barra (PC) o en Ajustes → Apps → Notificaciones (celu).');
+        let sub = await avSub();
+        if (sub && antes !== 'off') {                       // ya anotado: solo cambia el modo
+            const r = await histPost('/api/push/modo', { endpoint: sub.endpoint, modo });
+            if (!r.ok) throw new Error(r.error || 'no se pudo cambiar');
+            localStorage.setItem(AV_LS, modo); pinta(modo === 'al' ? '✓ Te aviso al toque cuando escriban o pregunten.' : `✓ Te junto lo nuevo y aviso cada ${modo} minutos.`);
+            redibujar(); return;
+        }
+        pinta('Pidiendo permiso…');
+        if (await Notification.requestPermission() !== 'granted') throw new Error('No se dio el permiso de avisos.');
+        const reg = await avReg();
+        if (!reg) throw new Error('La app no terminó de cargar: cerrala, abrila y probá de nuevo.');
+        try { await reg.update(); } catch (e) {}
+        sub = await reg.pushManager.getSubscription();
+        if (sub && sub.options && sub.options.applicationServerKey &&
+            new Uint8Array(sub.options.applicationServerKey).join() !== b64uDec(VAPID_PUBLIC).join()) { await sub.unsubscribe(); sub = null; }
+        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uDec(VAPID_PUBLIC) });
+        const j = sub.toJSON();
+        pinta('Anotando este equipo…');
+        const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, app: 'mensajes', modo, nombre: avNombre() });
+        if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
+        localStorage.setItem(AV_LS, modo);
+        const c = await histPost('/api/push/probar', { endpoint: j.endpoint, app: 'mensajes', modo }).catch(() => null);
+        pinta(c && c.ok ? '✓ Activados: te mandé un aviso de prueba.' : '✓ Activados (el aviso de prueba no salió: si no llegan, apagá y prendé).');
+    } catch (e) { pinta('⚠️ ' + (e.message || e)); }
+    redibujar();
+}
+// Si el permiso se quitó o la suscripción se perdió, que no diga "activado" de mentira
+async function avRevisar() {
+    if (avModo() === 'off') return;
+    const sub = await avSub();
+    if (!sub) { localStorage.setItem(AV_LS, 'off'); AV_MSG = 'Los avisos se desactivaron en este equipo (permiso quitado): volvé a elegir un modo.'; }
+}
+// numerito en el ícono de la app: sin leer + preguntas sin responder
+function ponerNumerito(n) {
+    try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch (e) {}
+}
+
 function abrirFiltros() {
     const o = document.createElement('div');
     o.className = 'conf';
@@ -1138,6 +1211,9 @@ function abrirFiltros() {
             `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
             `<h6>Ajustes · Apariencia</h6><div class="chips">` +
             [['oscuro', '🌙 Modo nocturno'], ['claro', '☀️ Modo diurno']].map(([v, t]) => `<button class="chipf ${temaActual() === v ? 'on' : ''}" data-tema="${v}">${t}</button>`).join('') + `</div>` +
+            `<h6>🔔 Avisos en este equipo</h6><div class="chips">` +
+            AV_MODOS.map(([v, t]) => `<button class="chipf ${avModo() === v ? 'on' : ''}" data-avmodo="${v}">${t}</button>`).join('') + `</div>` +
+            `<div class="av-msg" id="avMsg">${esc(AV_MSG)}</div>` +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
@@ -1146,6 +1222,8 @@ function abrirFiltros() {
     o.onclick = e => {
         const ch = e.target.closest('[data-g]');
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
+        const am = e.target.closest('[data-avmodo]');
+        if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
         const tm = e.target.closest('[data-tema]');
         if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
         const ct = e.target.closest('[data-cta]');
@@ -1196,6 +1274,7 @@ function pintar() {
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
+    ponerNumerito(Object.values(convs.leer()).filter(esSinLeer).length + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
     $('nFil').textContent = nAct || '';
@@ -2948,7 +3027,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z5';
+const APP_VER = '2026-12-06z6';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
@@ -2977,7 +3056,12 @@ setInterval(async () => {
     cargarMensajes(true);
     pregDeFondo();
 })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // tocaste un aviso con la app abierta → traer lo nuevo
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'aviso-tocado') { try { cargarMensajes(); cargarPreguntas(); } catch (er) {} } });
+}
+avRevisar().catch(() => {});
 </script>
 </body>
 </html>

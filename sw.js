@@ -1,7 +1,7 @@
 // Mikra Mensajes — service worker (para instalarla como app)
 // La página SIEMPRE se baja de internet (así nunca queda una versión vieja);
 // la copia guardada se usa solo si no hay conexión. ML y la nube (workers.dev) no se tocan.
-const CACHE = 'mikra-mensajes-v1';
+const CACHE = 'mikra-mensajes-v2';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -14,6 +14,31 @@ self.addEventListener('activate', e => {
     caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// 🔔 Avisos (los manda mikra-historial: mensajes sin leer / preguntas sin responder).
+// d.n = cuántos hay pendientes → numerito en el ícono de la app (PC y celu, donde se pueda).
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : '' }; }
+  const tareas = [self.registration.showNotification(d.title || '💬 Mikra Mensajes', {
+    body: d.body || '', icon: 'icon-192.png', badge: 'badge-96.png',
+    tag: d.tag || 'mensajes', renotify: true, data: { url: d.url || './' },
+  })];
+  if (typeof d.n === 'number' && self.navigator && self.navigator.setAppBadge)
+    tareas.push((d.n ? self.navigator.setAppBadge(d.n) : self.navigator.clearAppBadge()).catch(() => {}));
+  event.waitUntil(Promise.all(tareas));
+});
+
+// Tocar el aviso → abre la app (o la trae al frente si ya estaba abierta) y recarga la lista
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
+    const w = ws.find(x => x.url.startsWith(self.registration.scope));
+    if (w) { w.postMessage({ tipo: 'aviso-tocado' }); return w.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });
 
 self.addEventListener('fetch', e => {
