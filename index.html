@@ -1170,7 +1170,7 @@ const histParaIA = d => d ? {
 async function sugerirIA(datos, nota) {
     // la IA piensa antes de escribir: 20–50 s (antes se cortaba a los 30 s y daba error)
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-sugerir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...datos, nota: nota || '' }) }, 110000);
+        body: JSON.stringify({ ...datos, nota: nota || '' }) }, 160000);
     const d = await r.json().catch(() => null);
     if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
     return d;
@@ -1180,7 +1180,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v5', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v6', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -1401,7 +1401,7 @@ async function casoPregunta(q) {
     const por = {};
     (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
     const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it).catch(() => null)]);
-    return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
+    return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), qid: String(q.id), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
         zona_del_que_pregunta: zonaUsuario(q.usuario) || 'no se sabe',
         otras_preguntas_suyas_ahora: anteriores,
         publicacion: { titulo: it.titulo, precio: it.precio, ficha: it.ficha, envio_gratis: it.envio_gratis,
@@ -2176,7 +2176,7 @@ $('btnRef').onclick = () => {
 };
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-05b';
+const APP_VER = '2026-12-05c';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
