@@ -907,6 +907,8 @@ const convs = {
 const tCliente = c => c.ult ? (new Date(c.ult.fechaCliente || c.ult.fecha).getTime() || 0) : 0;
 function esSinLeer(c) {
     if (c.manual) return true;                                // "Dejar sin leer"
+    // sincronizado: si en ML ya figura leída (la abriste en la PC, en el celu o en ML), no es Sin leer en ningún equipo
+    if (typeof ML_NOLEIDAS !== 'undefined' && ML_NOLEIDAS && !ML_NOLEIDAS.has(kConv(c))) return false;
     const u = c.ult; if (!u) return !!c.n;                    // todavía cargando: lo que dice ML
     if (u.yo || u.respondido) return false;
     return tCliente(c) > Math.max(c.visto || 0, convs.desde());
@@ -1198,7 +1200,7 @@ async function avRevisar() {
 }
 // numerito en el ícono de la app = lo mismo que avisa: conversaciones NO LEÍDAS EN ML + preguntas sin responder.
 // (no el "Sin leer" de este equipo: si la leíste en el celu o en ML, acá quedaba el 1 clavado)
-let ML_NOLEIDAS = null;            // Set "Cuenta|venta" según /messages/unread (null = todavía no se sabe)
+var ML_NOLEIDAS = null;            // Set "Cuenta|venta" según /messages/unread (null = todavía no se sabe)
 // Solo se toca el ícono si el número CAMBIA: en Windows, borrar el numerito hace que Chrome ponga la foto del perfil.
 // El último número puesto se anota en caches ('mm-badge'), donde también lo anota el sw.js al llegar un aviso.
 async function ponerNumerito(n) {
@@ -3039,7 +3041,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z10';
+const APP_VER = '2026-12-06z11';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
