@@ -433,6 +433,8 @@
         .ia-esp small { color: var(--muted-2); font-size: 12px; }
         .ia-esp .chispa { position: absolute; font-size: 12px; pointer-events: none; animation: chispa 1.6s ease-out forwards; }
         @keyframes chispa { from { opacity: 1; transform: translate(0, 0) scale(.6); } to { opacity: 0; transform: translate(var(--dx), -26px) scale(1.2); } }
+        .marcar-resp { width: 100%; height: 40px; margin-top: 8px; font-weight: 700; color: var(--green, #4caf50); border-color: rgba(76,175,80,.45); }
+        .marcar-resp.hecho { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); font-weight: 400; }
         .preg-stock { margin: 6px 0 4px; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 8px 10px; }
         .preg-stock h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); margin: 0 0 6px; font-weight: 700; }
         .preg-stock .ps { display: inline-flex; gap: 6px; align-items: baseline; margin: 0 6px 6px 0; padding: 5px 9px; border-radius: 9px;
@@ -942,7 +944,33 @@ async function archivar(cuenta, venta, arch) {
 // Orden de las listas: el último mensaje (de quien sea) más arriba
 const tUlt = c => Math.max(c.t || 0, (c.ult && new Date(c.ult.fecha).getTime()) || 0);
 // con reclamo abierto, devolución o la charla bloqueada por ML no se puede escribir → nunca "Sin responder"
-const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && c.rec !== 'abierto');
+const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && c.rec !== 'abierto' && !marcadaResp(c));
+// ✓ "Marcar como respondida" (ej. "gracias, genial"): deja de ser Sin responder hasta que el cliente vuelva a escribir.
+// Se guarda la fecha del último mensaje del cliente que cubre; compartido por la nube como el archivo.
+function respDe(c) {
+    const n = archNube()[kConv(c)];
+    return n && (n.rt || 0) > (c.respT || 0) ? n.resp : c.resp;
+}
+const marcadaResp = c => { const r = respDe(c); return !!r && tCliente(c) <= r; };
+async function marcarResp(cuenta, venta, resp) {
+    convs.poner({ cuenta, venta, resp, respT: Date.now() });
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ k: `${cuenta}|${venta}`, resp }) }, 15000);
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'error');
+        const o = archNube(); o[`${cuenta}|${venta}`] = { ...(o[`${cuenta}|${venta}`] || {}), resp, rt: j.rt }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+        convs.poner({ cuenta, venta, respT: j.rt });
+    } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
+}
+// botón debajo de lo que sugiere Claude, solo si la charla abierta está "Sin responder"
+function ponerMarcarResp(out) {
+    const c = ABIERTA && convs.leer()[ABIERTA], box = out.querySelector('.ia');
+    if (!c || !box || !c.ult || c.ult.yo || c.ult.respondido) return;
+    box.insertAdjacentHTML('beforeend', marcadaResp(c)
+        ? `<button class="btn2 marcar-resp hecho" data-desmarcarresp>✓ Marcada como respondida · deshacer</button>`
+        : `<button class="btn2 marcar-resp" data-marcarresp>✓ Marcar como respondida</button>`);
+}
 
 // Lo que muestra la tarjeta: el último mensaje DEL CLIENTE (y si después le respondimos)
 // ✓ = enviado · ✓✓ celeste = lo leyó (como WhatsApp)
@@ -2121,7 +2149,7 @@ async function correrIA(datosFn, txt, key) {
             (d.aprendi ? `<div class="aprendi">📘 ${esc(d.aprendi)}` +
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
             `</div>`;
-        refrescarAcc(); verTutorial();
+        ponerMarcarResp(out); refrescarAcc(); verTutorial();
         // Mantener apretada = modo combinar; ahí cada toque marca/desmarca
         const sel = new Set(); let modo = false, largo = false, tm = null, x0 = 0, y0 = 0;
         const barra = out.querySelector('.ia-comb'), bComb = out.querySelector('[data-combinar]');
@@ -2527,6 +2555,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('[data-arch]')) { archivar(cuenta, venta, Date.now()); toast('🗄 Archivada · vuelve si te escribe de nuevo'); return history.back(); }
         if (t.closest('[data-desarch]')) { archivar(cuenta, venta, 0); toast('↩ Vuelve a Recientes'); return history.back(); }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
+        if (t.closest('[data-marcarresp]')) {
+            const c = convs.leer()[`${cuenta}|${venta}`] || {};
+            marcarResp(cuenta, venta, tCliente(c) || Date.now()); toast('✓ Marcada como respondida · vuelve si te escribe de nuevo'); return history.back();
+        }
+        if (t.closest('[data-desmarcarresp]')) { marcarResp(cuenta, venta, 0); toast('↩ Vuelve a Sin responder'); return history.back(); }
         if (t.closest('#pubBtn')) {
             const skus = [...new Set([...arts.map(a => a.sku), ...info.orders.flatMap(o => (o.order_items || []).map(x => String((x.item || {}).seller_sku || '')))].filter(Boolean))];
             const l = await elegirPublicacion(cuenta, { skus, ayuda: 'Lo que compró' });
@@ -2706,7 +2739,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06u';
+const APP_VER = '2026-12-06v';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
