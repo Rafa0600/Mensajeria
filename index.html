@@ -2689,6 +2689,18 @@ function sugerirLleva(g, deja, textos) {
     return e && e.sku !== deja.sku && (ts.length === 1 || cs.length === 1) ? e.sku : '';
 }
 const descVar = (e, q) => `${e.titulo || e.n} ${e.color || e.c || ''} T: ${e.talle || e.t || ''}`.replace(/\s+/g, ' ').trim() + (q > 1 ? ` ×${q}` : '');
+// Nota corta: solo lo que cambia. "✅ CAMBIO HECHO · Short Dama Liso Negro: ❌ M ➜ ✅ L"
+function notaCambio(d, ll, q) {
+    const A = { n: d.n || d.titulo, c: d.c ?? d.color ?? '', t: d.t ?? d.talle ?? '' }, B = { n: ll.titulo || ll.n, c: ll.color ?? ll.c ?? '', t: ll.talle ?? ll.t ?? '' };
+    const j = (...x) => x.filter(Boolean).join(' ');
+    let tx;
+    if (A.n !== B.n) tx = `❌ ${j(A.n, A.c, A.t)} ➜ ✅ ${j(B.n, B.c, B.t)}`;
+    else if (A.c === B.c) tx = `${j(A.n, A.c)}: ❌ ${A.t} ➜ ✅ ${B.t}`;
+    else if (A.t === B.t) tx = `${A.n}${A.t ? ' T: ' + A.t : ''}: ❌ ${A.c} ➜ ✅ ${B.c}`;
+    else tx = `${A.n}: ❌ ${j(A.c, A.t)} ➜ ✅ ${j(B.c, B.t)}`;
+    return `✅ CAMBIO HECHO · ${tx}${q > 1 ? ' ×' + q : ''}`;
+}
+const esNotaCambio = t => /^(🔁|✅) CAMBIO/.test(String(t || ''));
 async function postStock(items) {
     const r = await fetchConClave(`${ECOMM_PROXY}/bulk-update-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) });
     let d = null; try { d = await r.json(); } catch (e) {}
@@ -2702,7 +2714,7 @@ async function cambioRegistrado(cuenta, venta, orders) {
     if (CAMBIO_REG.get(k)) return CAMBIO_REG.get(k);
     const cta = ctaDe(cuenta);
     const ns = await Promise.all((orders || []).slice(0, 10).map(o => mlGet(cta, `/api/orders/${o.id}/notes`).catch(() => null)));
-    const n = ns.flatMap(x => (x && x[0] && x[0].results) || []).find(x => String(x.note || '').startsWith('🔁 CAMBIO'));
+    const n = ns.flatMap(x => (x && x[0] && x[0].results) || []).find(x => esNotaCambio(x.note));
     if (n) CAMBIO_REG.set(k, n.note);
     return n ? n.note : '';
 }
@@ -2785,15 +2797,15 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders }) {
                 }
                 // 3) nota en la venta
                 if (S.nota) {
-                    const texto = `🔁 CAMBIO · DEJA: ${descVar(d, cant())} · LLEVA: ${descVar(ll2, cant())}`;
+                    const texto = notaCambio(d, ll2, cant());
                     const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto }) });
+                        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }) });
                     let j = null; try { j = await r.json(); } catch (x) {}
                     if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
                     paso('✓ Nota puesta en la venta');
                 }
                 S.hecho = true; btn.textContent = '✅ Listo'; toast('✅ Cambio registrado');
-                CAMBIO_REG.set(`${cuenta}|${venta}`, `🔁 CAMBIO · DEJA: ${descVar(d, cant())} · LLEVA: ${descVar(ll2, cant())}`);
+                CAMBIO_REG.set(`${cuenta}|${venta}`, notaCambio(d, ll2, cant()));
                 const bt = $('cpreBtn'); if (bt) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); }
                 setTimeout(() => o.remove(), 2500);
             } catch (err) {
@@ -2900,7 +2912,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06y';
+const APP_VER = '2026-12-06z';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
