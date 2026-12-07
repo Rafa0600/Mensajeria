@@ -1325,7 +1325,9 @@ function pintar() {
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
     if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
         : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
-        : TAB === 'sinleer' ? '<div class="vacio"><big>✅</big>No hay mensajes sin leer.<br><button class="btn2" data-irrecientes style="margin-top:14px;height:40px;padding:0 16px">🕘 Ver recientes</button></div>'
+        : TAB === 'sinleer' ? ((n => `<div class="vacio"><big>✅</big>No hay mensajes sin leer.<br>` +
+            (n ? `<button class="btn2" data-irsinresp style="margin-top:14px;height:40px;padding:0 16px;color:var(--orange);font-weight:800">💬 Ver sin responder (${n})</button><br>` : '') +
+            `<button class="btn2" data-irrecientes style="margin-top:10px;height:40px;padding:0 16px">🕘 Ver recientes</button></div>`)(todas.filter(c => faltaResp(c) && !esArchivada(c)).length))
         : '<div class="vacio"><big>🕘</big>Acá quedan las conversaciones ya leídas.</div>';
     else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
@@ -3212,6 +3214,7 @@ $('main').addEventListener('click', e => {
     if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     if (e.target.closest('[data-respondidas]')) return verRespondidas();
+    if (e.target.closest('[data-irsinresp]')) { FIL.resp = 'falta'; guardarFil(); TAB = 'recientes'; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-irrecientes]')) { const t = document.querySelector('.tab[data-t="recientes"]'); if (t) t.click(); return window.scrollTo(0, 0); }
     const fq = e.target.closest('[data-quitar]');
     if (fq) { FIL[fq.dataset.quitar] = ''; guardarFil(); return pintar(); }
@@ -3263,7 +3266,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z18';
+const APP_VER = '2026-12-06z19';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
