@@ -1032,7 +1032,8 @@ const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]
 const pasaQF = (...textos) => !QF || textos.some(t => sinAcento(t).includes(QF));
 let VER_VIEJAS = false;
 const PREG_DIAS = 15;
-let PREG = [], PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
+const PREG_LS = 'mensajes_preg_v1';
+let PREG = (() => { try { return JSON.parse(localStorage.getItem(PREG_LS) || '[]'); } catch (e) { return []; } })(), PREG_CARGANDO = false, PREG_ERR = '', PREG_FALTA_APP = false, PREG_T = 0;
 const RT = new Map();              // "Cuenta|venta" → { r: mensajes, info: venta, iaKey } (solo en memoria)
 let CARGANDO = false, ERRORES = [], ULT_COMPLETO = 0;
 let APP_ML = null;                 // estado de la app "Mikra Mensajes" (para responder)
@@ -1076,7 +1077,7 @@ async function cargarMensajes(completo) {
             });
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
-    if (!ERRORES.length) ML_NOLEIDAS = new Set(enML.keys());
+    if (!ERRORES.length) { ML_NOLEIDAS = new Set(enML.keys()); guardarNoLeidas(); }
     const o = convs.leer();
     enML.forEach((x, k) => { o[k] = { ...(o[k] || { cuenta: x.cuenta, venta: x.venta, visto: 0, t: Date.now() }), n: x.n }; });
     for (const k in o) if (!enML.has(k) && !ERRORES.includes(o[k].cuenta)) o[k].n = 0;
@@ -1208,7 +1209,8 @@ async function avRevisar() {
 }
 // numerito en el ícono de la app = lo mismo que avisa: conversaciones NO LEÍDAS EN ML + preguntas sin responder.
 // (no el "Sin leer" de este equipo: si la leíste en el celu o en ML, acá quedaba el 1 clavado)
-var ML_NOLEIDAS = null;            // Set "Cuenta|venta" según /messages/unread (null = todavía no se sabe)
+var ML_NOLEIDAS = (() => { try { const a = JSON.parse(localStorage.getItem('mensajes_ml_noleidas_v1') || 'null'); return Array.isArray(a) ? new Set(a) : null; } catch (e) { return null; } })();   // Set "Cuenta|venta" según /messages/unread (última conocida)
+const guardarNoLeidas = () => { try { if (ML_NOLEIDAS) localStorage.setItem('mensajes_ml_noleidas_v1', JSON.stringify([...ML_NOLEIDAS])); } catch (e) {} };
 // Solo se toca el ícono si el número CAMBIA: en Windows, borrar el numerito hace que Chrome ponga la foto del perfil.
 // El último número puesto se anota en caches ('mm-badge'), donde también lo anota el sw.js al llegar un aviso.
 async function ponerNumerito(n) {
@@ -1288,6 +1290,9 @@ function tarjeta(c, sinleer) {
 }
 function pintar() {
     const m = $('main');
+    if (FIL.resp === 'falta' && TAB === 'sinleer') {         // "Falta responder" va siempre con Recientes
+        TAB = 'recientes'; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.t === TAB));
+    }
     // Con reclamo ABIERTO no se muestran (ML no deja escribir): solo con el filtro "Con reclamo" o buscando
     const pasa = c => (!FILTRO || c.cuenta === FILTRO) && (c.rec !== 'abierto' || FIL.rec || QF);
     const todas = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
@@ -1435,7 +1440,10 @@ async function cargarPreguntas() {
             (d.preguntas || []).forEach(q => todas.push({ ...q, cuenta: cta.nombre }));
         } catch (e) { errores.push(cta.nombre); if (/Sin clave/.test(e.message || '')) break; }
     }
-    PREG = todas.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    // si una cuenta no respondió, se dejan sus preguntas de antes (que no desaparezcan de golpe)
+    const viejasDe = PREG.filter(q => errores.includes(q.cuenta));
+    PREG = [...todas, ...viejasDe].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    try { localStorage.setItem(PREG_LS, JSON.stringify(PREG.map(({ ia, ...q }) => q))); } catch (e) {}
     // las que la nube ya preparó quedan listas para abrir al instante
     PREG.forEach(q => { if (q.ia && q.ia.d && !iaCache.get('preg|' + q.id)) iaCache.poner('preg|' + q.id, q.ia.d, q.ia.caso); });
     PREG_FALTA_APP = faltaApp && !todas.length;
@@ -1535,7 +1543,7 @@ function pintarPreguntas() {
     const limite = Date.now() - PREG_DIAS * 86400000;
     const todas = PREG.filter(pasa), viejas = todas.filter(q => new Date(q.fecha).getTime() < limite);
     const l = VER_VIEJAS ? todas : todas.filter(q => new Date(q.fecha).getTime() >= limite);
-    if (!l.length) html += PREG_CARGANDO ? '<div class="cargando">Buscando preguntas sin responder…</div>'
+    if (!l.length) html += PREG_CARGANDO && !PREG_T ? '<div class="cargando">Buscando preguntas sin responder…</div>'
         : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.<br><button class="btn2" data-respondidas style="margin-top:14px;height:40px;padding:0 16px">💬 Ver últimas respuestas</button></div>');
     html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
         `<div class="cv-top"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
@@ -2634,7 +2642,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
-    if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) pintar();
+    if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) { guardarNoLeidas(); pintar(); }
     // aunque hayas salido antes de que cargue: queda guardado el último mensaje real (si no, seguía "Sin responder")
     if (ABIERTA !== `${cuenta}|${venta}`) {
         const u = r.msgs[r.msgs.length - 1];
@@ -3224,6 +3232,7 @@ document.querySelectorAll('.sec').forEach(b => b.onclick = () => {
 });
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     TAB = b.dataset.t;
+    if (TAB === 'sinleer' && FIL.resp === 'falta') { FIL.resp = ''; guardarFil(); }      // Sin leer = sin ese filtro
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
     pintar();
 });
@@ -3254,7 +3263,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z17';
+const APP_VER = '2026-12-06z18';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
