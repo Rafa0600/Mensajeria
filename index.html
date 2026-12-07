@@ -1064,12 +1064,36 @@ async function revisar(c, completo) {
     RT.set(k, { r: m, info, iaKey: claveMsj(c.cuenta, c.venta, m.msgs) });
 }
 // completo = también revisa las conversaciones de los últimos 10 días (por si el cliente volvió a escribir)
+// Charlas compartidas en la nube (mikra-historial): las que algún equipo (o el aviso de cada minuto) vio SIN LEER.
+// Así el celu se entera de una charla que se leyó en la PC antes de que él llegara a verla (y viceversa).
+const claveHist = () => (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
+async function convsNube() {
+    const cl = claveHist(); if (!cl) return null;
+    try {
+        const d = await fetchT(`${HIST_URL}/api/msg/convs?desde=${Date.now() - 10 * 864e5}`, { cache: 'no-store', headers: { 'X-Clave': cl } }, 10000).then(r => r.json());
+        return d && d.ok ? d.convs || [] : null;
+    } catch (e) { return null; }
+}
+function avisarNube(l) {
+    const cl = claveHist(); if (!cl || !l.length) return;
+    fetchT(`${HIST_URL}/api/msg/convs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clave': cl },
+        body: JSON.stringify({ convs: l }) }, 10000).catch(() => {});
+}
+let OTRA_VUELTA = null;
 async function cargarMensajes(completo) {
-    if (CARGANDO) return;
-    cargarCambiosHechos().then(() => { try { pintar(); } catch (e) {} });
+    if (CARGANDO) { OTRA_VUELTA = !!(OTRA_VUELTA || completo); return; }     // ↻ mientras carga: se repite al terminar
     CARGANDO = true; $('btnRef').classList.add('girando');
+    try { await cargarMensajes_(completo); }
+    finally {
+        CARGANDO = false; $('btnRef').classList.remove('girando');
+        if (OTRA_VUELTA !== null) { const c = OTRA_VUELTA; OTRA_VUELTA = null; setTimeout(() => cargarMensajes(c), 50); }
+    }
+}
+async function cargarMensajes_(completo) {
+    cargarCambiosHechos().then(() => { try { pintar(); } catch (e) {} });
     ERRORES = [];
     const enML = new Map();
+    const pNube = convsNube();
     await Promise.all(CUENTAS.map(async cta => {
         try {
             const d = await mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`);
@@ -1080,10 +1104,19 @@ async function cargarMensajes(completo) {
             });
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
+    // las que este equipo ve sin leer y antes no → a la nube (para el otro equipo)
+    avisarNube([...enML.values()].filter(x => !(ML_NOLEIDAS && ML_NOLEIDAS.has(`${x.cuenta}|${x.venta}`)) || !(convs.leer()[`${x.cuenta}|${x.venta}`] || {}).nubeT)
+        .map(x => ({ cuenta: x.cuenta, venta: x.venta, t: Date.now() })));
     if (!ERRORES.length) { ML_NOLEIDAS = new Set(enML.keys()); guardarNoLeidas(); }
     const o = convs.leer();
     enML.forEach((x, k) => { o[k] = { ...(o[k] || { cuenta: x.cuenta, venta: x.venta, visto: 0, t: Date.now() }), n: x.n }; });
     for (const k in o) if (!enML.has(k) && !ERRORES.includes(o[k].cuenta)) o[k].n = 0;
+    // nube: charlas que este equipo no conocía, o con actividad nueva desde la última vez que se miraron
+    ((await pNube) || []).forEach(x => {
+        const k = `${x.cuenta}|${x.venta}`;
+        if (!o[k]) o[k] = { cuenta: x.cuenta, venta: String(x.venta), visto: 0, t: x.t, n: 0 };
+        o[k].nubeT = Math.max(o[k].nubeT || 0, x.t);
+    });
     convs.guardar(o);
     pintar();
     if (completo) ULT_COMPLETO = Date.now();
@@ -1092,8 +1125,10 @@ async function cargarMensajes(completo) {
     // y en la vuelta completa las de los últimos 10 días. Primero las importantes (antes se cortaba en 45 por fecha
     // y una vieja "Sin responder" nunca se actualizaba).
     const prio = c => (enML.has(kConv(c)) ? 4 : 0) + (faltaResp(c) ? 2 : 0) + (!c.ult || c.manual ? 1 : 0);
-    const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || (completo && ((c.t || 0) >= lim || (faltaResp(c) && (c.t || 0) >= Date.now() - 30 * 86400000))))
-        .sort((a, b) => prio(b) - prio(a) || (b.t || 0) - (a.t || 0)).slice(0, 70);
+    const nubeNueva = c => (c.nubeT || 0) > (c.nubeRev || 0);
+    const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || nubeNueva(c) || (completo && ((c.t || 0) >= lim || (faltaResp(c) && (c.t || 0) >= Date.now() - 30 * 86400000))))
+        .sort((a, b) => prio(b) - prio(a) || (nubeNueva(b) - nubeNueva(a)) || (b.t || 0) - (a.t || 0)).slice(0, 70);
+    { const o2 = convs.leer(); rev.forEach(c => { const x = o2[kConv(c)]; if (x && x.nubeT) x.nubeRev = x.nubeT; }); convs.guardar(o2); }
     let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
         while (i < rev.length) {
@@ -1102,7 +1137,7 @@ async function cargarMensajes(completo) {
             if (!ABIERTA) pintar();
         }
     }));
-    CARGANDO = false; $('btnRef').classList.remove('girando');
+    CARGANDO = false;            // (para que pintar no diga "Buscando…"; el finally lo vuelve a dejar igual)
     pintar();
     // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
     Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
@@ -3396,7 +3431,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z26';
+const APP_VER = '2026-12-07z27';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
@@ -3409,6 +3444,18 @@ document.addEventListener('visibilitychange', async () => {
 setInterval(() => document.querySelectorAll('[data-hace]').forEach(el => {
     const h = hace(el.dataset.hace); el.textContent = el.classList.contains('cv-hace') ? ' · ' + h : h;
 }), 30000);
+let _firmaRapida = '';
+setInterval(async () => {
+    if (document.visibilityState !== 'visible' || ABIERTA || CARGANDO || SECCION !== 'mensajes') return;
+    try {
+        const [u, n] = await Promise.all([
+            Promise.all(CUENTAS.map(cta => mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`).then(d => (d && d.results || []).map(r => cta.nombre + r.resource + ':' + (r.count || 1)).join()))),
+            convsNube()]);
+        const firma = u.join('|') + '#' + (n || []).map(x => x.cuenta + x.venta + ':' + x.t).join();
+        if (_firmaRapida && firma !== _firmaRapida && !CARGANDO && !ABIERTA) cargarMensajes(false);
+        _firmaRapida = firma;
+    } catch (e) {}
+}, 25000);
 setInterval(async () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
     if (await versionNueva() && !ABIERTA) return location.reload();      // hay versión nueva: se actualiza sola
