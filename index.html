@@ -444,6 +444,7 @@
         .cpre-it { display: flex; gap: 10px; align-items: center; text-align: left; padding: 6px 8px; border-radius: 12px; border: 1px solid var(--border, rgba(127,127,160,.3)); background: none; color: var(--text); }
         .cpre-it.on { border-color: var(--yellow); background: rgba(255,230,0,.08); }
         .cpre-it.listo small { color: #4caf50; font-weight: 700; }
+        .cpre-it .cpre-u { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 8px; background: rgba(127,127,160,.18); margin-left: 4px; }
         .cpre-imp { margin: 4px 0 8px; padding: 7px 10px; border-radius: 10px; font-size: 13px; background: color-mix(in srgb, var(--orange) 15%, transparent); border: 1px solid var(--orange); }
         .cpre-btn.pide { background: rgba(76,175,80,.14); animation: pidePulso 1.6s ease-in-out 3; }
         @keyframes pidePulso { 50% { box-shadow: 0 0 0 4px rgba(76,175,80,.25); } }
@@ -2968,28 +2969,65 @@ function lev1(a, b) {
     }
     return dif + (a.length - i) + (b.length - j) <= 1;
 }
+// raíz sin género/plural: "negras"/"negro" → "negr", "blancas" → "blanc"
+const raizCol = w => w.replace(/(es|as|os|s)$/, '').replace(/[ao]$/, '');
+const palIgual = (x, w) => x === w || raizCol(x) === raizCol(w) || (w.length >= 4 && lev1(x, w));
 function colorNombrado(c, palabras) {
     const ws = nrmPal(c).trim().split(' ').filter(Boolean);
-    return ws.length && ws.every(w => palabras.some(x => x === w || (w.length >= 4 && lev1(x, w))));
+    return ws.length && ws.every(w => palabras.some(x => palIgual(x, w)));
+}
+// Cuántas de ese color: "1 blanco", "una negra", "dos negras", "2 negro" (sin número = null)
+const NUMS = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
+function cantColor(c, palabras) {
+    const ws = nrmPal(c).trim().split(' ').filter(Boolean);
+    for (let i = 0; i < palabras.length; i++) {
+        if (!palIgual(palabras[i], ws[0])) continue;
+        if (ws.slice(1).some((w, j) => !palabras[i + 1 + j] || !palIgual(palabras[i + 1 + j], w))) continue;
+        for (const p of [palabras[i - 1], palabras[i - 2]]) {          // "1 blanco" · "2 de negro"
+            if (p == null) break;
+            if (/^[1-9]$/.test(p)) return +p;
+            if (NUMS[p]) return NUMS[p];
+            if (p !== 'de' && p !== 'en' && p !== 'color') break;
+        }
+    }
+    return null;
 }
 // Qué lleva cada prenda según la charla. Ej. compró Negro XL + Azul Marino XL, pide "los dos en 2XL" y "Verde oliva":
 // Negro → Negro 2XL (su color lo nombró) · Azul Marino → Verde Olvia 2XL (el color nuevo que nombró)
+// opc = UNIDADES (una prenda ×2 viene partida en 2), así "1 blanco y 1 negro" cambia solo una.
+// Se lee del mensaje MÁS NUEVO hacia atrás: el primero que nombra colores del artículo manda
+// ("Sí, te enviamos 1 blanco y 1 negro" pisa al "natural o beige" de antes).
 function sugerirLlevas(opc, textos) {
-    const out = {}, tx = (textos || []).join(' . '), palabras = nrmPal(tx).trim().split(' ');
+    const out = {}, txs = (textos || []).filter(t => String(t || '').trim());
+    const pal = t => nrmPal(t).trim().split(' ');
     [...new Set(opc.map(a => a.n))].forEach(n => {
         const g = grillaDe(n), idx = opc.map((a, i) => i).filter(i => opc[i].n === n);
-        const ts = nombrados(g, tx).ts, cs = g.colores.filter(c => colorNombrado(c, palabras));
-        const libres = cs.filter(c => !idx.some(i => opc[i].c === c));
+        let tx = '', cs = [];
+        for (let j = txs.length - 1; j >= 0; j--) {
+            const c = g.colores.filter(x => colorNombrado(x, pal(txs[j])));
+            if (c.length) { tx = txs[j]; cs = c; break; }
+        }
+        let ts = nombrados(g, tx).ts;
+        if (!ts.length) ts = nombrados(g, txs.join(' . ')).ts;
         const num = e => { if (!e) return -1; const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
         const talleDe = a => { const tsI = ts.filter(t => t !== a.t); return tsI.length === 1 ? tsI[0] : a.t; };
-        // el color nuevo va primero a la prenda que en el talle nuevo NO tiene stock de su color
-        idx.slice().sort((x, y) => num(g.celda(opc[x].c, talleDe(opc[x]))) - num(g.celda(opc[y].c, talleDe(opc[y])))).forEach(i => {
-            const a = opc[i], t = talleDe(a);
-            let c = a.c;
-            if (!cs.includes(a.c)) { if (idx.length > 1 ? libres.length : libres.length === 1) c = libres.shift(); }
-            const e = g.celda(c, t);
-            if (e && e.sku !== a.sku) out[i] = e.sku;
+        // bolsa de colores pedidos, con cantidad si la dijo ("2 negras" = 2 veces Negro)
+        const bolsa = [];
+        cs.forEach(c => { const q = cantColor(c, pal(tx)) || 1; for (let i = 0; i < q; i++) bolsa.push(c); });
+        const usar = c => { const p = bolsa.indexOf(c); if (p >= 0) bolsa.splice(p, 1); return p >= 0; };
+        // 1) las unidades cuyo color pidió se quedan con su color (una por cada vez que lo pidió)
+        const fijo = {};
+        idx.forEach(i => { if (usar(opc[i].c)) fijo[i] = opc[i].c; });
+        // 2) el resto toma los colores nuevos; primero la que en el talle nuevo NO tiene stock de su color
+        const resto = idx.filter(i => !(i in fijo)).sort((x, y) => num(g.celda(opc[x].c, talleDe(opc[x]))) - num(g.celda(opc[y].c, talleDe(opc[y]))));
+        const nuevos = bolsa.filter(c => !idx.some(i => opc[i].c === c && !(i in fijo)));
+        resto.forEach(i => {
+            let c = opc[i].c;
+            if (nuevos.length) c = nuevos.shift();
+            else if (cs.length === 1 && !idx.some(k => opc[k].c === cs[0])) c = cs[0];      // "las dos en negro"
+            fijo[i] = c;
         });
+        idx.forEach(i => { const e = g.celda(fijo[i], talleDe(opc[i])); if (e && e.sku !== opc[i].sku) out[i] = e.sku; });
     });
     return out;
 }
@@ -3045,8 +3083,13 @@ function ticketCambioHTML({ cuenta, venta, nick, nombre, ship }, P) {
 async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick, nombre }) {
     const reg = await cambioRegistrado(cuenta, venta, orders).catch(() => '');
     if (reg) return verRegistrado(reg);
-    const opc = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
-    if (!opc.length) return toast('No encontré lo que compró en el catálogo');
+    const base = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
+    if (!base.length) return toast('No encontré lo que compró en el catálogo');
+    // cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
+    const opc = [];
+    base.forEach(a => { const q = Number(a.q) || 1;
+        if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
+        else opc.push(Object.assign({}, a, { q })); });
     const impresa = !sinImprimir(ship);
     const S = { k: 0, ll: sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set() };
     { const p = Object.keys(S.ll); if (p.length) S.k = +p[0]; }
@@ -3055,16 +3098,24 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
     const stk = sku => { const v = ECOM_VIVO.get(sku); return v ? v[1] : null; };
     const cuenta2 = (sku, signo, q) => { const n = stk(sku); return n == null ? '<span class="cpre-n">Ecom …</span>'
         : `<span class="cpre-n">Ecom <b>${n}</b> → <b>${n + signo * q}</b> <i>(${signo > 0 ? '+' : '−'}${q})</i></span>`; };
-    const pares = () => Object.entries(S.ll).filter(([k, s]) => s && CAT.bySku[s] && s !== opc[+k].sku).map(([k, s]) => ({ k: +k, d: opc[+k], ll: CAT.bySku[s], q: opc[+k].q }));
+    // cambios agrupados: misma prenda que deja + misma que lleva = 1 renglón con la cantidad sumada
+    const pares = () => {
+        const m = new Map();
+        Object.entries(S.ll).filter(([k, s]) => s && CAT.bySku[s] && s !== opc[+k].sku).forEach(([k, s]) => {
+            const d = opc[+k], key = d.sku + '>' + s;
+            if (m.has(key)) m.get(key).q += d.q; else m.set(key, { k: key, d, ll: CAT.bySku[s], q: d.q });
+        });
+        return [...m.values()];
+    };
     const clase = n => n == null ? 'nada' : n <= 0 ? 'cero' : n < 5 ? 'poco' : '';
     const pintar = () => {
         const d = deja(), g = grillaDe(d.n), sel = S.ll[S.k], P = pares();
         const cs = [d.c, ...g.colores.filter(c => c !== d.c)];
         o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">🔁 Cambio antes de enviar</b><button class="hdr-btn" data-x>✕</button></div>` +
             (impresa ? `<div class="cpre-imp">🖨 La etiqueta ya está impresa: el paquete puede estar armado, hay que cambiar la prenda adentro.</div>` : '') +
-            `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ' <small>tocá cada prenda y elegí qué lleva</small>' : ''}</div>` +
+            `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ` <small>${opc.some(a => a.uq) ? 'una tarjeta por unidad · ' : ''}tocá cada una y elegí qué lleva</small>` : ''}</div>` +
             `<div class="cpre-dejas">${opc.map((a, i) => { const l = S.ll[i] && CAT.bySku[S.ll[i]];
-                return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}</b>` +
+                return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}${a.uq ? ` <i class="cpre-u">${a.u} de ${a.uq}</i>` : ''}</b>` +
                     `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)}` : esc(a.n) + (opc.length > 1 ? ' · no cambia' : '')}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`; }).join('')}</div>` +
             `<div class="cpre-l">📥 Lleva${opc.length > 1 ? ` <b>${esc(d.c)} T: ${esc(d.t)}</b>` : ''} <small>tocá el talle/color · otra vez = no cambia · números = stock real de Ecom</small></div>` +
             `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
@@ -3266,7 +3317,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z19';
+const APP_VER = '2026-12-06z20';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
