@@ -173,6 +173,7 @@
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
         .cv-pie .tx { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .resp { font-size: 10.5px; font-weight: 700; color: var(--green); flex: none; }
+        .postergado { font-size: 11px; font-weight: 800; color: var(--orange); background: color-mix(in srgb, var(--orange) 16%, transparent); border: 1.5px solid var(--orange); padding: 1px 7px; border-radius: 6px; flex: none; }
         .est { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; flex: none; }
         .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
@@ -1689,6 +1690,22 @@ const esHabil = x => x.getDay() >= 1 && x.getDay() <= 5 && !feriadosAR(x.getFull
 // Día REAL de despacho según Mercado Libre (como _diaEntrega de resumen.html):
 // Flex → fecha de entrega de ML; Colecta → corte de ML (pay_before) si estuvo listo a tiempo, si no su día o el próximo hábil.
 function diaDespachoML(s) {
+    const dia = diaDespachoISO(s);
+    if (!dia) return diaDespacho(s.logistic_type);    // sin datos o atrasado → el próximo posible
+    return fechaTxt(dia);
+}
+// 📅 Despacho POSTERGADO: ML le dio una fecha más adelante que el próximo despacho normal
+// (publicación con días de preparación). Devuelve {iso, txt} o null.
+function despachoPostergado(s) {
+    if (!s || !['ready_to_ship', 'handling', 'pending'].includes(s.status)) return null;
+    const dia = diaDespachoISO(s); if (!dia) return null;
+    const a = arAhora(), corte = s.logistic_type === 'self_service' ? 14 : 15, x = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+    if (!(esHabil(x) && a.getHours() < corte)) { x.setDate(x.getDate() + 1); while (!esHabil(x)) x.setDate(x.getDate() + 1); }
+    if (dia <= isoLocal(x)) return null;
+    const [y, m, d] = dia.split('-').map(Number), f = new Date(y, m - 1, d);
+    return { iso: dia, txt: `${DIAS[f.getDay()]} ${d}/${m}` };
+}
+function diaDespachoISO(s) {
     const so = s.shipping_option || {}, h = s.status_history || {};
     const fecha = x => (String(x || '').match(/^\d{4}-\d{2}-\d{2}/) || [''])[0];
     const mins = x => { const m = String(x || '').match(/T(\d{2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : 0; };
@@ -1702,8 +1719,8 @@ function diaDespachoML(s) {
             else { const [y, mo, d] = fecha(rd).split('-').map(Number), x = new Date(y, mo - 1, d + 1); while (!esHabil(x)) x.setDate(x.getDate() + 1); dia = isoLocal(x); }
         } else if (rd) dia = fecha(rd);
     }
-    if (!dia || dia < isoLocal(arAhora())) return diaDespacho(s.logistic_type);    // sin datos o atrasado → el próximo posible
-    return fechaTxt(dia);
+    if (!dia || dia < isoLocal(arAhora())) return '';
+    return dia;
 }
 function diaDespacho(lt) {
     const a = arAhora(), corte = lt === 'self_service' ? 14 : 15, habil = esHabil;
@@ -1720,7 +1737,7 @@ function envioIA(s) {
     const ra = s.receiver_address || {};
     const e = { tipo: LOGISTICA_IA[s.logistic_type] || s.logistic_type || '', estado,
         destino: [(ra.city || {}).name, (ra.state || {}).name].filter(Boolean).join(', ') };
-    if (['ready_to_ship', 'handling', 'pending'].includes(s.status)) e.se_despacha = diaDespachoML(s);
+    if (['ready_to_ship', 'handling', 'pending'].includes(s.status)) { e.se_despacha = diaDespachoML(s); if (despachoPostergado(s)) e.despacho_postergado = true; }
     if (['ready_to_ship', 'handling', 'pending', 'shipped'].includes(s.status) && est)
         e[s.logistic_type === 'self_service' ? 'llega_estimado' : 'ml_estima_llegada'] = fechaTxt(est);
     if (hist.date_shipped) e.salio = fechaTxt(hist.date_shipped);
@@ -1755,7 +1772,9 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         // como la PC: si no preguntó por el envío, solo si salió o no (para saber si se puede cambiar algo)
         envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) }
             : envio.cambio_moto_se_hace ? { estado: envio.estado, tipo: envio.tipo, entregado: envio.entregado, cambio_moto_se_hace: envio.cambio_moto_se_hace }
-            : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '', ...(envio.se_despacha ? { se_despacha: envio.se_despacha } : {}) },
+            : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '',
+                // la fecha de despacho va, salvo que esté POSTERGADA (faltan días): si no preguntó, mejor no nombrarla
+                ...(envio.se_despacha && !despachoPostergado(info.ship) ? { se_despacha: envio.se_despacha } : {}) },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx) };
 }
@@ -2635,6 +2654,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
 
     const compra = `<details class="compra" open><summary><span class="comp-lbl">🛍 COMPRÓ${arts.length > 1 ? ` (${arts.reduce((n, a) => n + a.q, 0)})` : ''}</span>` +
         (tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : '') +
+        ((p => p ? `<span class="postergado" title="Mercado Libre le dio esta fecha de despacho (más adelante que lo normal)">📅 Despacha ${esc(p.txt)}</span>` : '')(despachoPostergado(info.ship))) +
         (zonaDe(info.ship) ? `<span class="zona dir" data-dir title="Tocá: dirección completa">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') +
@@ -3234,7 +3254,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z16';
+const APP_VER = '2026-12-06z17';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
