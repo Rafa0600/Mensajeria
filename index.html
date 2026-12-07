@@ -1066,6 +1066,7 @@ async function revisar(c, completo) {
 // completo = también revisa las conversaciones de los últimos 10 días (por si el cliente volvió a escribir)
 async function cargarMensajes(completo) {
     if (CARGANDO) return;
+    cargarCambiosHechos().then(() => { try { pintar(); } catch (e) {} });
     CARGANDO = true; $('btnRef').classList.add('girando');
     ERRORES = [];
     const enML = new Map();
@@ -1120,11 +1121,28 @@ const FIL_OPS = {
     adj: ['Fotos', [['', 'Todas'], ['1', '📷 Con fotos adjuntas']]],
     camb: ['Cambios', [['', 'Todas'], ['1', '🔁 Pidió cambio'], ['imp', '🔁 Pidió cambio · sin imprimir']]],
 };
+// v z26: "pidió cambio" no depende solo de palabras: también si la IA lo detectó o si el cambio ya se registró
+const CAMBIOS_HECHOS = new Set();   // "Cuenta|venta" con cambio registrado (worker /ml-cambios-pre)
+let _iaCambio = (() => { try { return JSON.parse(localStorage.getItem('ia_es_cambio') || '{}'); } catch (e) { return {}; } })();
+function marcarIaCambio(cuenta, venta, si) {
+    const k = `${cuenta}|${venta}`; if (!cuenta || !venta || !!_iaCambio[k] === si) return;
+    if (si) _iaCambio[k] = Date.now(); else delete _iaCambio[k];
+    const lim = Date.now() - 20 * 864e5; Object.keys(_iaCambio).forEach(x => { if (_iaCambio[x] < lim) delete _iaCambio[x]; });
+    try { localStorage.setItem('ia_es_cambio', JSON.stringify(_iaCambio)); } catch (e) {}
+    try { pintar(); } catch (e) {}
+}
+const pidioCambio = c => !!(c.pideCambio || CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) || _iaCambio[`${c.cuenta}|${c.venta}`]);
+async function cargarCambiosHechos() {
+    try {
+        const d = await fetchT(`${ECOMM_PROXY}/ml-cambios-pre`, { cache: 'no-store' }, 12000).then(r => r.json());
+        CAMBIOS_HECHOS.clear(); (d.cambios || []).forEach(x => CAMBIOS_HECHOS.add(`${x.cuenta}|${x.venta}`));
+    } catch (e) {}
+}
 function pasaFiltros(c) {
     const est = (c.est || {}).txt || '', tipo = c.tipo || {};
     if (FIL.rec && !c.rec) return false;
     if (FIL.adj && !c.fotosAdj) return false;
-    if (FIL.camb && !c.pideCambio) return false;
+    if (FIL.camb && !pidioCambio(c)) return false;
     if (FIL.camb === 'imp' && !c.sinImp) return false;
     if (FIL.tipo === 'flex' && tipo.cls !== 'flex') return false;
     if (FIL.tipo === 'colecta' && !/COLECTA/.test(tipo.txt || '')) return false;
@@ -1273,7 +1291,7 @@ function tarjeta(c, sinleer) {
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">✨ lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">✨ …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
-    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (c.pideCambio && c.sinImp ? `<span class="zona" style="color:#4caf50">🔁 cambio</span>` : '') +
+    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (pidioCambio(c) && c.sinImp ? `<span class="zona" style="color:#4caf50">${CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) ? '✅ cambio hecho' : '🔁 cambio'}</span>` : '') +
         (c.sinImp && niDe(c.cuenta, c.venta) && tCliente(c) <= niDe(c.cuenta, c.venta) ? `<span class="zona" title="Mensajes sin importancia">🙈</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
@@ -2300,6 +2318,7 @@ function chequeoStock(texto, caso) {
     });
     return [...vistos].filter(k => !hay.has(k));
 }
+let CONV_ABIERTA = null;            // { cuenta, venta } de la conversación abierta
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
 async function correrIA(datosFn, txt, key) {
@@ -2329,6 +2348,8 @@ async function correrIA(datosFn, txt, key) {
             `</div>`;
         ponerMarcarResp(out); refrescarAcc(); verTutorial();
         { const bt = $('cpreBtn');            // la IA leyó la charla: ¿es un cambio de prenda?
+          if (CONV_ABIERTA && typeof d.es_cambio === 'boolean' && IA_KEY_ABIERTA && !String(IA_KEY_ABIERTA).startsWith('preg|'))
+              marcarIaCambio(CONV_ABIERTA.cuenta, CONV_ABIERTA.venta, d.es_cambio);
           if (bt && !bt.classList.contains('reg') && typeof d.es_cambio === 'boolean') {
               bt.classList.toggle('pide', d.es_cambio); bt.textContent = d.es_cambio ? '🔁 Registrar cambio · lo pidió' : '🔁 Registrar cambio'; } }
         // Mantener apretada = modo combinar; ahí cada toque marca/desmarca
@@ -2748,7 +2769,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = txt.value.length > maxLargo * 0.6 ? `${txt.value.length}/${maxLargo}` : ''; autoAlto(txt); };
-    IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs);
+    IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
     const ult = ultimos(msgs, uid);
     // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
     if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && claveStock())
@@ -2905,7 +2926,7 @@ function mostrarStock(arts, btn, leyenda) {
 const SIN_IMP_SUB = ['ready_to_print', 'invoice_pending', 'printing', 'ready_for_pkg_creation', 'buffered', 'waiting_for_capacity'];
 const sinImprimir = s => !!s && ['ready_to_ship', 'pending', 'handling'].includes(s.status) && (SIN_IMP_SUB.includes(s.substatus) || (!s.substatus && s.status !== 'ready_to_ship'));
 // Pedido de cambio del COMPRADOR (no alcanza con nombrar el talle: "compré la falda talla M" NO es un cambio)
-const RE_CAMBIO = /cambi|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)/i;
+const RE_CAMBIO = /cambi|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)|me equivoqu|elegir (el |los |las |la )?(color|talle|talla)|(?<!compr\w*\s+)(una?|dos|tres|\d) (en )?(negr|blanc|azul|roj|verde|gris|bord|rosa|naranj|celest|lila|amarill|beige|marr|fucs|viol)\w* y (otr[oa]s?|una?|dos|\d)\b|necesito \d+ (en |del? )?(talle|talla|color)/i;
 // Lo mío solo cuenta si hablo de cambio ("te lo cambiamos"), no si nombro el talle
 // "cambiar la dirección / la fecha / el teléfono" NO es un cambio de prenda
 const RE_NO_PRENDA = /cambi\w*\s+(de\s+|la\s+|el\s+|mi\s+|los\s+)*(direcci|domicili|calle|fecha|horario|d[ií]a|forma de (pago|env)|env[ií]o|tel[eé]fono|nombre|destinatari|qui[eé]n recibe)/gi;
@@ -3375,7 +3396,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z25';
+const APP_VER = '2026-12-07z26';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
