@@ -3235,6 +3235,14 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
                     paso('✓ Nota puesta en la venta');
                 }
                 CAMBIO_REG.set(`${cuenta}|${venta}`, texto);
+                // a la lista de cambios en la nube: el popup de stock cuenta lo que lleva como "sin imprimir"
+                try {
+                    const rc = await fetchConClave(`${ECOMM_PROXY}/ml-cambio-pre`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ cuenta, venta, oid: ((orders || [])[0] || {}).id || '', envio: (S.sh || ship || {}).id || '',
+                            items: P.map(p => ({ de: p.d.sku, a: p.ll.sku, q: p.q })) }) });
+                    const jc = await rc.json().catch(() => ({}));
+                    if (!jc.ok) throw new Error(jc.error || rc.status);
+                } catch (er) { paso(`<span class="mal">⚠️ No pude anotar el cambio en la nube (stock sin imprimir): ${esc(er.message || er)}</span>`); }
                 // el cambio ya está hecho: quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
                 try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
                       const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
@@ -3367,7 +3375,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z24';
+const APP_VER = '2026-12-07z25';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
