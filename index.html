@@ -3065,8 +3065,19 @@ async function imprimirTicket(html, title, target = 'oficina') {
     return 'cola';
 }
 const fhAR = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('es-AR', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
-function ticketCambioHTML({ cuenta, venta, nick, nombre, ship }, P) {
+// N° de paquete que le puso Etiquetas ML (C26 colecta / #12 flex), del historial en la nube (misma clave)
+async function paqueteDe(envio) {
+    if (!envio) return null;
+    try {
+        const cl = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
+        const d = await fetchT(`${HIST_URL}/api/ventas?ids=${encodeURIComponent(envio)}`, { headers: { 'X-Clave': cl } }, 12000).then(r => r.json());
+        const f = ((d && d.filas) || []).filter(x => String(x.envio) === String(envio)).sort((a, b) => String(b.impreso).localeCompare(String(a.impreso)))[0];
+        return f ? { numero: f.numero || '', tipo: f.tipo || '', impreso: f.impreso || '' } : null;
+    } catch (e) { return null; }
+}
+function ticketCambioHTML({ cuenta, venta, nick, nombre, ship, paq }, P) {
     const tipo = tipoEnvio(ship), sid = String((ship && ship.id) || '');
+    const tipoTxt = paq && paq.tipo ? (paq.tipo === 'flex' ? 'FLEX' : 'COLECTA') : (tipo ? tipo.txt.replace(/^\W+\s*/, '').toUpperCase() : '');
     const impresa = ship && (ship.date_first_printed || '');
     const prenda = (x, q) => `<div class="it">☐ ${q > 1 ? `<b>${q} ×</b> ` : ''}${esc(x.titulo || x.n || '')}` +
         `<small>${esc([x.color ?? x.c, (x.talle ?? x.t) ? 'T: ' + (x.talle ?? x.t) : ''].filter(Boolean).join(' · '))}${x.sku ? ` · SKU ${esc(x.sku)}` : ''}</small></div>`;
@@ -3076,22 +3087,25 @@ function ticketCambioHTML({ cuenta, venta, nick, nombre, ship }, P) {
 .sub{text-align:center;font-size:12px;font-weight:700;margin-top:2px}
 .cta{text-align:center;background:#000;color:#fff;font-size:30px;font-weight:900;letter-spacing:.12em;border-radius:7px;margin:6px 0;padding:2px 0 4px}
 .l{font-size:13px;line-height:1.35;text-align:center}.l b{font-weight:800}
-.env{text-align:center;border:2px solid #000;border-radius:7px;margin:6px 0;padding:2px 0 4px}
-.env small{display:block;font-size:11px;font-weight:700;letter-spacing:.08em}
-.env b{font-family:Consolas,monospace;font-size:25px;font-weight:900;line-height:1.1}
+.paq{text-align:center;border:3px solid #000;border-radius:9px;margin:6px 0;padding:2px 0 4px}
+.paq small{display:block;font-size:20px;font-weight:900;letter-spacing:.14em}
+.paq b{display:block;font-size:78px;font-weight:900;line-height:.95;letter-spacing:.02em}
+.l2{font-size:11.5px;text-align:center;line-height:1.35}
+.etq{border-top:1.5px dashed #000;margin-top:8px;padding-top:5px}
+.etq h4{font-size:13px;font-weight:900;text-align:center;margin-bottom:3px}
 .sec{border-top:1.5px dashed #000;margin-top:7px;padding-top:5px}
 .sec h4{font-size:13px;font-weight:900;letter-spacing:.04em;margin-bottom:2px}
 .it{font-size:16px;font-weight:800;line-height:1.2;margin:4px 0}.it small{display:block;font-size:12.5px;font-weight:700;margin-left:16px}
 .pie{font-size:10.5px;text-align:center;margin-top:8px;color:#222}`;
     const body = `<div class="t"><div class="h">↻ CAMBIO EN PAQUETE<br>YA ARMADO</div>` +
         `<div class="sub">La etiqueta ya está impresa: abrir el paquete y cambiar</div>` +
+        `<div class="paq"><small>${esc(tipoTxt || 'PAQUETE')}</small><b>${esc((paq && paq.numero) || '¿?')}</b></div>` +
         `<div class="cta">${esc(String(cuenta || '').toUpperCase())}</div>` +
         `<div class="l"><b>${esc(nombre || '')}</b>${nick ? ' · ' + esc(nick) : ''}</div>` +
-        (sid ? `<div class="env"><small>N° DE ENVÍO (está en la etiqueta)</small><b>${esc(sid)}</b></div>` : '') +
-        `<div class="l">Venta <b>#${esc(venta || '')}</b></div>` +
-        `<div class="l">${tipo ? `<b>${esc(tipo.txt.replace(/^\W+\s*/, ''))}</b>` : ''}${impresa ? `${tipo ? ' · ' : ''}etiqueta impresa ${esc(fhAR(impresa))}` : ''}</div>` +
+        `<div class="l2">Venta #${esc(venta || '')}${sid ? ` · Envío ${esc(sid)}` : ''}${impresa ? `<br>etiqueta impresa ${esc(fhAR(impresa))}` : ''}</div>` +
         P.map((p, i) => `<div class="sec"><h4>${P.length > 1 ? `CAMBIO ${i + 1} · ` : ''}✗ SACAR (lo que deja)</h4>${prenda(p.d, p.q)}` +
             `<h4 style="margin-top:5px">✓ PONER (lo que lleva)</h4>${prenda(p.ll, p.q)}</div>`).join('') +
+        (sid && impresa ? `<div class="etq"><h4>ASÍ ES LA ETIQUETA DEL PAQUETE</h4><!--ETIQUETA:${esc(sid)}--></div>` : '') +
         `<div class="pie">Ticket ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
 }
@@ -3169,7 +3183,9 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
         const tk = async () => {           // 🎫 ticket a la oficina (si no contesta, ofrece el depósito)
             const est = $('cpreEst'), paso = h => { est.innerHTML += `<div>${h}</div>`; };
             paso('🎫 Mandando el ticket a la oficina…');
-            const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: S.sh || ship }, S.P);
+            const shp = S.sh || ship;
+            if (S.paq === undefined) S.paq = await paqueteDe(shp && shp.id);
+            const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: shp, paq: S.paq }, S.P);
             const r = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`);
             if (r === 'ok') paso('✓ Ticket impreso en la oficina');
             else if (r === 'offline') {
@@ -3346,7 +3362,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z22';
+const APP_VER = '2026-12-07z23';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
