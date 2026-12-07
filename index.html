@@ -2327,6 +2327,9 @@ async function correrIA(datosFn, txt, key) {
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
             `</div>`;
         ponerMarcarResp(out); refrescarAcc(); verTutorial();
+        { const bt = $('cpreBtn');            // la IA leyó la charla: ¿es un cambio de prenda?
+          if (bt && !bt.classList.contains('reg') && typeof d.es_cambio === 'boolean') {
+              bt.classList.toggle('pide', d.es_cambio); bt.textContent = d.es_cambio ? '🔁 Registrar cambio · lo pidió' : '🔁 Registrar cambio'; } }
         // Mantener apretada = modo combinar; ahí cada toque marca/desmarca
         const sel = new Set(); let modo = false, largo = false, tm = null, x0 = 0, y0 = 0;
         const barra = out.querySelector('.ia-comb'), bComb = out.querySelector('[data-combinar]');
@@ -2801,15 +2804,23 @@ async function abrirConversacion(cuenta, venta, recargar) {
                 toast('✓ Mensaje enviado');
                 $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
                 convs.poner({ cuenta, venta, visto: Date.now(), manual: false });      // si respondiste, ya lo leíste
-                if (antesDeSalir(info.ship) && arts.some(a => a.sku) && esCharlaCambio(msgs, uid, texto)
-                    && !(await cambioRegistrado(cuenta, venta, info.orders).catch(() => ''))) {
-                    await ofrecerCambio({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
-                        textos: textosCambio(msgs, uid, texto) });
-                    return;            // no se recarga: quedaría abajo del cartel (se ve al cerrar con ↻)
-                }
+                // lo que entendió la IA de esta charla (si la usaste) manda sobre las palabras sueltas
+                const dIA = IA_ACT && IA_ACT.txt === txt && IA_ACT.d ? IA_ACT.d : null;
+                const esCambio = dIA && typeof dIA.es_cambio === 'boolean' ? dIA.es_cambio : esCharlaCambio(msgs, uid, texto);
+                const pregCambio = antesDeSalir(info.ship) && arts.some(a => a.sku) && esCambio
+                    && !(await cambioRegistrado(cuenta, venta, info.orders).catch(() => ''));
+                const pregNoImp = !pregCambio && !!dIA && dIA.sin_importancia === true && sinImprimir(info.ship)
+                    && !(niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta));
+                // primero se recarga (queda a la vista el mensaje enviado) y recién ahí el cartel
                 await sleep(1200);
-                // se recarga la conversación: queda a la vista el mensaje enviado
-                if (ABIERTA === `${cuenta}|${venta}`) abrirConversacion(cuenta, venta, true);
+                if (ABIERTA === `${cuenta}|${venta}`) await abrirConversacion(cuenta, venta, true);
+                if (pregCambio) await ofrecerCambio({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
+                    textos: textosCambio(msgs, uid, texto) });
+                else if (pregNoImp && await preguntarNoImp()) {
+                    try { await marcarNoImp(cuenta, venta, Date.now()); const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true);
+                        toast('🙈 Listo: quien prepara no tiene que leer los mensajes'); }
+                    catch (er) { toast('⚠️ No se pudo marcar: ' + er.message); }
+                }
             } catch (err) {
                 b.disabled = false; b.textContent = '➤';
                 toast('No se pudo mandar: ' + (err.message || err), 7000);
@@ -2895,9 +2906,11 @@ const sinImprimir = s => !!s && ['ready_to_ship', 'pending', 'handling'].include
 // Pedido de cambio del COMPRADOR (no alcanza con nombrar el talle: "compré la falda talla M" NO es un cambio)
 const RE_CAMBIO = /cambi|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)/i;
 // Lo mío solo cuenta si hablo de cambio ("te lo cambiamos"), no si nombro el talle
+// "cambiar la dirección / la fecha / el teléfono" NO es un cambio de prenda
+const RE_NO_PRENDA = /cambi\w*\s+(de\s+|la\s+|el\s+|mi\s+|los\s+)*(direcci|domicili|calle|fecha|horario|d[ií]a|forma de (pago|env)|env[ií]o|tel[eé]fono|nombre|destinatari|qui[eé]n recibe)/gi;
 function esCharlaCambio(msgs, uid, extra) {
-    const delCli = (msgs || []).filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '');
-    return RE_CAMBIO.test(delCli.join(' . ')) || /\bcambi/i.test(extra || '');
+    const delCli = (msgs || []).filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => (m.text || '').replace(RE_NO_PRENDA, ' '));
+    return RE_CAMBIO.test(delCli.join(' . ')) || /\bcambi/i.test(String(extra || '').replace(RE_NO_PRENDA, ' '));
 }
 // talle / color que se nombran en la charla (para dejar elegido lo que pidió)
 function sugerirLleva(g, deja, textos) {
@@ -3222,6 +3235,20 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
     };
     pintar(); document.body.appendChild(o); vivo();
 }
+// Después de responder una charla que no pide nada para el paquete: ¿"Ignorar mensajes" para quien prepara?
+function preguntarNoImp() {
+    return new Promise(res => {
+        const o = document.createElement('div'); o.className = 'conf';
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>🙈 ¿Mensajes sin importancia?</b></div>` +
+            `<div class="conf-pie" style="font-size:14px;margin:6px 0 12px">La charla no pide nada para el paquete. ¿La marco para que quien prepara <b>no tenga que leer los mensajes</b>? (si vuelve a escribir, se avisa de nuevo)</div>` +
+            `<div class="conf-bt"><button class="editar" data-no>No</button><button class="si" data-si>🙈 Sí, ignorar</button></div></div>`;
+        o.onclick = e => {
+            if (e.target.closest('[data-si]')) { o.remove(); return res(true); }
+            if (e.target.closest('[data-no]') || e.target === o) { o.remove(); res(false); }
+        };
+        document.body.appendChild(o);
+    });
+}
 // Después de mandar un mensaje en una charla de cambio (y sin imprimir): ¿registrarlo?
 function ofrecerCambio(args) {
     return new Promise(res => {
@@ -3319,7 +3346,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z21';
+const APP_VER = '2026-12-07z22';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
