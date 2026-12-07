@@ -984,13 +984,14 @@ const ultCliMsgs = (msgs, uid) => Math.max(0, ...(msgs || []).filter(m => String
 const btnNoImp = (marcada) => marcada
     ? `<button class="btn2 noimp-btn hecho" id="noimpBtn" data-desnoimp title="Tocá para deshacer">🙈 Ignorados ✓</button>`
     : `<button class="btn2 noimp-btn" id="noimpBtn" data-noimp>🙈 Ignorar mensajes</button>`;
-async function marcarNoImp(cuenta, venta, ni) {
+async function marcarNoImp(cuenta, venta, ni, conNota = true) {
     const k = `${cuenta}|${venta}`;
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ k, ni }) }, 15000);
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'error');
     const o = archNube(); o[k] = { ...(o[k] || {}), ni, nt: j.nt }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+    if (!conNota) return;          // (en un cambio la nota de la venta es la del CAMBIO: no se tapa)
     // + nota en la venta (la ve quien prepara; el script PRINCIPAL la pinta naranja, o roja si volvió a escribir)
     const rn = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(ni ? { cuenta: cuenta.toLowerCase(), venta, texto: '🙈 IGNORAR MENSAJES · no son importantes', prefijo: '🙈 IGNORAR' }
@@ -3234,6 +3235,10 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
                     paso('✓ Nota puesta en la venta');
                 }
                 CAMBIO_REG.set(`${cuenta}|${venta}`, texto);
+                // el cambio ya está hecho: quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
+                try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
+                      const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
+                catch (er) { paso(`<span class="mal">⚠️ No pude marcar "ignorar mensajes": ${esc(er.message || er)}</span>`); }
                 const bt = $('cpreBtn'); if (bt) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
                 toast(P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio registrado');
                 // 4) ticket a la oficina (lo ya hecho no se repite: un error acá deja reimprimir)
@@ -3362,7 +3367,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z23';
+const APP_VER = '2026-12-07z24';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
