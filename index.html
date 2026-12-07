@@ -2892,10 +2892,12 @@ function mostrarStock(arts, btn, leyenda) {
 // Movimientos para el Excel) y pone la nota "🔁 CAMBIO · DEJA … · LLEVA …" en la venta de ML.
 const SIN_IMP_SUB = ['ready_to_print', 'invoice_pending', 'printing', 'ready_for_pkg_creation', 'buffered', 'waiting_for_capacity'];
 const sinImprimir = s => !!s && ['ready_to_ship', 'pending', 'handling'].includes(s.status) && (SIN_IMP_SUB.includes(s.substatus) || (!s.substatus && s.status !== 'ready_to_ship'));
-const RE_CAMBIO = /cambi|talle|en vez|otro color|m[aá]s grande|m[aá]s chic|me queda|no me va/i;
+// Pedido de cambio del COMPRADOR (no alcanza con nombrar el talle: "compré la falda talla M" NO es un cambio)
+const RE_CAMBIO = /cambi|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)/i;
+// Lo mío solo cuenta si hablo de cambio ("te lo cambiamos"), no si nombro el talle
 function esCharlaCambio(msgs, uid, extra) {
     const delCli = (msgs || []).filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '');
-    return RE_CAMBIO.test([...delCli, extra || ''].join(' '));
+    return RE_CAMBIO.test(delCli.join(' . ')) || /\bcambi/i.test(extra || '');
 }
 // talle / color que se nombran en la charla (para dejar elegido lo que pidió)
 function sugerirLleva(g, deja, textos) {
@@ -3317,7 +3319,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-06z20';
+const APP_VER = '2026-12-07z21';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
