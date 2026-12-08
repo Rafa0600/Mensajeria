@@ -1135,16 +1135,20 @@ async function cargarMensajes_(completo) {
             const c = rev[i++];
             try { await revisar(c, completo); } catch (e) {}
             if (!ABIERTA) pintar();
+            prepararIA(c);
         }
     }));
     CARGANDO = false;            // (para que pintar no diga "Buscando…"; el finally lo vuelve a dejar igual)
     pintar();
     // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
-    Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(c => {
-        const rt = RT.get(kConv(c));
-        if (rt && rt.r && rt.info && !bloqueo(c.estado) && COLA_IA.length + IA_EN_CURSO.size < IA_PRECARGA)
-            encolarIA(rt.iaKey, () => casoMensaje(c.cuenta, c.venta, rt.info, rt.r, true));
-    });
+    Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(prepararIA);
+}
+function prepararIA(c0) {
+    const c = convs.leer()[kConv(c0)] || c0;
+    if (!esSinLeer(c) || c.rec === 'abierto' || bloqueo(c.estado)) return;
+    const rt = RT.get(kConv(c));
+    if (rt && rt.r && rt.info && COLA_IA.length + IA_EN_CURSO.size < IA_PRECARGA)
+        encolarIA(rt.iaKey, () => casoMensaje(c.cuenta, c.venta, rt.info, rt.r, true));
 }
 
 // ── Filtros ──────────────────────────────────────────────────────────────────
@@ -1484,19 +1488,29 @@ const puedeMandar = cuenta => !!(APP_ML && APP_ML.app && (APP_ML.cuentas[cuenta.
 // ══ PREGUNTAS (sin responder, de las dos cuentas) ══════════════════════════════
 // Se leen y se responden por el worker con la app "Mikra Mensajes" (la app de solo
 // lectura de Mikra no tiene permiso de preguntas). Piden la clave (la del stock).
+let PREG_OTRA = false;
 async function cargarPreguntas() {
-    if (PREG_CARGANDO) return;
-    PREG_CARGANDO = true; PREG_ERR = ''; $('btnRef').classList.add('girando'); pintar();
+    if (PREG_CARGANDO) { if (Date.now() - PREG_T0 > 1500) PREG_OTRA = true; return; }    // ↻ mientras carga: una vuelta más al terminar
+    PREG_CARGANDO = true; PREG_T0 = Date.now(); PREG_ERR = ''; $('btnRef').classList.add('girando'); pintar();
+    try { await cargarPreguntas_(); }
+    finally {
+        PREG_CARGANDO = false; PREG_T = Date.now(); $('btnRef').classList.remove('girando');
+        try { pintar(); } catch (e) {}
+        if (PREG_OTRA) { PREG_OTRA = false; setTimeout(cargarPreguntas, 50); }
+    }
+}
+let PREG_T0 = 0;
+async function cargarPreguntas_() {
     const todas = [], errores = [];
     let faltaApp = false;
-    for (const cta of CUENTAS) {
+    await Promise.all(CUENTAS.map(async cta => {
         try {
-            const r = await fetchConClave(`${ECOMM_PROXY}/ml-preguntas?cuenta=${cta.nombre.toLowerCase()}`);
+            const r = await fetchConClave(`${ECOMM_PROXY}/ml-preguntas?cuenta=${cta.nombre.toLowerCase()}`, {}, 25000);
             const d = await r.json().catch(() => null);
-            if (!d || !d.ok) { if (d && d.falta_app) faltaApp = true; else errores.push(cta.nombre); continue; }
+            if (!d || !d.ok) { if (d && d.falta_app) faltaApp = true; else errores.push(cta.nombre); return; }
             (d.preguntas || []).forEach(q => todas.push({ ...q, cuenta: cta.nombre }));
-        } catch (e) { errores.push(cta.nombre); if (/Sin clave/.test(e.message || '')) break; }
-    }
+        } catch (e) { errores.push(cta.nombre); }
+    }));
     // si una cuenta no respondió, se dejan sus preguntas de antes (que no desaparezcan de golpe)
     const viejasDe = PREG.filter(q => errores.includes(q.cuenta));
     PREG = [...todas, ...viejasDe].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
@@ -1505,8 +1519,6 @@ async function cargarPreguntas() {
     PREG.forEach(q => { if (q.ia && q.ia.d && !iaCache.get('preg|' + q.id)) iaCache.poner('preg|' + q.id, q.ia.d, q.ia.caso); });
     PREG_FALTA_APP = faltaApp && !todas.length;
     PREG_ERR = errores.length ? `No pude leer ${errores.join(' y ')}.` : '';
-    PREG_CARGANDO = false; PREG_T = Date.now(); $('btnRef').classList.remove('girando');
-    pintar();
     const limite = Date.now() - PREG_DIAS * 86400000;
     void limite;     // las preguntas las prepara la nube (cron del worker), no el celu
 }
@@ -1821,7 +1833,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const est = estadoEnvio(info.ship, info.orders[0]), tipo = tipoEnvio(info.ship);
     const otro = msgs.map(m => String((m.from || {}).user_id) === uid ? (m.to || {}).user_id : (m.from || {}).user_id).find(Boolean);
     const buyerId = String(info.buyerId || otro || '');
-    if (completo) { if (!CAT) await cargarCatalogo().catch(() => {}); await precargarStock(arts); }   // de fondo: todo el stock real
+    if (completo) { if (!CAT) await cargarCatalogo().catch(() => {}); precargarStock(arts); }   // de fondo: todo el stock real (sin esperarlo)
     const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
     const esMio = m => String((m.from || {}).user_id) === uid;
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
@@ -1853,11 +1865,21 @@ function artsDePub(it) {
         .filter(a => CAT.bySku[a.sku]);
 }
 // stock_por_articulo como stock_articulos() de la PC: TODOS los colores del artículo con stock real de Ecom
-async function stockPub(it) {
+// v z28: solo se espera el stock EN VIVO de Ecom si la pregunta/charla habla de stock (talle, color, si hay, cambio…);
+// si no (factura, medidas, envío, gracias…) va el stock de la nube al toque y se ganan esos segundos
+const HABLA_STOCK = /talle|talla|color|\bhay\b|ten[eé]s|tienen|tendr|queda|stock|disponib|vien[ea]n? en|cambi|otr[oa]s? (talle|color|modelo)|en (negr|blanc|azul|roj|verde|gris|bord|rosa|beige|marr|lila|celest|naranj|fucs|amarill)|\b(xxs|xs|s|m|l|xl|xxl|xxxl|[2-6]xl)\b|\b(talle )?\d{1,2}\b|numero|número/i;
+let IA_CON_STOCK = true;            // para el relojito: si no hace falta, no muestra "Chequeando el stock"
+async function stockPub(it, texto) {
     if (!CAT) await cargarCatalogo().catch(() => {});
     const arts = artsDePub(it), titulos = [...new Set(arts.map(a => a.n))];
     if (!titulos.length) return null;
-    await Promise.race([precargarStock(arts), sleep(12000)]);         // lo que no llegue, va el de la nube
+    if (texto == null || HABLA_STOCK.test(texto)) {
+        // primero (y solo se espera) lo que nombra la pregunta; el resto de fondo / de la nube
+        const lp = texto ? loPreguntado({ texto }, arts) : null;
+        const skus = lp ? lp.celdas.filter(e => (lp.cols.includes(e.color) || !lp.cols.length) && (!lp.tls.length || lp.tls.includes(String(e.talle)))).map(e => e.sku).slice(0, 40) : null;
+        let i = 0;
+        await Promise.race([skus ? Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); })) : precargarStock(arts), sleep(skus ? 5000 : 8000)]);
+    }
     const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
     const out = {};
     titulos.forEach(n => {
@@ -1947,7 +1969,7 @@ async function casoPregunta(q) {
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
     const por = {};
     (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
-    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it).catch(() => null)]);
+    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it, q.texto || '').catch(() => null)]);
     return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), qid: String(q.id), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
         zona_del_que_pregunta: zonaUsuario(q.usuario) || 'no se sabe',
         otras_preguntas_suyas_ahora: anteriores,
@@ -1979,9 +2001,10 @@ function iaMedido(seg) {
     if (!(seg > 1 && seg < 120)) return;
     try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); a.push(Math.round(seg * 10) / 10); localStorage.setItem(IA_T_LS, JSON.stringify(a.slice(-12))); } catch (e) {}
 }
-const PASOS_IA = [['👀', 'Leyendo la charla'], ['📦', 'Chequeando el stock'], ['🧠', 'Pensando qué decirle'], ['✍️', 'Escribiendo'], ['✨', 'Dándole el toque final']];
+const PASOS_IA_T = [['👀', 'Leyendo la charla'], ['📦', 'Chequeando el stock'], ['🧠', 'Pensando qué decirle'], ['✍️', 'Escribiendo'], ['✨', 'Dándole el toque final']];
 function relojIA(out, t0) {
     const est = iaEstimado();
+    const PASOS_IA = IA_CON_STOCK ? PASOS_IA_T : PASOS_IA_T.filter(x => x[0] !== '📦');
     out.innerHTML = `<div class="ia-esp"><div class="orbe"><span class="emo">👀</span></div><div class="tx"><span class="paso">Leyendo la charla</span><span class="pts"><i></i><i></i><i></i></span>` +
         `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">unos ${Math.round(est)} s</span></small></div></div>`;
     const caja = out.querySelector('.ia-esp'), seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'),
@@ -2550,7 +2573,7 @@ async function abrirPregunta(id) {
     txt.oninput = () => { $('msgCont').textContent = txt.value.length > 1200 ? `${txt.value.length}/2000` : ''; autoAlto(txt); };
     const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
-    IA_KEY_ABIERTA = 'preg|' + q.id;
+    IA_KEY_ABIERTA = 'preg|' + q.id; IA_CON_STOCK = HABLA_STOCK.test(q.texto || '');
     // de fondo: stock real de todo el artículo; primero lo que nombra la pregunta (y se va pintando)
     (async () => {
         if (!CAT) await cargarCatalogo().catch(() => {});
@@ -2703,6 +2726,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     // entrar = leído YA (antes se marcaba recién al terminar de cargar: si salías rápido quedaba sin leer)
     // y "abierto" = la última vez que entraste → en Recientes queda arriba de todo
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
+    if (!recargar && ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
     if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) { guardarNoLeidas(); pintar(); }
@@ -2805,6 +2829,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => { $('msgCont').textContent = txt.value.length > maxLargo * 0.6 ? `${txt.value.length}/${maxLargo}` : ''; autoAlto(txt); };
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
+    IA_CON_STOCK = HABLA_STOCK.test(msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '').join(' . '));
     const ult = ultimos(msgs, uid);
     // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
     if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && claveStock())
@@ -2860,7 +2885,10 @@ async function abrirConversacion(cuenta, venta, recargar) {
                 await mandarMensaje(cuenta, venta, texto, buyerId);
                 toast('✓ Mensaje enviado');
                 $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
-                convs.poner({ cuenta, venta, visto: Date.now(), manual: false });      // si respondiste, ya lo leíste
+                { const c0 = convs.leer()[`${cuenta}|${venta}`] || {};      // si respondiste, ya lo leíste y ya está respondida
+                  convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0,
+                      ult: { ...(c0.ult || {}), respondido: !!(c0.ult && !c0.ult.yo), yo: !(c0.ult && !c0.ult.yo), mio: texto, leido: false, fecha: new Date().toISOString() } }); }
+                if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
                 // lo que entendió la IA de esta charla (si la usaste) manda sobre las palabras sueltas
                 const dIA = IA_ACT && IA_ACT.txt === txt && IA_ACT.d ? IA_ACT.d : null;
                 const esCambio = dIA && typeof dIA.es_cambio === 'boolean' ? dIA.es_cambio : esCharlaCambio(msgs, uid, texto);
@@ -3431,7 +3459,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z27';
+const APP_VER = '2026-12-07z28';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
