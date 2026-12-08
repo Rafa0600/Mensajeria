@@ -866,7 +866,9 @@ function eventosEnvio(sh, nube) {
         if (ev.some(x => Math.abs(x.ts - ts) < 10 * 60000 && grupo(x.txt) === grupo(txt))) return; ev.push({ ts, txt }); };
     const T = x => x ? new Date(x).getTime() : 0, h = sh.status_history || {};
     add(T(sh.date_created), 'Compra');
-    (sh.substatus_history || []).forEach(e => add(T(e.date), SUB_TXT[e.substatus] || e.substatus));
+    // pago / preparación no suman: lo que importa es desde que sale
+    (sh.substatus_history || []).filter(e => !/^(shipment_paid|ready_to_print|printed|ready_to_ship|invoice_pending|in_packing_list|in_warehouse|packed)$/.test(e.substatus || ''))
+        .forEach(e => add(T(e.date), SUB_TXT[e.substatus] || e.substatus));
     // lo que vio la página de la venta (más detallado): "7 dic 17:20 | El paquete está muy cerca."
     const M = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, set: 8, oct: 9, nov: 10, dic: 11 }, anio = new Date(sh.date_created || Date.now()).getFullYear();
     ((nube && nube.eventos) || []).forEach(e => (e.reg || []).forEach(r => {
@@ -3628,7 +3630,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z33';
+const APP_VER = '2026-12-08z34';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
