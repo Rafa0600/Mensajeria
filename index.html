@@ -755,7 +755,7 @@ function articulosDe(orders) {
         } else filas = [{ sku, q }];
         filas.forEach(f => {
             const e = (CAT && CAT.bySku[f.sku]) || {};
-            const fila = { mla: t.id || '', sku: f.sku, n: e.titulo || t.title || '—', c: e.color || (comps ? '' : de(/COLOR/i)), t: e.talle || (comps ? '' : de(/SIZE|TALLE/i)), img: fotoSku(f.sku), q: f.q };
+            const fila = { mla: t.id || '', ml: t.title || '', sku: f.sku, n: e.titulo || t.title || '—', c: e.color || (comps ? '' : de(/COLOR/i)), t: e.talle || (comps ? '' : de(/SIZE|TALLE/i)), img: fotoSku(f.sku), q: f.q };
             const k = [fila.sku, fila.n, fila.c, fila.t].join('|');
             const ya = grupos.get(k); if (ya) ya.q += fila.q; else grupos.set(k, fila);
         });
@@ -3267,10 +3267,30 @@ function cantColor(c, palabras) {
 // opc = UNIDADES (una prenda ×2 viene partida en 2), así "1 blanco y 1 negro" cambia solo una.
 // Se lee del mensaje MÁS NUEVO hacia atrás: el primero que nombra colores del artículo manda
 // ("Sí, te enviamos 1 blanco y 1 negro" pisa al "natural o beige" de antes).
+// z35: si compró artículos DISTINTOS, ¿de cuál habla la charla? Palabras propias de cada uno (catálogo + título
+// de ML que el otro no tiene: "faja", "biker", "bolsillo"…) + si nombró el color que ya tiene. Gana UNO solo;
+// empate o nada claro = no se sugiere nada (antes "azul marino" para el short cambiaba también el biker).
+const palRaiz = w => w.replace(/(es|s)$/, '');
+function articulosAludidos(opc, txs) {
+    const ns = [...new Set(opc.map(a => a.n))];
+    if (ns.length < 2) return ns;
+    const pal = t => nrmPal(t).trim().split(' ').filter(Boolean);
+    const dicho = new Set(pal(txs.join(' . ')).map(palRaiz));
+    // los colores no cuentan (el Short Verde y el Biker Negro no se distinguen por "verde"/"negro": eso es lo que pide)
+    const deColor = new Set(ns.flatMap(n => [...grillaDe(n).colores, ...opc.map(a => a.c)]).flatMap(c => pal(c)).map(palRaiz));
+    const pals = ns.map(n => new Set(pal([n, ...opc.filter(a => a.n === n).map(a => a.ml || '')].join(' ')).filter(w => w.length >= 4 && !/^\d+$/.test(w)).map(palRaiz).filter(w => !deColor.has(w))));
+    const score = ns.map((n, i) => {
+        const propias = [...pals[i]].filter(w => !pals.some((o, j) => j !== i && o.has(w)));
+        const suColor = opc.some(a => a.n === n && a.c && txs.some(t => colorNombrado(a.c, pal(t))));
+        return propias.filter(w => dicho.has(w)).length * 2 + (suColor ? 1 : 0);      // nombrar el artículo pesa más
+    });
+    const max = Math.max(...score);
+    return max > 0 && score.filter(x => x === max).length === 1 ? [ns[score.indexOf(max)]] : [];
+}
 function sugerirLlevas(opc, textos) {
     const out = {}, txs = (textos || []).filter(t => String(t || '').trim());
     const pal = t => nrmPal(t).trim().split(' ');
-    [...new Set(opc.map(a => a.n))].forEach(n => {
+    articulosAludidos(opc, txs).forEach(n => {
         const g = grillaDe(n), idx = opc.map((a, i) => i).filter(i => opc[i].n === n);
         let tx = '', cs = [];
         for (let j = txs.length - 1; j >= 0; j--) {
@@ -3408,6 +3428,7 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
                 const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
                 return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === sel ? 'elegido' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
             }).join('') + `</tr>`).join('') + `</table></div>` +
+            (new Set(P.map(p => p.d.n)).size > 1 ? `<div class="cpre-imp">⚠️ Esto cambia <b>${new Set(P.map(p => p.d.n)).size} artículos distintos</b> (${esc([...new Set(P.map(p => p.d.n))].join(' y '))}). Revisá que la clienta haya pedido cambiar los dos.</div>` : '') +
             (P.length ? P.map(p => `<div class="cpre-res"><div class="de">📤 Deja ${esc(descVar(p.d, p.q))}${cuenta2(p.d.sku, +1, p.q)}</div>` +
                 `<div class="a">📥 Lleva ${esc(descVar(p.ll, p.q))}${cuenta2(p.ll.sku, -1, p.q)}` +
                 ((stk(p.ll.sku) ?? 1) - p.q < 0 ? ' <span class="cpre-sin">⚠️ queda en negativo</span>' : '') + `</div></div>`).join('')
@@ -3630,7 +3651,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z34';
+const APP_VER = '2026-12-08z35';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
