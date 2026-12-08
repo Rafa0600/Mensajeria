@@ -476,6 +476,19 @@
         .cpre-q button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border, rgba(127,127,160,.3)); background: none; color: var(--text); font-size: 18px; }
         .cpre-res { margin: 12px 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(76,175,80,.08); border: 1px solid rgba(76,175,80,.35); font-size: 15px; }
         .cpre-res .de { color: #ef5350; font-weight: 700; } .cpre-res .a { color: #4caf50; font-weight: 800; } .cpre-res .fl { color: var(--muted-2); padding-left: 8px; }
+        .crg { margin: 10px 0; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line, rgba(128,128,128,.3)); }
+        .crg-n { font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--muted-2); margin-bottom: 4px; }
+        .crg-p { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px; }
+        .crg-p img, .crg-sf { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; flex: none; display: grid; place-items: center; font-size: 26px; background: rgba(128,128,128,.12); }
+        .crg-p span { display: flex; flex-direction: column; min-width: 0; } .crg-p small { font-size: 11px; font-weight: 800; letter-spacing: .03em; }
+        .crg-p b { font-size: 14px; } .crg-p i { font-style: normal; font-size: 15px; font-weight: 700; }
+        .crg-p.de { background: rgba(239,83,80,.10); } .crg-p.de small { color: #ef5350; }
+        .crg-p.a { background: rgba(76,175,80,.13); } .crg-p.a small { color: #4caf50; }
+        .crg-p.igual { opacity: .8; } .crg-fl { text-align: center; font-size: 14px; color: var(--muted-2); line-height: 1.1; }
+        .crg-igual { margin: 10px 0; padding: 8px 10px; border-radius: 12px; border: 1px dashed rgba(128,128,128,.4); }
+        .crg-mal { margin-top: 6px; color: #ff9800; font-weight: 700; font-size: 13px; }
+        .crg-t { font-size: 14px; margin: 3px 0; } .crg-t .de { color: #ef5350; font-weight: 700; } .crg-t .a { color: #4caf50; font-weight: 800; }
+        .crg-nota { margin: 8px 0 2px; font-size: 12px; color: var(--muted-2); } .crg-nota summary { cursor: pointer; }
         .cpre-res.vacio { background: none; border-style: dashed; color: var(--muted-2); text-align: center; }
         .cpre-sin { color: #ff9800; font-size: 12px; }
         .cpre-chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; } .cpre-chk small { color: var(--muted-2); }
@@ -3213,12 +3226,55 @@ async function cambioRegistrado(cuenta, venta, orders) {
     if (n) CAMBIO_REG.set(k, n.note);
     return n ? n.note : '';
 }
-function verRegistrado(nota) {
+// z37: desglose del cambio registrado: qué DEJA, qué LLEVA (foto, color, talle, SKU) y qué queda igual, para controlar.
+// Los SKUs salen de la lista de cambios en la nube (/ml-cambios-pre); si no está, se muestra lo que dice la nota.
+function partesNota(nota) {
+    return String(nota || '').split(' ‖ ').map(p => {
+        const x = p.split(' | '), head = x[0] || '', fl = x[x.length - 1] || '';
+        const [de, a] = fl.split(' ➜ ');
+        return { tipo: ((head.match(/CAMBIO DE (.+?)(\s·|$)/) || [])[1] || '').trim(), q: parseInt((head.match(/·\s*(\d+)\s*unidad/i) || [])[1], 10) || 1,
+            item: x.length > 2 ? x[1] : '', de: (de || '').trim(), a: (a || '').trim() };
+    }).filter(p => p.tipo && p.a);
+}
+async function verRegistrado(nota, { cuenta, venta, arts } = {}) {
     const o = document.createElement('div'); o.className = 'conf';
-    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">✅ Cambio ya registrado</b><button class="hdr-btn" data-x>✕</button></div>` +
-        `<div class="cpre-res">${esc(nota)}</div><div class="conf-pie">Ya está hecho en Ecom y anotado en la venta: no se puede registrar de nuevo.</div></div>`;
+    const prenda = (sku, tag, cls) => {
+        const e = (CAT && CAT.bySku[sku]) || {}, img = fotoSku(sku);
+        return `<div class="crg-p ${cls}">${img ? `<img src="${esc(img)}" alt="" data-zoom>` : '<span class="crg-sf">👕</span>'}<span><small>${tag}</small>` +
+            `<b>${esc(e.titulo || 'SKU ' + sku)}</b><i>${esc([e.color, e.talle ? 'T: ' + e.talle : ''].filter(Boolean).join(' · '))} · SKU ${esc(sku)}</i></span></div>`;
+    };
+    const pintar = items => {
+        const compro = new Map((arts || []).filter(a => a.sku).map(a => [String(a.sku), Number(a.q) || 1]));
+        let html = '';
+        if (items && items.length) {
+            const usado = new Map();
+            html = items.map((x, i) => {
+                usado.set(x.de, (usado.get(x.de) || 0) + x.q);
+                const raro = compro.size && !compro.has(x.de) ? `<div class="crg-mal">⚠️ Lo que deja no figura en lo que compró</div>` : '';
+                return `<div class="crg">${items.length > 1 ? `<div class="crg-n">CAMBIO ${i + 1}${x.q > 1 ? ` · ${x.q} unidades` : ''}</div>` : (x.q > 1 ? `<div class="crg-n">${x.q} unidades</div>` : '')}` +
+                    prenda(x.de, '📤 DEJA (lo que compró)', 'de') + `<div class="crg-fl">⬇</div>` + prenda(x.a, '📥 LLEVA', 'a') + raro + `</div>`;
+            }).join('');
+            const igual = [...compro].map(([sku, q]) => [sku, q - (usado.get(sku) || 0)]).filter(([, q]) => q > 0);
+            if (igual.length) html += `<div class="crg-igual"><div class="crg-n">= QUEDA IGUAL</div>` +
+                igual.map(([sku, q]) => prenda(sku, q > 1 ? `${q} unidades` : '1 unidad', 'igual')).join('') + `</div>`;
+        } else {
+            html = partesNota(nota).map(p => `<div class="crg"><div class="crg-n">${esc(p.tipo)}${p.q > 1 ? ` · ${p.q} unidades` : ''}</div>` +
+                `<div class="crg-t">${esc(p.item)}</div><div class="crg-t"><span class="de">📤 ${esc(p.de)}</span> ➜ <span class="a">📥 ${esc(p.a)}</span></div></div>`).join('')
+                || `<div class="cpre-res">${esc(nota)}</div>`;
+        }
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">✅ Cambio ya registrado</b><button class="hdr-btn" data-x>✕</button></div>` +
+            html + `<details class="crg-nota"><summary>Nota en la venta</summary>${esc(nota)}</details>` +
+            `<div class="conf-pie">Ya está hecho en Ecom y anotado en la venta: no se puede registrar de nuevo.</div></div>`;
+    };
+    pintar(null);
     o.onclick = e => { if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
     document.body.appendChild(o);
+    if (!cuenta || !venta) return;
+    try {
+        const d = await fetchT(`${ECOMM_PROXY}/ml-cambios-pre`, { cache: 'no-store' }, 10000).then(r => r.json());
+        const c = ((d && d.cambios) || []).find(x => String(x.venta) === String(venta) && String(x.cuenta).toLowerCase() === String(cuenta).toLowerCase());
+        if (c && c.items && c.items.length && o.isConnected) pintar(c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })));
+    } catch (e) {}
 }
 // ¿Se puede cambiar todavía? Sin imprimir, o IMPRESA pero sigue en el depósito (colecta/flex esperando que la retiren)
 const SALIO_SUB = ['picked_up', 'dropped_off', 'in_hub', 'in_warehouse', 'authorized_by_carrier', 'out_for_delivery', 'shipped', 'in_transit', 'delivered', 'soon_deliver'];
@@ -3392,7 +3448,7 @@ function ticketCambioHTML({ cuenta, venta, nick, nombre, ship, paq }, P) {
 }
 async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick, nombre }) {
     const reg = await cambioRegistrado(cuenta, venta, orders).catch(() => '');
-    if (reg) return verRegistrado(reg);
+    if (reg) return verRegistrado(reg, { cuenta, venta, arts });
     const base = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
     if (!base.length) return toast('No encontré lo que compró en el catálogo');
     // cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
@@ -3657,7 +3713,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z36';
+const APP_VER = '2026-12-08z37';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
