@@ -2994,7 +2994,13 @@ async function abrirConversacion(cuenta, venta, recargar) {
     IA_CON_STOCK = HABLA_STOCK.test(msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '').join(' . '));
     const ult = ultimos(msgs, uid);
     // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
-    if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && claveStock())
+    // z36: NO si ya está atendida (✓ respondida, 🗄 archivada, 🙈 ignorar, cerrada por ML) y la clienta no volvió a
+    // escribir después: ahí solo se piden tocando 🤖 / ✨
+    const cAb = convs.leer()[`${cuenta}|${venta}`] || {};
+    const tCli = Math.max(0, ...msgs.filter(m => String((m.from || {}).user_id) !== uid).map(m => new Date(cuandoMsg(m)).getTime() || 0));
+    const cubre = x => !!x && tCli <= x;
+    const atendida = cubre(respDe(cAb)) || (!cAb.manual && cubre(archDe(cAb))) || cubre(niDe(cuenta, venta)) || !!bloqueo(cAb.estado);
+    if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && !atendida && claveStock())
         correrIA(() => casoMensaje(cuenta, venta, info, r), txt, IA_KEY_ABIERTA);
 
     si.onclick = async e => {
@@ -3651,7 +3657,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z35';
+const APP_VER = '2026-12-08z36';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
