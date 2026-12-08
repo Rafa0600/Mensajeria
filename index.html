@@ -136,6 +136,14 @@
         main { padding: 10px 14px 0; max-width: 680px; margin: 0 auto; }
         .aviso-app { font-size: 12.5px; line-height: 1.45; color: var(--orange); background: rgba(255,170,68,.08);
             border: 1px solid rgba(255,170,68,.3); border-radius: 12px; padding: 9px 11px; margin-bottom: 10px; }
+        .star-sec { background: rgba(255,200,0,.07); border: 1.5px solid rgba(255,190,0,.45); border-radius: 16px; padding: 8px 8px 2px; margin: 0 0 14px; }
+        .star-tit { font-size: 13.5px; font-weight: 800; color: #c79100; padding: 2px 6px 8px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+        .star-tit b { background: #ffc400; color: #000; border-radius: 10px; padding: 0 7px; font-size: 12px; }
+        .star-tit small { font-weight: 500; color: var(--muted-2); font-size: 11.5px; }
+        .cv-resuelto { margin-left: auto; border: 1px solid #4caf50; color: #2e7d32; background: rgba(76,175,80,.1); border-radius: 9px;
+            font: inherit; font-size: 11.5px; font-weight: 800; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+        .cv-resuelto:hover { background: #4caf50; color: #fff; }
+        .hdr-btn.star-on { background: rgba(255,196,0,.18); border-color: #ffc400; }
         .vacio { text-align: center; color: var(--muted-2); padding: 48px 20px; font-size: 14px; line-height: 1.6; }
         .vacio big { display: block; font-size: 40px; margin-bottom: 8px; }
         .cargando { color: var(--muted-2); font-size: 13.5px; padding: 16px 4px; text-align: center; }
@@ -977,6 +985,23 @@ async function marcarResp(cuenta, venta, resp) {
         convs.poner({ cuenta, venta, respT: j.rt });
     } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
 }
+// ⭐ A SEGUIR: casos anclados arriba de todo hasta tocar "✓ Resuelto". Compartido por la nube (PC y celu).
+function starDe(c) {
+    const n = archNube()[kConv(c)];
+    return n && (n.st || 0) > (c.starT || 0) ? n.star || 0 : c.star || 0;
+}
+const esStar = c => starDe(c) > 0;
+async function marcarStar(cuenta, venta, star) {
+    convs.poner({ cuenta, venta, star, starT: Date.now() });
+    try {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ k: `${cuenta}|${venta}`, star }) }, 15000);
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error || 'error');
+        const o = archNube(); o[`${cuenta}|${venta}`] = { ...(o[`${cuenta}|${venta}`] || {}), star, st: j.st }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+        convs.poner({ cuenta, venta, starT: j.st });
+    } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
+}
 // 🙈 "Mensajes sin importancia" (solo etiquetas SIN imprimir): quien prepara ve "ignorar mensajes" en /ventas
 // y la etiqueta sale sin el sobre, MIENTRAS el cliente no vuelva a escribir (lo revisa el worker en ML: /ml-noimp).
 const niDe = (cuenta, venta) => (archNube()[`${cuenta}|${venta}`] || {}).ni || 0;
@@ -1359,7 +1384,7 @@ function abrirFiltros() {
 }
 
 // ── Pintar ───────────────────────────────────────────────────────────────────
-function tarjeta(c, sinleer) {
+function tarjeta(c, sinleer, star) {
     const rt = RT.get(kConv(c)) || {};
     const nick = c.nick || `venta ${c.venta}`, ult = c.ult;
     if (!pasaQF(nick, ult && ult.texto, ult && ult.mio, c.resumen, c.venta)) return '';
@@ -1374,9 +1399,10 @@ function tarjeta(c, sinleer) {
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
         (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '');
-    return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''} ${falta ? 'falta-r' : mia ? 'resp-r' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
+    return `<div class="conv ${esc(c.cuenta)} ${sinleer ? 'sinleer' : ''} ${falta ? 'falta-r' : mia ? 'resp-r' : ''} ${star ? 'star' : ''}" data-cuenta="${esc(c.cuenta)}" data-venta="${esc(c.venta)}">` +
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}" title="${esc(c.cuenta)}">${esc(String(c.cuenta).charAt(0))}</span>` +
-        `<span class="cv-nick">${esc(nick)}</span>` +
+        `<span class="cv-nick">${star ? '⭐ ' : ''}${esc(nick)}</span>` +
+        (star ? `<button class="cv-resuelto" data-resuelto title="Sacarla de A seguir">✓ Resuelto</button>` : '') +
         (falta ? `<span class="cv-ic falta">Sin responder</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}<small class="cv-hace" data-hace="${esc(ult.fecha)}"> · ${esc(hace(ult.fecha))}</small></span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
@@ -1393,12 +1419,16 @@ function pintar() {
     }
     // Con reclamo ABIERTO no se muestran (ML no deja escribir): solo con el filtro "Con reclamo" o buscando
     const pasa = c => (!FILTRO || c.cuenta === FILTRO) && (c.rec !== 'abierto' || FIL.rec || QF);
-    const todas = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
+    const todas0 = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
+    // ⭐ a seguir: siempre arriba (aunque tengan reclamo abierto o estén archivadas) y no se repiten abajo
+    const stars = Object.values(convs.leer()).filter(c => (!FILTRO || c.cuenta === FILTRO) && esStar(c)).sort((a, b) => starDe(b) - starDe(a));
+    const todas = todas0.filter(c => !esStar(c));
     const sin = todas.filter(esSinLeer);
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
-    ponerNumerito((ML_NOLEIDAS ? ML_NOLEIDAS.size : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
+    const ocultas = k => { const c = convs.leer()[k]; return !!c && c.rec === 'abierto' && !esStar(c); };
+    ponerNumerito((ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
     $('nFil').textContent = nAct || '';
@@ -1421,6 +1451,8 @@ function pintar() {
     const arch = recientes.filter(esArchivada);
     const lista = TAB === 'sinleer' ? sin : (VER_ARCH ? arch : recientes.filter(c => QF || !esArchivada(c))).slice(0, 80);   // buscando: también las archivadas
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
+    const cStar = VER_ARCH ? '' : stars.map(c => tarjeta(c, esSinLeer(c), true)).join('');
+    if (cStar) html += `<div class="star-sec"><div class="star-tit">⭐ A seguir <b>${stars.length}</b><small>quedan acá hasta que toques ✓ Resuelto</small></div>${cStar}</div>`;
     if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
         : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
         : TAB === 'sinleer' ? ((n => `<div class="vacio"><big>✅</big>No hay mensajes sin leer.<br>` +
@@ -2750,11 +2782,13 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const sub = $('sub'), si = $('subIn');
     if (!recargar) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
     const arch = esArchivada(convs.leer()[`${cuenta}|${venta}`] || {});
+    const star = esStar(convs.leer()[`${cuenta}|${venta}`] || {});
     const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
         `<div class="hd-nom"><b>${esc(nick || 'Conversación')}</b><span><button class="hd-venta" data-copiar="${esc(venta)}" title="Copiar">#${esc(venta)}</button>` +
         `<button class="hd-venta" data-recargar title="Actualizar">↻</button></span></div>` +
         `<a class="hdr-btn ic amarillo" target="_blank" title="Cambiar" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁</a>` +
         `<a class="hdr-btn ic" target="_blank" title="Ver en Mercado Libre" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">↗</a>` +
+        `<button class="hdr-btn ic ${star ? 'star-on' : ''}" data-star title="${star ? 'Resuelto: sacarla de A seguir' : 'A seguir: anclarla arriba de todo'}">${star ? '⭐' : '☆'}</button>` +
         `<button class="hdr-btn ic" data-noleido title="Dejar sin leer">●</button>` +
         (arch ? `<button class="hdr-btn ic" data-desarch title="Desarchivar">↩</button>` : `<button class="hdr-btn ic" data-arch title="Archivar">🗑</button>`) +
         `<button class="hdr-btn ic" data-cerrar title="Cerrar">✕</button></div>`;
@@ -2890,6 +2924,13 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (cp) { if (await copiar(cp.dataset.copiar)) toast('✓ Copiado'); return; }
         if (t.closest('[data-arch]')) { archivar(cuenta, venta, Date.now()); toast('🗄 Archivada · vuelve si te escribe de nuevo'); return history.back(); }
         if (t.closest('[data-desarch]')) { archivar(cuenta, venta, 0); toast('↩ Vuelve a Recientes'); return history.back(); }
+        if (t.closest('[data-star]')) {
+            const on = !esStar(convs.leer()[`${cuenta}|${venta}`] || {});
+            marcarStar(cuenta, venta, on ? Date.now() : 0);
+            const b = t.closest('[data-star]'); b.textContent = on ? '⭐' : '☆'; b.classList.toggle('star-on', on);
+            b.title = on ? 'Resuelto: sacarla de A seguir' : 'A seguir: anclarla arriba de todo';
+            return toast(on ? '⭐ A seguir · queda arriba de todo hasta que toques ✓ Resuelto' : '✓ Resuelto · sale de A seguir');
+        }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('[data-marcarresp]')) {
             const c = convs.leer()[`${cuenta}|${venta}`] || {};
@@ -3463,6 +3504,7 @@ $('main').addEventListener('click', e => {
     if (bn) return buscar(bn.dataset.buscarnum);
     const c = e.target.closest('.conv');
     if (!c) return;
+    if (e.target.closest('[data-resuelto]')) { marcarStar(c.dataset.cuenta, c.dataset.venta, 0); pintar(); return toast('✓ Resuelto · sale de A seguir'); }
     if (c.dataset.preg) abrirPregunta(c.dataset.preg);
     else abrirConversacion(c.dataset.cuenta, c.dataset.venta);
 });
@@ -3506,7 +3548,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z30';
+const APP_VER = '2026-12-08z31';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
