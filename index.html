@@ -395,7 +395,7 @@
         .duda-ops button { border: 1px solid rgba(64,196,255,.45); background: rgba(64,196,255,.12); color: var(--text); border-radius: 9px; padding: 7px 12px; font: 700 14px inherit; font-family: inherit; }
         .duda-ops button.sel { background: #40c4ff; color: #04121c; }
         .duda-otra { display: flex; gap: 6px; margin-top: 7px; }
-        .duda-otra input { flex: 1; min-width: 0; background: var(--bg-2, #12131c); border: 1px solid rgba(64,196,255,.35); border-radius: 9px; color: var(--text); padding: 7px 9px; font: 14px inherit; font-family: inherit; }
+        .duda-otra input { flex: 1; min-width: 0; background: var(--surface); border: 1px solid rgba(64,196,255,.35); border-radius: 9px; color: var(--text); padding: 7px 9px; font: 14px inherit; font-family: inherit; }
         .duda-otra button { border: 0; background: #40c4ff; color: #04121c; border-radius: 9px; padding: 0 12px; font-weight: 800; }
         .duda-ok { margin-top: 6px; font-size: 12px; color: var(--green); }
         /* cartel de confirmar (en vez del confirm() de Chrome) */
@@ -3459,7 +3459,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z28';
+const APP_VER = '2026-12-07z29';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
