@@ -1079,6 +1079,43 @@ function avisarNube(l) {
     fetchT(`${HIST_URL}/api/msg/convs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clave': cl },
         body: JSON.stringify({ convs: l }) }, 10000).catch(() => {});
 }
+// v z30 ── Charlas GUARDADAS EN LA NUBE (mikra-historial, cada minuto): mensajes + venta + envío tal cual los pide
+// la app, y la respuesta de la IA ya preparada. Al abrir se bajan de una (solo lo que cambió desde la última vez)
+// y la lista queda al día al toque; después la app confirma con Mercado Libre de fondo, como siempre.
+const SNAP_LS = 'mensajes_snap_t';
+async function bajarSnaps() {
+    const cl = claveHist(); if (!cl) return 0;
+    let desde = 0; try { desde = Number(localStorage.getItem(SNAP_LS) || 0); } catch (e) {}
+    desde = desde ? desde - 120000 : Date.now() - 3 * 864e5;
+    try {
+        const d = await fetchT(`${HIST_URL}/api/msg/snap?desde=${desde}`, { cache: 'no-store', headers: { 'X-Clave': cl } }, 12000).then(r => r.json());
+        if (!d || !d.ok) return 0;
+        let n = 0;
+        (d.snaps || []).slice().reverse().forEach(x => { try { if (aplicarSnap(x)) n++; } catch (e) {} });
+        try { localStorage.setItem(SNAP_LS, String(d.ahora || Date.now())); } catch (e) {}
+        return n;
+    } catch (e) { return 0; }
+}
+function aplicarSnap(x) {
+    const cta = ctaDe(x.cuenta); if (!cta || !x.m || !x.i) return false;
+    const k = `${x.cuenta}|${x.venta}`, msgs = x.m.msgs || [];
+    const orders = x.i.orders || [], o0 = orders[0] || {}, b = o0.buyer || {};
+    const info = { orders, ship: x.i.ship || null, nick: b.nickname || '', buyerId: String(b.id || ''), nombre: b.first_name || '', fecha: o0.date_created || '' };
+    const m = { cta, uid: String(x.m.uid), msgs, estado: x.m.estado || null, maxLargo: x.m.maxLargo || 350 };
+    const iaKey = claveMsj(x.cuenta, x.venta, msgs);
+    if (x.ia && x.ia.d && x.ia_k === iaKey && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null);
+    // lo que ya tiene este equipo es más nuevo (lo trajo de ML después) → no se pisa
+    const rt = RT.get(k);
+    if (rt && rt.r && rt.r.msgs.length > msgs.length) return false;
+    const c = convs.leer()[k] || null, u = msgs[msgs.length - 1];
+    const tU = u ? new Date(cuandoMsg(u)).getTime() : 0;
+    if (c && c.ult && (new Date(c.ult.fecha).getTime() || 0) > tU) return false;
+    INFO.set(k, info);
+    RT.set(k, { r: m, info, iaKey });
+    convs.poner({ ...(c ? {} : { visto: 0, n: 0 }), cuenta: x.cuenta, venta: String(x.venta), ...resumenInfo(info), ult: ultimos(msgs, m.uid),
+        fotosAdj: fotosDe(msgs, m.uid), pideCambio: esCharlaCambio(msgs, m.uid), estado: m.estado, t: tU || (c && c.t) || Date.now() });
+    return true;
+}
 let OTRA_VUELTA = null;
 async function cargarMensajes(completo) {
     if (CARGANDO) { OTRA_VUELTA = !!(OTRA_VUELTA || completo); return; }     // ↻ mientras carga: se repite al terminar
@@ -1094,6 +1131,8 @@ async function cargarMensajes_(completo) {
     ERRORES = [];
     const enML = new Map();
     const pNube = convsNube();
+    // primero lo guardado en la nube (en ~1 s la lista ya está al día); después se confirma con ML
+    if (await Promise.race([bajarSnaps(), sleep(5000).then(() => 0)])) pintar();
     await Promise.all(CUENTAS.map(async cta => {
         try {
             const d = await mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`);
@@ -2727,6 +2766,14 @@ async function abrirConversacion(cuenta, venta, recargar) {
     // y "abierto" = la última vez que entraste → en Recientes queda arriba de todo
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     if (!recargar && ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
+    const yaEsta = !recargar && RT.get(`${cuenta}|${venta}`);
+    if (yaEsta && yaEsta.r && yaEsta.info) {
+        info = yaEsta.info; r = yaEsta.r;
+        mensajesDe(cuenta, venta, true).then(r2 => {            // abrirla = leída también en ML
+            RT.set(`${cuenta}|${venta}`, { ...yaEsta, r: r2, iaKey: claveMsj(cuenta, venta, r2.msgs) });
+            if (ABIERTA === `${cuenta}|${venta}` && claveMsj(cuenta, venta, r2.msgs) !== claveMsj(cuenta, venta, r.msgs)) abrirConversacion(cuenta, venta, true);
+        }).catch(() => {});
+    } else
     try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
     catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
     if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) { guardarNoLeidas(); pintar(); }
@@ -3459,7 +3506,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-07z29';
+const APP_VER = '2026-12-07z30';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
