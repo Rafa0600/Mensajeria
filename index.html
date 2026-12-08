@@ -966,7 +966,9 @@ async function archivar(cuenta, venta, arch) {
 // Orden de las listas: el último mensaje (de quien sea) más arriba
 const tUlt = c => Math.max(c.t || 0, (c.ult && new Date(c.ult.fecha).getTime()) || 0);
 // con reclamo abierto, devolución o la charla bloqueada por ML no se puede escribir → nunca "Sin responder"
-const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && c.rec !== 'abierto' && !marcadaResp(c));
+// Reclamo abierto: se esconde SOLO si ML no deja escribir (charla bloqueada). Muchas veces deja: ahí se ve como cualquiera.
+const recTapa = c => c.rec === 'abierto' && !!bloqueo(c.estado);
+const faltaResp = c => !!(c.ult && !c.ult.yo && !c.ult.respondido && !bloqueo(c.estado) && !recTapa(c) && !marcadaResp(c));
 // ✓ "Marcar como respondida" (ej. "gracias, genial"): deja de ser Sin responder hasta que el cliente vuelva a escribir.
 // Se guarda la fecha del último mensaje del cliente que cubre; compartido por la nube como el archivo.
 function respDe(c) {
@@ -1205,11 +1207,11 @@ async function cargarMensajes_(completo) {
     CARGANDO = false;            // (para que pintar no diga "Buscando…"; el finally lo vuelve a dejar igual)
     pintar();
     // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
-    Object.values(convs.leer()).filter(c => esSinLeer(c) && c.rec !== 'abierto').sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(prepararIA);
+    Object.values(convs.leer()).filter(c => esSinLeer(c) && !recTapa(c)).sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(prepararIA);
 }
 function prepararIA(c0) {
     const c = convs.leer()[kConv(c0)] || c0;
-    if (!esSinLeer(c) || c.rec === 'abierto' || bloqueo(c.estado)) return;
+    if (!esSinLeer(c) || recTapa(c) || bloqueo(c.estado)) return;
     const rt = RT.get(kConv(c));
     if (rt && rt.r && rt.info && COLA_IA.length + IA_EN_CURSO.size < IA_PRECARGA)
         encolarIA(rt.iaKey, () => casoMensaje(c.cuenta, c.venta, rt.info, rt.r, true));
@@ -1417,8 +1419,8 @@ function pintar() {
     if (FIL.resp === 'falta' && TAB === 'sinleer') {         // "Falta responder" va siempre con Recientes
         TAB = 'recientes'; document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.t === TAB));
     }
-    // Con reclamo ABIERTO no se muestran (ML no deja escribir): solo con el filtro "Con reclamo" o buscando
-    const pasa = c => (!FILTRO || c.cuenta === FILTRO) && (c.rec !== 'abierto' || FIL.rec || QF);
+    // Con reclamo abierto Y la charla bloqueada por ML no se muestran: solo con el filtro "Con reclamo" o buscando
+    const pasa = c => (!FILTRO || c.cuenta === FILTRO) && (!recTapa(c) || FIL.rec || QF);
     const todas0 = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
     // ⭐ a seguir: siempre arriba (aunque tengan reclamo abierto o estén archivadas) y no se repiten abajo
     const stars = Object.values(convs.leer()).filter(c => (!FILTRO || c.cuenta === FILTRO) && esStar(c)).sort((a, b) => starDe(b) - starDe(a));
@@ -1427,7 +1429,7 @@ function pintar() {
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
-    const ocultas = k => { const c = convs.leer()[k]; return !!c && c.rec === 'abierto' && !esStar(c); };
+    const ocultas = k => { const c = convs.leer()[k]; return !!c && recTapa(c) && !esStar(c); };
     ponerNumerito((ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
@@ -3548,7 +3550,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z31';
+const APP_VER = '2026-12-08z32';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
