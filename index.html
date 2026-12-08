@@ -185,6 +185,18 @@
         .est { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; flex: none; }
         .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
+        .est-hist { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+        .he-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px; }
+        .he-id { font-size: 12px; color: var(--muted-2); }
+        .he-aviso { font-size: 12.5px; color: var(--orange); background: rgba(255,170,68,.08); border-radius: 10px; padding: 7px 10px; margin-bottom: 10px; }
+        .he-list { display: flex; flex-direction: column; }
+        .he-it { display: grid; grid-template-columns: 16px 96px 1fr; gap: 8px; align-items: baseline; padding: 7px 0; position: relative; font-size: 13.5px; }
+        .he-it:not(:last-child)::after { content: ''; position: absolute; left: 6px; top: 22px; bottom: -8px; width: 2px; background: var(--border, rgba(128,128,128,.25)); }
+        .he-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted-2); margin-top: 3px; }
+        .he-it.ult .he-dot { background: #38bdf8; }
+        .he-it.malo .he-dot { background: var(--red); }
+        .he-it.malo .he-t { color: var(--red); font-weight: 700; }
+        .he-f { color: var(--muted-2); font-size: 12px; white-space: nowrap; }
         .est.bad { color: var(--red); background: rgba(255,77,94,.12); }
         .prep-chip { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; flex: none; color: #ffd54a; background: rgba(255,213,74,.13); border: 1px solid rgba(255,213,74,.35); cursor: pointer; }
 
@@ -837,6 +849,67 @@ function verDireccion(cuenta, sh) {
     };
     document.body.appendChild(o);
 }
+// 🚚 HISTORIAL DEL ENVÍO (tocando el estado: "En camino", "Reprogramado"…). Junta las fechas de la API del envío
+// con los pasos que muestra la página de la venta en ML ("muy cerca", "comprador ausente"…), que el script
+// Choferes Flex guarda en la nube (mikra-reclamos-api). Misma idea que el 🔍 Historial del dashboard Flex.
+const SUB_TXT = { shipment_paid: 'Pago acreditado', ready_to_print: 'Lista para imprimir', printed: 'Etiqueta impresa', ready_to_ship: 'Lista para despachar',
+    picked_up: 'Retirado por el transportista', in_hub: 'En centro de distribución', in_transit: 'En camino', out_for_delivery: 'Salió a repartir',
+    nearby: 'El paquete está muy cerca', almost_there: 'El paquete está muy cerca', receiver_absent: 'Comprador ausente',
+    rescheduled_by_meli: 'Reprogramado por Mercado Libre', rescheduled_by_buyer: 'Reprogramado por el comprador', buyer_rescheduled: 'Reprogramado por el comprador',
+    rescheduled: 'Reprogramado', delayed: 'Envío demorado', waiting_for_withdrawal: 'Esperando retiro', delivery_failed: 'Entrega fallida',
+    returning_to_sender: 'Volviendo al vendedor', not_delivered_and_returning: 'No se pudo entregar, vuelve', out_of_delivery_area: 'Fuera de zona',
+    stolen: 'Paquete robado', lost: 'Paquete extraviado', damaged: 'Paquete dañado' };
+function eventosEnvio(sh, nube) {
+    // mismo paso contado dos veces (API + página de ML) en ±10 min → uno solo (queda el primero: el de la página)
+    const grupo = t => (t.match(/camino|ausente|visita|cerca|reprogram|entregad|devuel|cancel/i) || [t.toLowerCase()])[0].toLowerCase().replace('visita', 'ausente');
+    const ev = [], add = (ts, txt) => { if (!ts || isNaN(ts) || !txt) return;
+        if (ev.some(x => Math.abs(x.ts - ts) < 10 * 60000 && grupo(x.txt) === grupo(txt))) return; ev.push({ ts, txt }); };
+    const T = x => x ? new Date(x).getTime() : 0, h = sh.status_history || {};
+    add(T(sh.date_created), 'Compra');
+    (sh.substatus_history || []).forEach(e => add(T(e.date), SUB_TXT[e.substatus] || e.substatus));
+    // lo que vio la página de la venta (más detallado): "7 dic 17:20 | El paquete está muy cerca."
+    const M = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, set: 8, oct: 9, nov: 10, dic: 11 }, anio = new Date(sh.date_created || Date.now()).getFullYear();
+    ((nube && nube.eventos) || []).forEach(e => (e.reg || []).forEach(r => {
+        const [f, txt] = String(r).split(' | '); const m = String(f || '').toLowerCase().match(/(\d{1,2})\s+([a-z]{3})[a-z]*\.?\s+(\d{1,2}):(\d{2})/);
+        if (!m || M[m[2]] == null || !txt) return;
+        add(Date.parse(`${anio}-${String(M[m[2]] + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}T${m[3].padStart(2, '0')}:${m[4]}:00-03:00`), txt.replace(/\.\s*$/, ''));
+    }));
+    add(T(h.date_shipped), 'Salió: el paquete está en camino');
+    if (h.date_first_visit && !h.date_delivered) add(T(h.date_first_visit), /buyer/.test(sh.substatus || '') ? 'Primera visita: el comprador reprogramó' : 'Primera visita: comprador ausente');
+    add(T(h.date_not_delivered), 'No se pudo entregar');
+    add(T(h.date_delivered), 'Entregado');
+    add(T(h.date_returned), 'Devuelto');
+    add(T(h.date_cancelled), 'Envío cancelado');
+    ev.sort((a, b) => a.ts - b.ts);
+    // cómo está AHORA (si el último paso no lo dice)
+    const ahora = SUB_TXT[sh.substatus] || '';
+    if (ahora && !(ev.length && ev[ev.length - 1].txt.toLowerCase().startsWith(ahora.toLowerCase().slice(0, 10))))
+        ev.push({ ts: T(sh.last_updated) || Date.now(), txt: ahora, ahora: true });
+    return ev;
+}
+async function verHistorialEnvio(cuenta, sh0, venta) {
+    if (!sh0 || !sh0.id) return toast('Esta venta no tiene envío');
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">🚚 Historial del envío</b><button class="hdr-btn" data-x>✕</button></div><div class="cargando">Buscando…</div></div>`;
+    o.onclick = e => { if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
+    document.body.appendChild(o);
+    const [sh, nube] = await Promise.all([
+        mlGet(ctaDe(cuenta), `/api/shipments/${sh0.id}`).catch(() => null),
+        (claveStock() ? fetchT(`https://mikra-reclamos-api.rafaelassir.workers.dev?action=get_choferes&sid=${sh0.id}`, { headers: { 'X-Clave-Stock': claveStock() } }, 8000)
+            .then(r => r.json()).then(d => (d && d.choferes || {})[String(sh0.id)] || null).catch(() => null) : null)]);
+    const S = sh || sh0, ev = eventosEnvio(S, nube);
+    const fh = ts => { const p = Object.fromEntries(new Intl.DateTimeFormat('es-AR', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+        .formatToParts(new Date(ts)).map(x => [x.type, x.value])); return `${p.weekday.replace('.', '')} ${p.day}/${p.month} ${p.hour}:${p.minute}`; };
+    const malo = t => /ausente|reprogram|no se pudo|fallid|demor|devuel|volviendo|cancel|robado|extravi|dañad/i.test(t);
+    const est = estadoEnvio(S);
+    o.querySelector('.conf-in').innerHTML = `<div class="conf-hd"><b style="flex:1">🚚 Historial del envío</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="he-top">${est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : ''}<span class="he-id">Envío #${esc(S.id)}</span>` +
+        (nube && nube.chofer ? `<span class="he-id">🏍️ ${esc(nube.chofer)}</span>` : '') + `</div>` +
+        `<div class="he-list">${ev.map((x, i) => `<div class="he-it ${malo(x.txt) ? 'malo' : ''} ${i === ev.length - 1 ? 'ult' : ''}"><span class="he-dot"></span>` +
+            `<span class="he-f">${x.ahora ? 'ahora' : esc(fh(x.ts))}</span><span class="he-t">${esc(x.txt)}</span></div>`).join('')}</div>` +
+        `<div class="conf-pie">Los pasos "muy cerca" o "ausente" salen de la página de la venta en ML: se actualizan cuando se abre /ventas en la PC.` +
+        ` <a target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(String(venta || S.order_id || ''))}/detalle">Ver en ML ↗</a></div>`;
+}
 function zonaDe(sh){ const ra=(sh&&sh.receiver_address)||{}; if(!ra.city&&!ra.neighborhood&&!ra.zip_code) return ''; return getZonaDetallada(_addrName(ra.neighborhood),_addrName(ra.city),ra.zip_code||''); }
 // "hoy" / "ayer" / "hace 5 días" (días de calendario, hora Argentina)
 function haceDias(iso) {
@@ -851,7 +924,11 @@ function estadoEnvio(ship, order) {
     if (st === 'delivered') return { txt: 'Entregado', cls: 'ok' };
     if (st === 'cancelled') return { txt: 'Cancelada', cls: 'bad' };
     if (st === 'not_delivered') return { txt: 'No entregado', cls: 'bad' };
-    if (st === 'shipped') return { txt: sub === 'out_for_delivery' ? 'En reparto' : 'En camino', cls: 'ok' };
+    if (st === 'shipped') {
+        if (/rescheduled/.test(sub || '')) return { txt: /buyer/.test(sub) ? 'Reprogramado (comprador)' : 'Reprogramado', cls: 'warn' };
+        if (sub === 'receiver_absent') return { txt: 'Comprador ausente', cls: 'warn' };
+        return { txt: sub === 'out_for_delivery' ? 'En reparto' : 'En camino', cls: 'ok' };
+    }
     return { txt: 'En preparación', cls: 'warn' };
 }
 
@@ -2835,7 +2912,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         ((p => p ? `<span class="postergado" title="Mercado Libre le dio esta fecha de despacho (más adelante que lo normal)">📅 Despacha ${esc(p.txt)}</span>` : '')(despachoPostergado(info.ship))) +
         (zonaDe(info.ship) ? `<span class="zona dir" data-dir title="Tocá: dirección completa">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
-        (est.txt ? `<span class="est ${est.cls}">${esc(est.txt)}</span>` : '') +
+        (est.txt ? `<span class="est ${est.cls} est-hist" data-hist title="Tocá: historial del envío">${esc(est.txt)} ›</span>` : '') +
         `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -2965,6 +3042,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         }
         if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
         if (t.closest('[data-dir]')) { e.preventDefault(); return verDireccion(cuenta, info.ship); }
+        if (t.closest('[data-hist]')) { e.preventDefault(); return verHistorialEnvio(cuenta, info.ship, venta); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
@@ -3550,7 +3628,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z32';
+const APP_VER = '2026-12-08z33';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
