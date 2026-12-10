@@ -2972,7 +2972,14 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (activa) precargarStock(arts);
     if ($('cpreBtn')) cambioRegistrado(cuenta, venta, info.orders).then(n => {
         const b = $('cpreBtn'); if (!b) return;
-        if (n) { b.textContent = '✅ Cambio registrado'; b.classList.add('reg'); }
+        if (n) { b.textContent = '✅ Cambio registrado'; b.classList.add('reg');
+            // z39: ¿escribió después pidiendo otra cosa (ej. "por 95")? → directo a modificar con lo nuevo marcado
+            if (antesDeSalir(info.ship)) cambioPrevio(cuenta, venta).then(pv => {
+                if (!pv || !b.isConnected) return;
+                const r = sugerirSobrePrevio(unidadesCompra(arts), pv.items, textosDesde(msgs, uid, pv.t));
+                if (r.cambio) { b.textContent = '✏️ Modificar cambio · lo pidió'; b.classList.remove('reg'); b.classList.add('pide'); b.dataset.mod = '1'; }
+            }).catch(() => {});
+        }
         else if (esCharlaCambio(msgs, uid)) { b.textContent = '🔁 Registrar cambio · lo pidió'; b.classList.add('pide'); }
     }).catch(() => {});
     // 📦 stock real (Ecom) de cada cosa que compró, al costadito del ×n
@@ -3055,7 +3062,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.closest('[data-cambiopre]')) return abrirCambioPre({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
-            textos: textosCambio(msgs, uid, txt ? txt.value : '') });
+            textos: textosCambio(msgs, uid, txt ? txt.value : ''), msgs, uid, extra: txt ? txt.value : '', modificar: t.closest('[data-cambiopre]').dataset.mod === '1' });
         if (t.closest('[data-prep]')) {
             e.preventDefault();
             if (!PREP_FILAS) { if (await pedirClaveStock(false)) { PREP_CACHE.clear(); abrirConversacion(cuenta, venta, true); } return; }
@@ -3454,15 +3461,73 @@ function ticketCambioHTML({ cuenta, venta, nick, nombre, ship, paq }, P) {
 async function cambioPrevio(cuenta, venta) {
     const d = await fetchT(`${ECOMM_PROXY}/ml-cambios-pre`, { cache: 'no-store' }, 10000).then(r => r.json());
     const c = ((d && d.cambios) || []).find(x => String(x.venta) === String(venta) && String(x.cuenta).toLowerCase() === String(cuenta).toLowerCase());
-    return c && c.items && c.items.length ? c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })) : null;
+    return c && c.items && c.items.length ? { items: c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })), t: Number(c.t) || 0 } : null;
+}
+// cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
+function unidadesCompra(arts) {
+    const opc = [];
+    (arts || []).filter(a => a.sku && CAT && CAT.bySku[a.sku]).forEach(a => { const q = Number(a.q) || 1;
+        if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
+        else opc.push(Object.assign({}, a, { q })); });
+    return opc;
+}
+// lo registrado, unidad por unidad: índice de opc → SKU que lleva
+function asignarPrevio(opc, items) {
+    const ll = {}, resto = (items || []).map(x => ({ ...x }));
+    opc.forEach((a, i) => { const x = resto.find(y => y.de === String(a.sku) && y.q >= (a.q || 1));
+        if (x) { ll[i] = x.a; x.q -= (a.q || 1); if (x.q <= 0) resto.splice(resto.indexOf(x), 1); } });
+    return ll;
+}
+// z39: lo que pide AHORA (mensajes de después del cambio) se aplica sobre lo que ya lleva: "por 95" = cada una
+// con su color nuevo en 95; "1 bordó, 1 negro y 1 gris en 95" = esos colores en 95. Devuelve {ll, cambio}.
+function sugerirSobrePrevio(opc, items, textos) {
+    const ll = asignarPrevio(opc, items);
+    if (!(textos || []).some(t => String(t || '').trim())) return { ll, cambio: false };
+    const virt = opc.map((a, i) => { const k = ll[i] || String(a.sku), e = CAT.bySku[k];
+        return e ? { ...a, sku: k, n: e.titulo, c: e.color, t: e.talle } : { ...a }; });
+    // "el gris cambiámelo por azul" / "el negro x blanco": se cambia ESE color (el resto queda como está)
+    const porColor = (() => {
+        const txs = (textos || []).filter(t => String(t || '').trim());
+        for (let j = txs.length - 1; j >= 0; j--) {
+            const tx = nrmPal(txs[j]);
+            for (const n of new Set(virt.map(v => v.n))) {
+                const g = grillaDe(n), r = {};
+                g.colores.forEach(A => g.colores.forEach(B => {
+                    if (A === B || !virt.some(v => v.n === n && v.c === A)) return;
+                    const re = new RegExp(nrmPal(A).trim().replace(/ /g, ' +') + ' (?:[a-z0-9]+ ){0,4}(?:por|x|a) (?:[a-z0-9]+ ){0,2}' + nrmPal(B).trim().replace(/ /g, ' +') + ' ');
+                    if (re.test(tx)) r[A] = B;
+                }));
+                if (Object.keys(r).length) {
+                    const ts = nombrados(g, txs[j]).ts, o = {};
+                    virt.forEach((v, i) => { if (v.n !== n || !r[v.c]) return;
+                        const t = ts.filter(x => x !== v.t).length === 1 ? ts.filter(x => x !== v.t)[0] : v.t, e = g.celda(r[v.c], t);
+                        if (e) o[i] = e.sku; });
+                    if (Object.keys(o).length) return o;
+                }
+            }
+        }
+        return null;
+    })();
+    const sug = porColor || sugerirLlevas(virt, textos), out = { ...ll };
+    let cambio = false;
+    Object.entries(sug).forEach(([i, k]) => { i = +i; if (k === virt[i].sku) return; cambio = true;
+        if (k === String(opc[i].sku)) delete out[i]; else out[i] = k; });
+    return { ll: out, cambio };
+}
+// mensajes que llegaron DESPUÉS de registrar el cambio (+ mi respuesta si fue lo último)
+function textosDesde(msgs, uid, t, extra) {
+    const nuevos = (msgs || []).filter(m => (new Date(cuandoMsg(m)).getTime() || 0) > (t || 0));
+    if (!nuevos.some(m => String((m.from || {}).user_id) !== uid) && !extra) return [];
+    return textosCambio(nuevos, uid, extra || '');
 }
 async function abrirCambioPre(args) {
-    const { cuenta, venta, arts, ship, textos, orders, nick, nombre, modificar } = args;
+    const { cuenta, venta, arts, ship, textos, orders, nick, nombre, modificar, msgs, uid, extra } = args;
     const reg = modificar ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
     if (reg) return verRegistrado(reg, { cuenta, venta, arts, editar: antesDeSalir(ship) ? () => abrirCambioPre({ ...args, modificar: true }) : null });
-    let prev = null;
+    let prev = null, prevT = 0;
     if (modificar) {
-        prev = await cambioPrevio(cuenta, venta).catch(() => null);
+        const pv = await cambioPrevio(cuenta, venta).catch(() => null);
+        if (pv) { prev = pv.items; prevT = pv.t; }
         if (!prev) return toast('⚠️ No encuentro el cambio anterior en la nube: así no lo puedo modificar sin riesgo de descontar dos veces');
     }
     const base = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
@@ -3474,10 +3539,10 @@ async function abrirCambioPre(args) {
         else opc.push(Object.assign({}, a, { q })); });
     const impresa = !sinImprimir(ship);
     const S = { k: 0, ll: prev ? {} : sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set(), prev };
-    if (prev) {        // se arranca con lo que está registrado: cada unidad con lo que ya lleva
-        const resto = prev.map(x => ({ ...x }));
-        opc.forEach((a, i) => { const x = resto.find(y => y.de === String(a.sku) && y.q >= (a.q || 1));
-            if (x) { S.ll[i] = x.a; x.q -= (a.q || 1); if (x.q <= 0) resto.splice(resto.indexOf(x), 1); } });
+    if (prev) {        // se arranca con lo que está registrado + lo que pidió después en el chat
+        const r = sugerirSobrePrevio(opc, prev, textosDesde(msgs, uid, prevT, extra));
+        S.ll = r.ll; S.sugChat = r.cambio;
+        const p = Object.keys(S.ll); if (p.length) S.k = +p[0];
     }
     // movimientos de Ecom por SKU (− sale del depósito, + vuelve): lo nuevo menos lo ya registrado
     const movs = P => { const m = new Map(), add = (k, n) => m.set(k, (m.get(k) || 0) + n);
@@ -3505,7 +3570,7 @@ async function abrirCambioPre(args) {
         const d = deja(), g = grillaDe(d.n), sel = S.ll[S.k], P = pares();
         const cs = [d.c, ...g.colores.filter(c => c !== d.c)];
         o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">${S.prev ? '✏️ Modificar cambio' : '🔁 Cambio antes de enviar'}</b><button class="hdr-btn" data-x>✕</button></div>` +
-            (S.prev ? `<div class="cpre-imp">✏️ Estás modificando el cambio ya registrado. Tocá cada prenda y elegí lo nuevo. En Ecom se mueve solo la diferencia.` +
+            (S.prev ? `<div class="cpre-imp">✏️ Estás modificando el cambio ya registrado. ${S.sugChat ? '<b>🤖 Ya marqué lo que pidió en el chat: revisalo</b> y si hace falta tocá cada prenda.' : 'Tocá cada prenda y elegí lo nuevo.'} En Ecom se mueve solo la diferencia.` +
                 (() => { const dl = delta(P); return dl.length ? `<br><b>En Ecom:</b> ${dl.map(([k, n]) => `${esc(descVar(CAT.bySku[k] || { sku: k }))} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b>`).join(' · ')}` : '<br>Todavía no cambiaste nada.'; })() + `</div>` : '') +
             (impresa ? `<div class="cpre-imp">🖨 La etiqueta ya está impresa: el paquete puede estar armado, hay que cambiar la prenda adentro.</div>` : '') +
             `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ` <small>${opc.some(a => a.uq) ? 'una tarjeta por unidad · ' : ''}tocá cada una y elegí qué lleva</small>` : ''}</div>` +
@@ -3759,7 +3824,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z38';
+const APP_VER = '2026-12-10z39';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
