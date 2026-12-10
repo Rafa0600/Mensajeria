@@ -238,6 +238,7 @@
         .btn-env { flex: none; width: 46px; height: 40px; border-radius: 20px; border: none; background: var(--yellow); color: #000;
             font-size: 19px; font-weight: 800; }
         .btn-env:disabled { opacity: .4; }
+        .comp-pie .cont.pasa { color: #ef5350; font-weight: 700; }
         .comp-pie { display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 11px; color: var(--muted);
             font-family: 'Space Mono', monospace; }
         .comp-pie:not(:empty) .cont:not(:empty) { margin-top: 4px; }
@@ -2203,7 +2204,7 @@ function compositorHTML(max, placeholder, extra) {
         `<div class="comp-est" id="compEst" hidden></div>` +
         `<div class="comp-fila"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
         `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button>` +
-        `<textarea id="msgTxt" rows="1" maxlength="${max}" placeholder="${esc(placeholder)}"></textarea>` +
+        `<textarea id="msgTxt" rows="1" data-max="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
         `<div class="comp-pie"><span class="cont" id="msgCont"></span>${extra || ''}</div></div>`;
 }
@@ -2328,7 +2329,17 @@ function elegirPublicacion(cuenta, base) {
 function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(160, Math.max(40, t.scrollHeight + 2)) + 'px'; if (t.id === 'msgTxt') refrescarAcc(); }
 // lo escrito es tuyo (no una sugerencia tocada) → aparecen ✨ y 🛠
 const textoPropio = t => { const v = (t.value || '').trim(); return v && v !== (t.dataset.ia || '').trim() ? v : ''; };
+// z40: se puede escribir de más (una instrucción a Claude puede ser larga): pasado el límite de ML
+// el ➤ queda gris y el contador en rojo; ✍️ Personalizada y 🛠 Instruir siguen andando
+function limiteCaja() {
+    const t = $('msgTxt'), b = $('msgEnviar'), ct = $('msgCont'); if (!t) return;
+    const max = +t.dataset.max || 0, n = t.value.length, pasa = !!max && n > max;
+    if (b) { if (b.dataset.bloq === undefined) b.dataset.bloq = b.disabled ? '1' : '0';
+        b.disabled = pasa || b.dataset.bloq === '1' || b.textContent === '…'; b.title = pasa ? `Muy largo para mandar (máx ${max})` : 'Enviar'; }
+    if (ct && max) { ct.textContent = n > max * 0.6 ? (pasa ? `${n}/${max} · muy largo para mandar · sirve para ✍️ o 🛠` : `${n}/${max}`) : ''; ct.classList.toggle('pasa', pasa); }
+}
 function refrescarAcc() {
+    limiteCaja();
     const t = $('msgTxt'), a = $('compAcc'), c = $('compositor'); if (!t || !a) return;
     a.hidden = !textoPropio(t);
     c.classList.toggle('foco', document.activeElement === t || !!t.value.trim());
@@ -2339,17 +2350,28 @@ document.addEventListener('focusout', e => { if (e.target.id === 'msgTxt') setTi
 // los botones de arriba no le sacan el foco a la caja (no se achica mientras tocás)
 document.addEventListener('pointerdown', e => { if (e.target.closest('#compAcc')) e.preventDefault(); });
 let IA_ACT = null;          // lo que muestra el panel de la IA ahora: { datosFn, txt, caso, d, pintar }
+let IA_DATOS = null;        // z40: la charla/pregunta abierta { datosFn, txt, key } (para 🛠/✍️ aunque la IA no haya arrancado)
 let IA_NOTA = '';           // la última indicación personalizada (para combinar)
 document.addEventListener('click', async e => {
     const pers = e.target.closest('#iaPers'), ins = e.target.closest('#iaInstr');
-    if (!(pers || ins) || !IA_ACT) return;
-    const txt = IA_ACT.txt, texto = textoPropio(txt);
+    if (!(pers || ins)) return;
+    const base = (IA_ACT && IA_ACT.txt && IA_ACT.txt.isConnected) ? IA_ACT : (IA_DATOS && IA_DATOS.txt.isConnected ? IA_DATOS : null);
+    if (!base) return toast('Abrí la charla de nuevo');
+    const txt = base.txt, texto = textoPropio(txt);
     if (!texto) return txt.focus();
-    if (pers) return correrIA(IA_ACT.datosFn, txt);           // toma lo escrito como indicación
-    if (!IA_ACT.d) return toast('Esperá a que la IA termine de pensar');
-    const est = $('compEst'), act = IA_ACT;
+    if (pers) return correrIA(base.datosFn, txt);           // toma lo escrito como indicación
+    if (ins.disabled) return;
+    const est = $('compEst');
     est.hidden = false; est.textContent = '';
     txt.value = ''; txt.dispatchEvent(new Event('input'));
+    // la instrucción necesita lo que Claude pensó de esta charla: si todavía no pensó (charla ya atendida), primero eso
+    if (!IA_ACT || IA_ACT.txt !== txt || !IA_ACT.d) {
+        ins.disabled = true; ins.textContent = '🤖 Leyendo la charla…'; est.textContent = '🤖 Primero Claude lee la charla, después aprende la instrucción…';
+        try { await correrIA(base.datosFn, txt, base.key); } catch (er) {}
+        ins.disabled = false; ins.textContent = '🛠 Instruir a Claude';
+        if (!IA_ACT || IA_ACT.txt !== txt || !IA_ACT.d) { est.textContent = '😕 Claude no pudo leer la charla: probá de nuevo'; txt.value = texto; txt.dispatchEvent(new Event('input')); return; }
+    }
+    const act = IA_ACT;
     corregirCelu({ caso: act.caso, d: act.d, texto, go: ins, est, txtGo: '🛠 Instruir a Claude', alListo: nd => act.pintar(nd) });
 });
 
@@ -2739,6 +2761,7 @@ async function abrirPregunta(id) {
     const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
     ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
     IA_KEY_ABIERTA = 'preg|' + q.id; IA_CON_STOCK = HABLA_STOCK.test(q.texto || '');
+    if (txt) IA_DATOS = { datosFn: () => casoPregunta(q), txt, key: IA_KEY_ABIERTA };
     // de fondo: stock real de todo el artículo; primero lo que nombra la pregunta (y se va pintando)
     (async () => {
         if (!CAT) await cargarCatalogo().catch(() => {});
@@ -2774,6 +2797,7 @@ async function abrirPregunta(id) {
         if (t.closest('#msgEnviar')) {
             const texto = txt.value.trim();
             if (!texto) return toast('Escribí la respuesta');
+            if (texto.length > 2000) return toast(`Muy largo para mandar: ${texto.length}/2000`);
             if (!(await confirmarEnvio({ cuenta: q.cuenta, para: q.usuario.nick, texto, que: 'esta respuesta', boton: '✓ Responder' }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
@@ -3009,8 +3033,9 @@ async function abrirConversacion(cuenta, venta, recargar) {
     });
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
-    if (txt) txt.oninput = () => { $('msgCont').textContent = txt.value.length > maxLargo * 0.6 ? `${txt.value.length}/${maxLargo}` : ''; autoAlto(txt); };
+    if (txt) txt.oninput = () => autoAlto(txt);
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
+    if (txt) IA_DATOS = { datosFn: () => casoMensaje(cuenta, venta, info, r), txt, key: IA_KEY_ABIERTA };
     IA_CON_STOCK = HABLA_STOCK.test(msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '').join(' . '));
     const ult = ultimos(msgs, uid);
     // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
@@ -3075,6 +3100,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
             if (!texto) return toast('Escribí el mensaje');
+            if (texto.length > maxLargo) return toast(`Muy largo para mandar: ${texto.length}/${maxLargo}`);
             if (!(await confirmarEnvio({ cuenta, para: info.nick, texto }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
@@ -3824,7 +3850,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z39';
+const APP_VER = '2026-12-10z40';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
