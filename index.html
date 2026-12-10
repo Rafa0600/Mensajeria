@@ -1121,7 +1121,7 @@ async function marcarNoImp(cuenta, venta, ni, conNota = true) {
 }
 // botón debajo de lo que sugiere Claude, solo si la charla abierta está "Sin responder"
 function ponerMarcarResp(out) {
-    const c = ABIERTA && convs.leer()[ABIERTA], box = out.querySelector('.ia');
+    const c = ABIERTA && convs.leer()[ABIERTA], box = out.querySelector('.ia') || out;   // z41: también mientras piensa
     if (!c || !box || !c.ult || c.ult.yo || c.ult.respondido) return;
     box.insertAdjacentHTML('beforeend', marcadaResp(c)
         ? `<button class="btn2 marcar-resp hecho" data-desmarcarresp>✓ Marcada como respondida · deshacer</button>`
@@ -2173,6 +2173,7 @@ function relojIA(out, t0) {
     const PASOS_IA = IA_CON_STOCK ? PASOS_IA_T : PASOS_IA_T.filter(x => x[0] !== '📦');
     out.innerHTML = `<div class="ia-esp"><div class="orbe"><span class="emo">👀</span></div><div class="tx"><span class="paso">Leyendo la charla</span><span class="pts"><i></i><i></i><i></i></span>` +
         `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">unos ${Math.round(est)} s</span></small></div></div>`;
+    ponerMarcarResp(out);            // z41: ✓ Marcar como respondida ya, sin esperar a que termine
     const caja = out.querySelector('.ia-esp'), seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'),
         emo = out.querySelector('.emo'), falta = out.querySelector('.falta');
     let ult = 0, n = 0;
@@ -3850,7 +3851,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z40';
+const APP_VER = '2026-12-10z41';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
