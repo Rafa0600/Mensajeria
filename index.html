@@ -3236,7 +3236,7 @@ function partesNota(nota) {
             item: x.length > 2 ? x[1] : '', de: (de || '').trim(), a: (a || '').trim() };
     }).filter(p => p.tipo && p.a);
 }
-async function verRegistrado(nota, { cuenta, venta, arts } = {}) {
+async function verRegistrado(nota, { cuenta, venta, arts, editar } = {}) {
     const o = document.createElement('div'); o.className = 'conf';
     const prenda = (sku, tag, cls) => {
         const e = (CAT && CAT.bySku[sku]) || {}, img = fotoSku(sku);
@@ -3264,10 +3264,12 @@ async function verRegistrado(nota, { cuenta, venta, arts } = {}) {
         }
         o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">✅ Cambio ya registrado</b><button class="hdr-btn" data-x>✕</button></div>` +
             html + `<details class="crg-nota"><summary>Nota en la venta</summary>${esc(nota)}</details>` +
-            `<div class="conf-pie">Ya está hecho en Ecom y anotado en la venta: no se puede registrar de nuevo.</div></div>`;
+            `<div class="conf-pie">Ya está hecho en Ecom y anotado en la venta.${editar ? ' Si la clienta pidió otra cosa, tocá <b>✏️ Modificar</b>: se corrige Ecom solo con la diferencia.' : ' El envío ya salió: no se puede modificar.'}</div>` +
+            (editar ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-editar>✏️ Modificar cambio</button></div>` : '') + `</div>`;
     };
     pintar(null);
-    o.onclick = e => { if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
+    o.onclick = e => { if (e.target.closest('[data-editar]')) { o.remove(); return editar(); }
+        if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
     document.body.appendChild(o);
     if (!cuenta || !venta) return;
     try {
@@ -3446,9 +3448,23 @@ function ticketCambioHTML({ cuenta, venta, nick, nombre, ship, paq }, P) {
         `<div class="pie">Ticket ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
 }
-async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick, nombre }) {
-    const reg = await cambioRegistrado(cuenta, venta, orders).catch(() => '');
-    if (reg) return verRegistrado(reg, { cuenta, venta, arts });
+// z38: ✏️ Modificar un cambio ya registrado (ej. primero cambió colores, después pide otro talle). Se parte de lo
+// registrado (lista de la nube), se elige lo nuevo y en Ecom se mueve SOLO la diferencia por SKU; la nota y la
+// lista de la nube se reemplazan. Si se deja todo como lo compró, se deshace el cambio entero.
+async function cambioPrevio(cuenta, venta) {
+    const d = await fetchT(`${ECOMM_PROXY}/ml-cambios-pre`, { cache: 'no-store' }, 10000).then(r => r.json());
+    const c = ((d && d.cambios) || []).find(x => String(x.venta) === String(venta) && String(x.cuenta).toLowerCase() === String(cuenta).toLowerCase());
+    return c && c.items && c.items.length ? c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })) : null;
+}
+async function abrirCambioPre(args) {
+    const { cuenta, venta, arts, ship, textos, orders, nick, nombre, modificar } = args;
+    const reg = modificar ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
+    if (reg) return verRegistrado(reg, { cuenta, venta, arts, editar: antesDeSalir(ship) ? () => abrirCambioPre({ ...args, modificar: true }) : null });
+    let prev = null;
+    if (modificar) {
+        prev = await cambioPrevio(cuenta, venta).catch(() => null);
+        if (!prev) return toast('⚠️ No encuentro el cambio anterior en la nube: así no lo puedo modificar sin riesgo de descontar dos veces');
+    }
     const base = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
     if (!base.length) return toast('No encontré lo que compró en el catálogo');
     // cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
@@ -3457,7 +3473,18 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
         if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
         else opc.push(Object.assign({}, a, { q })); });
     const impresa = !sinImprimir(ship);
-    const S = { k: 0, ll: sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set() };
+    const S = { k: 0, ll: prev ? {} : sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set(), prev };
+    if (prev) {        // se arranca con lo que está registrado: cada unidad con lo que ya lleva
+        const resto = prev.map(x => ({ ...x }));
+        opc.forEach((a, i) => { const x = resto.find(y => y.de === String(a.sku) && y.q >= (a.q || 1));
+            if (x) { S.ll[i] = x.a; x.q -= (a.q || 1); if (x.q <= 0) resto.splice(resto.indexOf(x), 1); } });
+    }
+    // movimientos de Ecom por SKU (− sale del depósito, + vuelve): lo nuevo menos lo ya registrado
+    const movs = P => { const m = new Map(), add = (k, n) => m.set(k, (m.get(k) || 0) + n);
+        P.forEach(p => { add(p.ll.sku, -p.q); add(p.d.sku, +p.q); }); return m; };
+    const delta = P => { const m = movs(P);
+        (S.prev || []).forEach(x => { m.set(x.a, (m.get(x.a) || 0) + x.q); m.set(x.de, (m.get(x.de) || 0) - x.q); });
+        return [...m].filter(([, n]) => n !== 0); };
     { const p = Object.keys(S.ll); if (p.length) S.k = +p[0]; }
     const o = document.createElement('div'); o.className = 'conf';
     const deja = () => opc[S.k];
@@ -3477,7 +3504,9 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
     const pintar = () => {
         const d = deja(), g = grillaDe(d.n), sel = S.ll[S.k], P = pares();
         const cs = [d.c, ...g.colores.filter(c => c !== d.c)];
-        o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">🔁 Cambio antes de enviar</b><button class="hdr-btn" data-x>✕</button></div>` +
+        o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">${S.prev ? '✏️ Modificar cambio' : '🔁 Cambio antes de enviar'}</b><button class="hdr-btn" data-x>✕</button></div>` +
+            (S.prev ? `<div class="cpre-imp">✏️ Estás modificando el cambio ya registrado. Tocá cada prenda y elegí lo nuevo. En Ecom se mueve solo la diferencia.` +
+                (() => { const dl = delta(P); return dl.length ? `<br><b>En Ecom:</b> ${dl.map(([k, n]) => `${esc(descVar(CAT.bySku[k] || { sku: k }))} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b>`).join(' · ')}` : '<br>Todavía no cambiaste nada.'; })() + `</div>` : '') +
             (impresa ? `<div class="cpre-imp">🖨 La etiqueta ya está impresa: el paquete puede estar armado, hay que cambiar la prenda adentro.</div>` : '') +
             `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ` <small>${opc.some(a => a.uq) ? 'una tarjeta por unidad · ' : ''}tocá cada una y elegí qué lleva</small>` : ''}</div>` +
             `<div class="cpre-dejas">${opc.map((a, i) => { const l = S.ll[i] && CAT.bySku[S.ll[i]];
@@ -3500,7 +3529,7 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
             `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>` +
             `<div class="cpre-est" id="cpreEst"></div>` +
             (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp>🎫 Reimprimir ticket</button></div></div>`
-                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${P.length && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}</button></div></div>`);
+                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div></div>`);
     };
     const vivo = async () => {          // stock real de Ecom de la grilla, de a 6
         const d = deja(), skus = grillaDe(d.n).vs.map(e => e.sku).filter(k => !ECOM_VIVO.has(k)).slice(0, 120);
@@ -3523,7 +3552,13 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
             paso('🎫 Mandando el ticket a la oficina…');
             const shp = S.sh || ship;
             if (S.paq === undefined) S.paq = await paqueteDe(shp && shp.id);
-            const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: shp, paq: S.paq }, S.P);
+            let PT = S.P;
+            if (S.prev) {          // el paquete tiene lo registrado antes: SACAR lo que vuelve, PONER lo que sale
+                const sac = [], pon = [];
+                delta(S.P).forEach(([k, n]) => { for (let i = 0; i < Math.abs(n); i++) (n > 0 ? sac : pon).push(CAT.bySku[k] || { sku: k }); });
+                PT = sac.map((d, i) => ({ d, ll: pon[i] || {}, q: 1 }));
+            }
+            const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: shp, paq: S.paq }, PT);
             const r = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`);
             if (r === 'ok') paso('✓ Ticket impreso en la oficina');
             else if (r === 'offline') {
@@ -3550,11 +3585,19 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
                 S.sh = sh; S.P = P;
                 if (!antesDeSalir(sh || ship)) throw new Error('El envío ya salió: el cambio se gestiona cuando le llegue.');
                 CAMBIO_REG.delete(`${cuenta}|${venta}`);
-                const ya = S.ecomOk.size ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
+                const ya = S.ecomOk.size || S.prev ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
                 if (ya) throw new Error('Este cambio ya está registrado: ' + ya);
                 paso(sinImprimir(sh || ship) ? '✓ Etiqueta sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
                 // 2) Ecom, prenda por prenda: primero sale lo que lleva, después vuelve lo que deja (si reintenta, no repite)
-                if (S.ecom) for (const p of P) {
+                if (S.ecom && S.prev) {
+                    // modificar: solo la diferencia por SKU; primero lo que sale, después lo que vuelve
+                    for (const [k, n] of delta(P).sort((a, b) => a[1] - b[1])) {
+                        if (S.ecomOk.has('mod|' + k)) continue;
+                        const a = await postStock([{ sku: k, qty: -n, motivo: n < 0 ? 'Cambio −' : 'Cambio +' }]);
+                        paso(`✓ Ecom: ${esc(descVar(CAT.bySku[k] || { sku: k }))} ${a.stock_anterior} → ${a.stock_nuevo}`);
+                        S.ecomOk.add('mod|' + k); ECOM_VIVO.delete(k);
+                    }
+                } else if (S.ecom) for (const p of P) {
                     if (S.ecomOk.has(p.k)) continue;
                     const a = await postStock([{ sku: p.ll.sku, qty: p.q, motivo: 'Cambio −' }]);
                     paso(`✓ Ecom: ${esc(descVar(p.ll))} ${a.stock_anterior} → ${a.stock_nuevo}`);
@@ -3566,26 +3609,29 @@ async function abrirCambioPre({ cuenta, venta, arts, ship, textos, orders, nick,
                 const texto = P.map(p => notaCambio(p.d, p.ll, p.q)).join(' ‖ ');
                 if (S.nota) {
                     const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }) });
+                        body: JSON.stringify(P.length ? { cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }
+                            : { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: '✅ CAMBIO' }) });
                     let j = null; try { j = await r.json(); } catch (x) {}
                     if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
-                    paso('✓ Nota puesta en la venta');
+                    paso(P.length ? (S.prev ? '✓ Nota de la venta reemplazada' : '✓ Nota puesta en la venta') : '✓ Nota del cambio borrada');
                 }
-                CAMBIO_REG.set(`${cuenta}|${venta}`, texto);
+                if (P.length) CAMBIO_REG.set(`${cuenta}|${venta}`, texto); else CAMBIO_REG.delete(`${cuenta}|${venta}`);
                 // a la lista de cambios en la nube: el popup de stock cuenta lo que lleva como "sin imprimir"
                 try {
                     const rc = await fetchConClave(`${ECOMM_PROXY}/ml-cambio-pre`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ cuenta, venta, oid: ((orders || [])[0] || {}).id || '', envio: (S.sh || ship || {}).id || '',
-                            items: P.map(p => ({ de: p.d.sku, a: p.ll.sku, q: p.q })) }) });
+                            items: P.map(p => ({ de: p.d.sku, a: p.ll.sku, q: p.q })), borrar: !P.length }) });
                     const jc = await rc.json().catch(() => ({}));
                     if (!jc.ok) throw new Error(jc.error || rc.status);
                 } catch (er) { paso(`<span class="mal">⚠️ No pude anotar el cambio en la nube (stock sin imprimir): ${esc(er.message || er)}</span>`); }
                 // el cambio ya está hecho: quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
-                try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
+                if (P.length) try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
                       const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
                 catch (er) { paso(`<span class="mal">⚠️ No pude marcar "ignorar mensajes": ${esc(er.message || er)}</span>`); }
-                const bt = $('cpreBtn'); if (bt) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
-                toast(P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio registrado');
+                const bt = $('cpreBtn');
+                if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
+                else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
+                toast(!P.length ? '↩ Cambio deshecho: queda como lo compró' : S.prev ? '✅ Cambio modificado' : P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio registrado');
                 // 4) ticket a la oficina (lo ya hecho no se repite: un error acá deja reimprimir)
                 let rt = 'ok';
                 if (S.ticket) { btn.textContent = 'Imprimiendo…'; try { rt = await tk(); } catch (err) { rt = 'error'; paso(`<span class="mal">⚠️ Ticket: ${esc(err.message || err)}</span>`); } }
@@ -3713,7 +3759,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-08z37';
+const APP_VER = '2026-12-10z38';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
