@@ -703,8 +703,14 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function fetchT(url, opts = {}, ms = 15000) {
-    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
-    try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
+    const ctrl = new AbortController(); let t = setTimeout(() => ctrl.abort(), ms);
+    try {
+        const r = await fetch(url, { ...opts, signal: ctrl.signal });
+        // z52: leer el cuerpo también tiene tope (antes, si la conexión se colgaba después de los encabezados,
+        // la carga quedaba trabada para siempre y no entraban mensajes nuevos hasta cerrar la app)
+        clearTimeout(t); t = setTimeout(() => ctrl.abort(), Math.max(ms, 30000));
+        return r;
+    } catch (e) { clearTimeout(t); throw e; }
 }
 function toast(msg, ms = 4000) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -805,6 +811,12 @@ async function cargarCatalogo() {
     if (typeof s === 'string' && typeof p === 'string' && typeof i === 'string') armarCatalogo(s, p, i);
     const viejo = x => { try { const m = String(x).slice(-40).match(/"fetchedAt":(\d+)\}$/); return Date.now() - Number(m ? m[1] : JSON.parse(x).fetchedAt) > CAT_TTL; } catch (e) { return true; } };
     if (CAT && !viejo(s) && !viejo(p) && !viejo(i)) return;
+    // z52: si ya hay uno guardado (aunque tenga más de 12 h) se usa YA y se actualiza de fondo: antes la lista de
+    // mensajes esperaba a que bajara el catálogo entero (hasta 30 s con mala señal) cada vez que estaba viejo
+    if (CAT) { actualizarCatalogo(s, p, i).catch(() => {}); return; }
+    await actualizarCatalogo(s, p, i);
+}
+async function actualizarCatalogo(s, p, i) {
     const get = u => fetchT(u, { cache: 'no-store' }, 30000).then(r => r.ok ? r.json() : null).catch(() => null);
     const [dp, dk, di] = await Promise.all([get(CF_STOCK_URL), get(CF_STOCK_URL + '/?mode=packs'), get(CF_STOCK_URL + '/?mode=images')]);
     let ns = s, np = p, ni = i;
@@ -868,16 +880,18 @@ function bloqueo(e) {
     return { txt: '🔒', largo: '🔒 Mercado Libre no deja mandar mensajes en esta venta.' };
 }
 // Reclamo: de la conversación (claim_ids) y de las órdenes (mediations) → abierto / cerrado
-const RECL = new Map();            // id → status (closed no cambia más)
+const RECL = new Map();            // id → [status, cuándo] (closed no cambia más; el resto se vuelve a mirar a los 10 min)
 async function estadoReclamo(cuenta, estado, info, prev) {
     const ids = [...new Set([...((estado || {}).claim_ids || []),
         ...((info && info.orders) || []).flatMap(o => (o.mediations || []).map(x => x.id))].map(String))];
     if (!ids.length) return prev || '';
-    if (prev === 'cerrado') return prev;
+    // z52: "cerrado" solo si TODOS los reclamos que tiene ahora están cerrados (antes uno nuevo no se veía)
+    if (prev === 'cerrado' && ids.slice(0, 3).every(id => (RECL.get(id) || [])[0] === 'closed')) return prev;
     let abierto = false, dudas = false;
     for (const id of ids.slice(0, 3)) {
-        let st = RECL.get(id);
-        if (!st) { const d = await mlGet(ctaDe(cuenta), `/api/post-purchase/v1/claims/${id}`).catch(() => null); st = (d && d.status) || ''; if (st) RECL.set(id, st); }
+        const g = RECL.get(id);
+        let st = g && (g[0] === 'closed' || Date.now() - g[1] < 10 * 60000) ? g[0] : '';
+        if (!st) { const d = await mlGet(ctaDe(cuenta), `/api/post-purchase/v1/claims/${id}`).catch(() => null); st = (d && d.status) || ''; if (st) RECL.set(id, [st, Date.now()]); }
         if (!st) dudas = true; else if (st !== 'closed') abierto = true;
     }
     return abierto ? 'abierto' : dudas ? 'hay' : 'cerrado';
@@ -963,7 +977,10 @@ function eventosEnvio(sh, nube) {
     ((nube && nube.eventos) || []).forEach(e => (e.reg || []).forEach(r => {
         const [f, txt] = String(r).split(' | '); const m = String(f || '').toLowerCase().match(/(\d{1,2})\s+([a-z]{3})[a-z]*\.?\s+(\d{1,2}):(\d{2})/);
         if (!m || M[m[2]] == null || !txt) return;
-        add(Date.parse(`${anio}-${String(M[m[2]] + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}T${m[3].padStart(2, '0')}:${m[4]}:00-03:00`), txt.replace(/\.\s*$/, ''));
+        const fe = a => Date.parse(`${a}-${String(M[m[2]] + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}T${m[3].padStart(2, '0')}:${m[4]}:00-03:00`);
+        let ts = fe(anio);
+        if (ts < T(sh.date_created) - 864e5) ts = fe(anio + 1);     // z52: compra en diciembre, evento en enero
+        add(ts, txt.replace(/\.\s*$/, ''));
     }));
     add(T(h.date_shipped), 'Salió: el paquete está en camino');
     if (h.date_first_visit && !h.date_delivered) add(T(h.date_first_visit), /buyer/.test(sh.substatus || '') ? 'Primera visita: el comprador reprogramó' : 'Primera visita: comprador ausente');
@@ -1041,12 +1058,13 @@ async function infoVenta(cuenta, venta) {
         const o = await mlGet(cta, `/api/orders/${venta}`);
         if (o) orders = [o];
     }
+    if (!orders.length) throw new Error('no pude leer la venta en Mercado Libre');     // z52: no se guarda vacía
     const o0 = orders[0] || {};
     const sid = (o0.shipping || {}).id;
     const ship = sid ? await mlGet(cta, `/api/shipments/${sid}`) : null;
     const res = { orders, ship, nick: (o0.buyer || {}).nickname || '', buyerId: String((o0.buyer || {}).id || ''),
                   nombre: (o0.buyer || {}).first_name || '',
-                  fecha: o0.date_created || '' };
+                  fecha: o0.date_created || '', _shipT: Date.now() };
     INFO.set(k, res);
     return res;
 }
@@ -1057,7 +1075,7 @@ async function mensajesDe(cuenta, venta, marcarLeido = false) {
     const msgs = []; let estado = null, maxLargo = 0;
     for (let off = 0; off < 300; off += 50) {
         const d = await mlGet(cta, `/api/messages/packs/${encodeURIComponent(venta)}/sellers/${user_id}?tag=post_sale&mark_as_read=${marcarLeido ? 'true' : 'false'}&limit=50&offset=${off}`);
-        if (!d) break;
+        if (!d) throw new Error('Mercado Libre no devolvió los mensajes');     // z52: antes parecía una charla vacía
         estado = d.conversation_status || estado;
         maxLargo = d.seller_max_message_length || maxLargo;
         msgs.push(...(d.messages || []));
@@ -1079,7 +1097,8 @@ const convs = {
     guardar(o) {
         const lim = Date.now() - 40 * 86400000;
         const tt = x => Math.max(x.t || 0, x.abierto || 0);
-        Object.keys(o).sort((a, b) => tt(o[b]) - tt(o[a])).forEach((k, i) => { if (i >= 160 || (tt(o[k]) < lim && !o[k].n)) delete o[k]; });
+        // z52: las ⭐ A seguir no se borran por viejas (quedan hasta ✓ Resuelto)
+        Object.keys(o).sort((a, b) => tt(o[b]) - tt(o[a])).forEach((k, i) => { if ((i >= 160 || (tt(o[k]) < lim && !o[k].n)) && !(o[k].star > 0 || esStar(o[k]))) delete o[k]; });
         try { localStorage.setItem(CONV_LS, JSON.stringify(o)); } catch (e) {}
     },
     poner(c) { const o = convs.leer(), k = kConv(c); o[k] = { ...(o[k] || {}), ...c }; convs.guardar(o); return o[k]; },
@@ -1097,7 +1116,7 @@ const tCliente = c => c.ult ? (new Date(c.ult.fechaCliente || c.ult.fecha).getTi
 function esSinLeer(c) {
     if (c.manual) return true;                                // "Dejar sin leer"
     // sincronizado: si en ML ya figura leída (la abriste en la PC, en el celu o en ML), no es Sin leer en ningún equipo
-    if (typeof ML_NOLEIDAS !== 'undefined' && ML_NOLEIDAS && !ML_NOLEIDAS.has(kConv(c))) return false;
+    if (typeof ML_NOLEIDAS !== 'undefined' && ML_NOLEIDAS && !ML_NOLEIDAS.has(kConv(c)) && !nlVieja(c)) return false;
     const u = c.ult; if (!u) return !!c.n;                    // todavía cargando: lo que dice ML
     if (u.yo || u.respondido) return false;
     return tCliente(c) > Math.max(c.visto || 0, convs.desde());
@@ -1256,9 +1275,21 @@ async function revisar(c, completo) {
         t: (u && new Date(cuandoMsg(u)).getTime()) || c.t || Date.now() };
     const final = c.est && /Entregado|Cancelada|No entregado/.test(c.est.txt || '');
     let info = (RT.get(k) || {}).info;
+    if (info && !(info.orders || []).length) info = null;
     if (!info && (esSinLeer({ ...c, ...datos }) || !c.est || !c.nick || (completo && !final))) info = await infoVenta(c.cuenta, c.venta).catch(() => null);
+    // z52: en la vuelta completa, el estado del envío se actualiza (cada 20 min como mucho): antes quedaba el del principio
+    else if (info && completo && !final && info.ship && info.ship.id && Date.now() - (info._shipT || 0) > 20 * 60000) {
+        const sh = await mlGet(ctaDe(c.cuenta), `/api/shipments/${info.ship.id}`).catch(() => null);
+        info._shipT = Date.now(); if (sh) info.ship = sh;
+    }
     if (info) Object.assign(datos, resumenInfo(info));
     datos.rec = await estadoReclamo(c.cuenta, m.estado, info, c.rec).catch(() => c.rec || '');
+    // z52: si mientras tanto le contestaste (o llegó algo más nuevo), lo de esta vuelta no lo pisa
+    const c2 = convs.leer()[k], tNuevo = datos.ult ? new Date(datos.ult.fecha).getTime() || 0 : 0;
+    if (c2 && c2.ult && (new Date(c2.ult.fecha).getTime() || 0) > tNuevo) {
+        delete datos.ult; delete datos.t; delete datos.fotosAdj; delete datos.pideCambio;
+        convs.poner(datos); return;
+    }
     convs.poner(datos);
     RT.set(k, { r: m, info, iaKey: claveMsj(c.cuenta, c.venta, m.msgs) });
 }
@@ -1290,8 +1321,11 @@ async function bajarSnaps() {
         const d = await fetchT(`${HIST_URL}/api/msg/snap?desde=${desde}`, { cache: 'no-store', headers: { 'X-Clave': cl } }, 12000).then(r => r.json());
         if (!d || !d.ok) return 0;
         let n = 0;
-        (d.snaps || []).slice().reverse().forEach(x => { try { if (aplicarSnap(x)) n++; } catch (e) {} });
-        try { localStorage.setItem(SNAP_LS, String(d.ahora || Date.now())); } catch (e) {}
+        const sn = d.snaps || [];
+        sn.slice().reverse().forEach(x => { try { if (aplicarSnap(x)) n++; } catch (e) {} });
+        // z52: la nube manda 80 como mucho (las más nuevas): si llegaron 80, la próxima vez se piden desde la más vieja de estas
+        const hasta = sn.length >= 80 ? Math.min(...sn.map(x => Number(x.t) || Date.now())) : (d.ahora || Date.now());
+        try { localStorage.setItem(SNAP_LS, String(hasta)); } catch (e) {}
         return n;
     } catch (e) { return 0; }
 }
@@ -1309,6 +1343,11 @@ function aplicarSnap(x) {
     const c = convs.leer()[k] || null, u = msgs[msgs.length - 1];
     const tU = u ? new Date(cuandoMsg(u)).getTime() : 0;
     if (c && c.ult && (new Date(c.ult.fecha).getTime() || 0) > tU) return false;
+    if (!orders.length) {            // z52: venta sin leer en la nube → solo los mensajes (no se borra lo que ya sabía)
+        convs.poner({ ...(c ? {} : { visto: 0, n: 0 }), cuenta: x.cuenta, venta: String(x.venta), ult: ultimos(msgs, m.uid),
+            fotosAdj: fotosDe(msgs, m.uid), pideCambio: esCharlaCambio(msgs, m.uid), estado: m.estado, t: tU || (c && c.t) || Date.now() });
+        return true;
+    }
     INFO.set(k, info);
     RT.set(k, { r: m, info, iaKey });
     convs.poner({ ...(c ? {} : { visto: 0, n: 0 }), cuenta: x.cuenta, venta: String(x.venta), ...resumenInfo(info), ult: ultimos(msgs, m.uid),
@@ -1316,22 +1355,61 @@ function aplicarSnap(x) {
     return true;
 }
 let OTRA_VUELTA = null;
+// z52: la carga va en DOS partes. 1) RÁPIDA (CARGANDO): nube + "sin leer" de ML + las charlas sin leer → la lista
+// queda al día en pocos segundos. 2) DE FONDO (REVISANDO): el resto de las charlas (Sin responder, últimos 10 días).
+// Antes era todo una sola carga de hasta 70 charlas: si llegaba un aviso en el medio, lo nuevo esperaba a que
+// terminara TODO (por eso a veces entrabas desde el aviso y el mensaje no aparecía hasta refrescar varias veces).
+let CARGA_ID = 0, CARGA_T0 = 0;
 async function cargarMensajes(completo) {
-    if (CARGANDO) { OTRA_VUELTA = !!(OTRA_VUELTA || completo); return; }     // ↻ mientras carga: se repite al terminar
+    // ↻ mientras carga: se repite al terminar · z52: si una carga quedó colgada (más de 90 s), la nueva arranca igual
+    if (CARGANDO && Date.now() - CARGA_T0 < 90000) { OTRA_VUELTA = !!(OTRA_VUELTA || completo); return; }
+    const yo = ++CARGA_ID; CARGA_T0 = Date.now();
     CARGANDO = true; $('btnRef').classList.add('girando');
-    try { await cargarMensajes_(completo); }
+    let resto = null;
+    try { resto = await cargarMensajes_(completo); }
+    catch (e) { console.warn('cargarMensajes', e); }
     finally {
-        CARGANDO = false; $('btnRef').classList.remove('girando');
-        if (OTRA_VUELTA !== null) { const c = OTRA_VUELTA; OTRA_VUELTA = null; setTimeout(() => cargarMensajes(c), 50); }
+        if (yo === CARGA_ID) {
+            CARGANDO = false; $('btnRef').classList.remove('girando');
+            try { pintar(); } catch (e) {}
+            if (OTRA_VUELTA !== null) { const c = OTRA_VUELTA; OTRA_VUELTA = null; setTimeout(() => cargarMensajes(c), 50); }
+        }
     }
+    if (resto && resto.length) revisarDeFondo(resto, completo);
+}
+let REVISANDO = false;
+const REV_COLA = new Map(), REV_HECHO = new Map();      // "Cuenta|venta" → charla a revisar · → cuándo se revisó
+async function revisarUna(c, completo) {
+    try { await revisar(c, completo); REV_HECHO.set(kConv(c), Date.now()); } catch (e) {}
+    if (!ABIERTA) pintar();
+    prepararIA(c);
+}
+async function revisarDeFondo(lista, completo) {
+    lista.forEach(c => { const k = kConv(c), x = REV_COLA.get(k); REV_COLA.set(k, { c, completo: !!(completo || (x && x.completo)) }); });
+    if (REVISANDO) return;                          // ya hay una vuelta de fondo: se suma a su cola
+    REVISANDO = true;
+    try {
+        await Promise.all(Array.from({ length: 3 }, async () => {
+            for (;;) {
+                const sig = REV_COLA.entries().next(); if (sig.done) return;
+                const [k, x] = sig.value; REV_COLA.delete(k);
+                if (Date.now() - (REV_HECHO.get(k) || 0) < 30000) continue;     // recién revisada (en la parte rápida)
+                await revisarUna(x.c, x.completo);
+            }
+        }));
+    } finally { REVISANDO = false; }
+    if (!ABIERTA) pintar();
+    // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
+    Object.values(convs.leer()).filter(c => esSinLeer(c) && !recTapa(c)).sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(prepararIA);
 }
 async function cargarMensajes_(completo) {
     cargarCambiosHechos().then(() => { try { pintar(); } catch (e) {} });
     ERRORES = [];
-    const enML = new Map();
+    const enML = new Map(), tPedido = Date.now();
     const pNube = convsNube();
-    // primero lo guardado en la nube (en ~1 s la lista ya está al día); después se confirma con ML
-    if (await Promise.race([bajarSnaps(), sleep(5000).then(() => 0)])) pintar();
+    // la nube (charlas ya guardadas, ~1 s) y Mercado Libre se piden A LA VEZ (antes se esperaba la nube hasta 5 s)
+    const pSnaps = Promise.race([bajarSnaps(), sleep(5000).then(() => 0)]).then(n => { if (n && !ABIERTA) pintar(); }).catch(() => {});
+    const okCtas = [];
     await Promise.all(CUENTAS.map(async cta => {
         try {
             const d = await mlGet(cta, `/api/messages/unread?role=seller&tag=post_sale`);
@@ -1340,17 +1418,29 @@ async function cargarMensajes_(completo) {
                 const m = String(r.resource || '').match(/\/packs\/(\d+)/);
                 if (m) enML.set(`${cta.nombre}|${m[1]}`, { cuenta: cta.nombre, venta: m[1], n: r.count || 1 });
             });
+            okCtas.push(cta.nombre);
         } catch (e) { ERRORES.push(cta.nombre); }
     }));
+    await pSnaps;
     // las que este equipo ve sin leer y antes no → a la nube (para el otro equipo)
     avisarNube([...enML.values()].filter(x => !(ML_NOLEIDAS && ML_NOLEIDAS.has(`${x.cuenta}|${x.venta}`)) || !(convs.leer()[`${x.cuenta}|${x.venta}`] || {}).nubeT)
         .map(x => ({ cuenta: x.cuenta, venta: x.venta, t: Date.now() })));
-    if (!ERRORES.length) { ML_NOLEIDAS = new Set(enML.keys()); guardarNoLeidas(); }
+    // la lista "sin leer en ML" se actualiza por CUENTA: si una falló, la otra igual queda al día (antes no se tocaba nada)
+    if (okCtas.length) {
+        const deCtaMala = k => !okCtas.includes(k.split('|')[0]);
+        if (ML_NOLEIDAS || !ERRORES.length) {
+            ML_NOLEIDAS = new Set([...(ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(deCtaMala) : []), ...enML.keys()]);
+            okCtas.forEach(n => { ML_NL_T[n] = tPedido; });
+            guardarNoLeidas();
+        }
+    }
+    const nube = (await pNube) || [];
+    // (se lee la lista recién ACÁ, después de los await: si no, lo que guardaba otra parte en el medio se perdía)
     const o = convs.leer();
     enML.forEach((x, k) => { o[k] = { ...(o[k] || { cuenta: x.cuenta, venta: x.venta, visto: 0, t: Date.now() }), n: x.n }; });
-    for (const k in o) if (!enML.has(k) && !ERRORES.includes(o[k].cuenta)) o[k].n = 0;
+    for (const k in o) if (!enML.has(k) && okCtas.includes(o[k].cuenta)) o[k].n = 0;
     // nube: charlas que este equipo no conocía, o con actividad nueva desde la última vez que se miraron
-    ((await pNube) || []).forEach(x => {
+    nube.forEach(x => {
         const k = `${x.cuenta}|${x.venta}`;
         if (!o[k]) o[k] = { cuenta: x.cuenta, venta: String(x.venta), visto: 0, t: x.t, n: 0 };
         o[k].nubeT = Math.max(o[k].nubeT || 0, x.t);
@@ -1360,26 +1450,17 @@ async function cargarMensajes_(completo) {
     if (completo) ULT_COMPLETO = Date.now();
     const lim = Date.now() - 10 * 86400000;
     // se revisan: las no leídas en ML, las que dicen "Sin responder" (quizás ya le respondiste desde otro lado),
-    // y en la vuelta completa las de los últimos 10 días. Primero las importantes (antes se cortaba en 45 por fecha
-    // y una vieja "Sin responder" nunca se actualizaba).
+    // y en la vuelta completa las de los últimos 10 días. Primero las importantes.
     const prio = c => (enML.has(kConv(c)) ? 4 : 0) + (faltaResp(c) ? 2 : 0) + (!c.ult || c.manual ? 1 : 0);
     const nubeNueva = c => (c.nubeT || 0) > (c.nubeRev || 0);
     const rev = Object.values(convs.leer()).filter(c => enML.has(kConv(c)) || !c.ult || c.manual || nubeNueva(c) || (completo && ((c.t || 0) >= lim || (faltaResp(c) && (c.t || 0) >= Date.now() - 30 * 86400000))))
         .sort((a, b) => prio(b) - prio(a) || (nubeNueva(b) - nubeNueva(a)) || (b.t || 0) - (a.t || 0)).slice(0, 70);
     { const o2 = convs.leer(); rev.forEach(c => { const x = o2[kConv(c)]; if (x && x.nubeT) x.nubeRev = x.nubeT; }); convs.guardar(o2); }
+    // parte rápida: las sin leer en ML, las que todavía no tienen mensajes y las nuevas de la nube (hasta 12)
+    const urge = rev.filter(c => enML.has(kConv(c)) || !c.ult || nubeNueva(c)).slice(0, 12), kUrge = new Set(urge.map(kConv));
     let i = 0;
-    await Promise.all(Array.from({ length: 4 }, async () => {
-        while (i < rev.length) {
-            const c = rev[i++];
-            try { await revisar(c, completo); } catch (e) {}
-            if (!ABIERTA) pintar();
-            prepararIA(c);
-        }
-    }));
-    CARGANDO = false;            // (para que pintar no diga "Buscando…"; el finally lo vuelve a dejar igual)
-    pintar();
-    // las primeras sin leer: la sugerencia de la IA queda preparada de fondo
-    Object.values(convs.leer()).filter(c => esSinLeer(c) && !recTapa(c)).sort((a, b) => (b.t || 0) - (a.t || 0)).forEach(prepararIA);
+    await Promise.all(Array.from({ length: 4 }, async () => { while (i < urge.length) await revisarUna(urge[i++], completo); }));
+    return rev.filter(c => !kUrge.has(kConv(c)));
 }
 function prepararIA(c0) {
     const c = convs.leer()[kConv(c0)] || c0;
@@ -1507,7 +1588,12 @@ async function avRevisar() {
 // numerito en el ícono de la app = lo mismo que avisa: conversaciones NO LEÍDAS EN ML + preguntas sin responder.
 // (no el "Sin leer" de este equipo: si la leíste en el celu o en ML, acá quedaba el 1 clavado)
 var ML_NOLEIDAS = (() => { try { const a = JSON.parse(localStorage.getItem('mensajes_ml_noleidas_v1') || 'null'); return Array.isArray(a) ? new Set(a) : null; } catch (e) { return null; } })();   // Set "Cuenta|venta" según /messages/unread (última conocida)
-const guardarNoLeidas = () => { try { if (ML_NOLEIDAS) localStorage.setItem('mensajes_ml_noleidas_v1', JSON.stringify([...ML_NOLEIDAS])); } catch (e) {} };
+const guardarNoLeidas = () => { try { if (ML_NOLEIDAS) localStorage.setItem('mensajes_ml_noleidas_v1', JSON.stringify([...ML_NOLEIDAS])); localStorage.setItem('mensajes_ml_noleidas_t', JSON.stringify(ML_NL_T)); } catch (e) {} };
+// z52: CUÁNDO se le preguntó a ML (por cuenta). Un mensaje del cliente posterior a eso todavía no puede estar en la
+// lista → no se usa la lista vieja para esconderlo (antes: llegaba el aviso, la charla nueva venía de la nube y no
+// aparecía en Sin leer hasta que ML contestaba otra vez; y si una cuenta fallaba, la lista no se actualizaba nunca)
+var ML_NL_T = (() => { try { return JSON.parse(localStorage.getItem('mensajes_ml_noleidas_t') || '{}') || {}; } catch (e) { return {}; } })();
+function nlVieja(c) { const t = (ML_NL_T || {})[c.cuenta]; return !!t && tCliente(c) > t + 20000; }     // (declarada así: esSinLeer está más arriba)
 // Solo se toca el ícono si el número CAMBIA: en Windows, borrar el numerito hace que Chrome ponga la foto del perfil.
 // El último número puesto se anota en caches ('mm-badge'), donde también lo anota el sw.js al llegar un aviso.
 async function ponerNumerito(n) {
@@ -1639,7 +1725,10 @@ function pintar() {
     m.innerHTML = html;
 }
 async function todoLeido() {
-    const l = Object.values(convs.leer()).filter(c => (!FILTRO || c.cuenta === FILTRO) && esSinLeer(c));
+    // z52: SOLO las que se ven en la lista (filtros, búsqueda, ⭐ y reclamos ocultos quedan como estaban)
+    const seVe = c => (!FILTRO || c.cuenta === FILTRO) && (!recTapa(c) || FIL.rec || QF) && !esStar(c) && pasaFiltros(c) &&
+        pasaQF(c.nick || `venta ${c.venta}`, c.ult && c.ult.texto, c.ult && c.ult.mio, c.resumen, c.venta);
+    const l = Object.values(convs.leer()).filter(c => seVe(c) && esSinLeer(c));
     if (!l.length || !confirm(`¿Marcar como leídas las ${l.length} conversaciones? Pasan a Recientes (y si vuelven a escribir, vuelven acá).`)) return;
     const o = convs.leer(), ahora = Date.now();
     l.forEach(c => { const x = o[kConv(c)]; if (x) { x.visto = ahora; x.manual = false; x.n = 0; } });
@@ -1669,7 +1758,13 @@ async function buscar(raw) {
 // ── Mandar (app "Mikra Mensajes" en el worker, con la clave del stock) ────────
 const claveStock = () => { try { return localStorage.getItem(CLAVE_STOCK_LS) || ''; } catch (e) { return ''; } };
 const guardarClaveStock = v => { try { v ? localStorage.setItem(CLAVE_STOCK_LS, v) : localStorage.removeItem(CLAVE_STOCK_LS); } catch (e) {} };
+let CLAVE_PEND = null;      // z52: un solo cartel de clave aunque la pidan dos cosas a la vez
 function pedirClaveStock(mal) {
+    if (CLAVE_PEND) return CLAVE_PEND;
+    CLAVE_PEND = pedirClaveStock_(mal).finally(() => { CLAVE_PEND = null; });
+    return CLAVE_PEND;
+}
+function pedirClaveStock_(mal) {
     return new Promise(res => {
         const o = document.createElement('div');
         o.className = 'sub open'; o.style.cssText = 'z-index:400;align-items:center;padding:16px';
@@ -1735,6 +1830,8 @@ const puedeMandar = cuenta => !!(APP_ML && APP_ML.app && (APP_ML.cuentas[cuenta.
 // Se leen y se responden por el worker con la app "Mikra Mensajes" (la app de solo
 // lectura de Mikra no tiene permiso de preguntas). Piden la clave (la del stock).
 let PREG_OTRA = false;
+// z52: recién respondidas: una carga que ya estaba en camino (con la lista de antes) no las vuelve a mostrar
+const PREG_YA = new Map();
 async function cargarPreguntas() {
     if (PREG_CARGANDO) { if (Date.now() - PREG_T0 > 1500) PREG_OTRA = true; return; }    // ↻ mientras carga: una vuelta más al terminar
     PREG_CARGANDO = true; PREG_T0 = Date.now(); PREG_ERR = ''; $('btnRef').classList.add('girando'); pintar();
@@ -1759,7 +1856,8 @@ async function cargarPreguntas_() {
     }));
     // si una cuenta no respondió, se dejan sus preguntas de antes (que no desaparezcan de golpe)
     const viejasDe = PREG.filter(q => errores.includes(q.cuenta));
-    PREG = [...todas, ...viejasDe].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+    PREG_YA.forEach((t, k) => { if (Date.now() - t > 15 * 60000) PREG_YA.delete(k); });
+    PREG = [...todas, ...viejasDe].filter(q => !PREG_YA.has(String(q.id))).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
     try { localStorage.setItem(PREG_LS, JSON.stringify(PREG.map(({ ia, ...q }) => q))); } catch (e) {}
     // las que la nube ya preparó quedan listas para abrir al instante
     PREG.forEach(q => { if (q.ia && q.ia.d && !iaCache.get('preg|' + q.id)) iaCache.poner('preg|' + q.id, q.ia.d, q.ia.caso); });
@@ -1807,6 +1905,8 @@ async function traerRespondidas() {
     }
 }
 function verRespondidas() {
+    // z52: cada vez que se abre se trae de nuevo (antes quedaba lo de la primera vez: las respuestas nuevas no aparecían)
+    RESP.lista = []; RESP.off = {}; RESP.fin = {};
     const o = document.createElement('div');
     o.className = 'conf';
     o.innerHTML = `<div class="conf-in hoja" style="height:90dvh"><div class="conf-hd"><b style="flex:1">💬 Últimas respuestas</b><button class="hdr-btn" data-x>✕</button></div>` +
@@ -1937,8 +2037,10 @@ const iaCache = {
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
     poner(k, d, caso) {
         const o = iaCache.leer(); o[k] = { d, caso, t: Date.now() };
-        const ks = Object.keys(o).sort((a, b) => o[b].t - o[a].t);
-        ks.slice(40).forEach(x => delete o[x]);
+        // z52: tope aparte para preguntas y mensajes (muchas preguntas preparadas por la nube borraban las de los mensajes)
+        const ks = Object.keys(o).sort((a, b) => o[b].t - o[a].t), esP = x => x.startsWith('preg|');
+        ks.filter(esP).slice(60).forEach(x => delete o[x]);
+        ks.filter(x => !esP(x)).slice(40).forEach(x => delete o[x]);
         try { localStorage.setItem(IA_LS, JSON.stringify(o)); } catch (e) {}
     },
 };
@@ -2200,7 +2302,7 @@ function relacionadosDe(porTit, propios, texto, num, orden) {
         const pos = new Map(tl.map(t => [String(t).trim().toUpperCase(), String(t)])), out = [];
         for (const m of String(texto || '').matchAll(/\b([0-9]{1,3}|[A-Za-z0-9]{1,4})\b/g)) {
             const tok = m[1], u = tok.toUpperCase();
-            if (pos.has(u) && (u.length > 1 || tok === tok.toUpperCase() && /[A-Z]/.test(tok) || new RegExp('talle\s+' + tok + '\b', 'i').test(texto)) && !out.includes(pos.get(u))) out.push(pos.get(u));
+            if (pos.has(u) && (u.length > 1 || tok === tok.toUpperCase() && /[A-Z]/.test(tok) || new RegExp('talle\\s+' + tok + '\\b', 'i').test(texto)) && !out.includes(pos.get(u))) out.push(pos.get(u));
         }
         return out;
     };
@@ -2524,9 +2626,9 @@ document.addEventListener('click', e => {
     const x = e.target.closest('[data-adjx]');
     if (x) { const a = FOTOS_ADJ.splice(+x.dataset.adjx, 1)[0]; if (a) URL.revokeObjectURL(a.url); pintarAdj(); }
 });
-async function subirAdjuntos(cuenta) {
+async function subirAdjuntos(cuenta, fotos) {
     const ids = [];
-    for (const a of FOTOS_ADJ) {
+    for (const a of fotos || FOTOS_ADJ) {
         const r = await fetchConClave(`${ECOMM_PROXY}/ml-adjunto?cuenta=${cuenta.toLowerCase()}&nombre=${encodeURIComponent(a.nombre)}`,
             { method: 'POST', headers: { 'Content-Type': a.blob.type || 'image/jpeg' }, body: a.blob }, 60000);
         const j = await r.json().catch(() => ({}));
@@ -2542,7 +2644,8 @@ document.addEventListener('focusout', e => { if (e.target.id === 'msgTxt') setTi
 document.addEventListener('pointerdown', e => { if (e.target.closest('#compAcc, #clipBtn, [data-adjx]')) e.preventDefault(); });
 let IA_ACT = null;          // lo que muestra el panel de la IA ahora: { datosFn, txt, caso, d, pintar }
 let IA_DATOS = null;        // z40: la charla/pregunta abierta { datosFn, txt, key } (para 🛠/✍️ aunque la IA no haya arrancado)
-let IA_NOTA = '';           // la última indicación personalizada (para combinar)
+let IA_NOTA = '';           // la última indicación personalizada (para combinar) · z52: se borra al abrir otra charla
+let IA_RUN = 0;             // z52: número de la última corrida de la IA
 document.addEventListener('click', async e => {
     const pers = e.target.closest('#iaPers'), ins = e.target.closest('#iaInstr');
     if (!(pers || ins)) return;
@@ -2643,7 +2746,7 @@ function verCq() {
 async function corregirCelu({ caso, d, texto, go, est, alListo, txtGo = '🛠 Instruir a Claude' }) {
     texto = String(texto || '').trim();
     if (!texto) return;
-    const esPreg = String(IA_KEY_ABIERTA || '').startsWith('preg|');
+    const esPreg = String(IA_KEY_ABIERTA || '').startsWith('preg|'), key = IA_KEY_ABIERTA;    // z52: la charla de AHORA
     const nombre = ((document.querySelector('#subIn .sub-hd b') || {}).textContent || '').trim();
     const ref = String(IA_KEY_ABIERTA || '').split('|').slice(0, 2).join(' ').replace(/^preg /, '');
     go.disabled = true; go.textContent = '⏳ Mandando…';
@@ -2655,11 +2758,11 @@ async function corregirCelu({ caso, d, texto, go, est, alListo, txtGo = '🛠 In
         const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
         id = j.id;
     } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); go.disabled = false; go.textContent = txtGo; return; }
-    await esperarCq({ id, caso, d, go, est, alListo, txtGo });
+    await esperarCq({ id, caso, d, go, est, alListo, txtGo, key });
 }
 // Espera a que la PC termine (lista 🛠) y muestra las respuestas nuevas
-async function esperarCq({ id, caso, d, go, est, alListo, txtGo, tAntes = 0 }) {
-    const t0 = Date.now(), key = IA_KEY_ABIERTA;
+async function esperarCq({ id, caso, d, go, est, alListo, txtGo, tAntes = 0, key = IA_KEY_ABIERTA }) {
+    const t0 = Date.now();
     leerCq();
     for (;;) {
         await sleep(4000);
@@ -2669,7 +2772,8 @@ async function esperarCq({ id, caso, d, go, est, alListo, txtGo, tAntes = 0 }) {
         if (!x || cqEnCurso(x) || vieja) {
             go.textContent = `${x && !vieja ? EST_CQ[x.estado] : '⏳'} ${s} s`;
             est.textContent = s > 75 && x && x.estado === 'espera' ? '⏳ Ninguna PC la tomó todavía (¿está prendida la PC?). Se hace sola cuando la vea.' : '🛠 Claude está aprendiendo la instrucción…';
-            if (s > 600) return;
+            // z52: a los 10 min deja de esperar acá, pero el botón vuelve a andar (antes quedaba trabado en "⏳ 600 s")
+            if (s > 600) { go.disabled = false; go.textContent = txtGo; est.textContent = '⏳ Sigue pendiente: la PC la hace cuando la vea (está en 🛠 Instrucciones).'; return; }
             continue;
         }
         if (x.estado === 'error') { est.textContent = '😕 ' + (x.error || 'error'); go.disabled = false; go.textContent = txtGo; return; }
@@ -2687,12 +2791,13 @@ async function aclararCelu({ id, caso, d, texto, boton, est, alListo }) {
     texto = String(texto || '').trim();
     if (!texto) { est.textContent = 'Escribí la aclaración.'; return; }
     boton.disabled = true; boton.textContent = '⏳';
+    const key = IA_KEY_ABIERTA;
     const tAntes = (((await leerCq()).find(c => c.id === id) || {}).t) || Date.now() - 5000;
     try {
         const r = await fetchConClave(`${ECOMM_PROXY}/ml-corregir-seguir`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, texto }) });
         const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
     } catch (e) { est.textContent = '😕 No se pudo mandar: ' + (e.message || e); boton.disabled = false; boton.textContent = 'Aclarar'; return; }
-    await esperarCq({ id, caso, d, go: boton, est, alListo, txtGo: 'Aclarar', tAntes });
+    await esperarCq({ id, caso, d, go: boton, est, alListo, txtGo: 'Aclarar', tAntes, key });
 }
 // ❓ Lo que respondés a una duda de la IA queda en la nube (/ml-dudas): la próxima pregunta de esa publicación
 // (o una parecida) ya lo sabe y no te vuelve a preguntar.
@@ -2773,13 +2878,14 @@ function quitarColorTexto(texto, c, todos) {     // saca "Celeste (último 1)" d
         const m = re.exec(texto); if (!m) break;
         let antes = texto.slice(0, m.index), desp = texto.slice(m.index + m[0].length), r;
         if ((r = antes.match(/[ \t]*\n?[ \t]*[•·▪\-*][ \t]*$/))) antes = antes.slice(0, r.index);          // viñeta
-        else if ((r = desp.match(/^\s*,\s*/))) desp = desp.slice(r[0].length);                           // "A, B" → sacar "A, "
-        else if ((r = antes.match(/\s*,\s*$/))) antes = antes.slice(0, r.index);                         // "…, B." → sacar ", B"
-        else if ((r = antes.match(/\s+[ye]\s+$/i))) {                                                    // "A, B y C" → "A y B"
+        else if ((r = antes.match(/\s+[ye]\s+$/i))) {                                                    // "A, B y C" → "A y B" (z52: antes que la coma de después)
             antes = antes.slice(0, r.index);
             const ini = Math.max(antes.lastIndexOf('.'), antes.lastIndexOf(':'), antes.lastIndexOf('\n')), coma = antes.lastIndexOf(',');
             if (coma > ini) antes = antes.slice(0, coma) + ' y ' + antes.slice(coma + 1).replace(/^\s+/, '');
-        } else if ((r = desp.match(/^\s+[ye]\s+/i))) desp = desp.slice(r[0].length);                     // "A y B" → "B"
+        }
+        else if ((r = desp.match(/^\s*,\s*/))) desp = desp.slice(r[0].length);                           // "A, B" → sacar "A, "
+        else if ((r = antes.match(/\s*,\s*$/))) antes = antes.slice(0, r.index);                         // "…, B." → sacar ", B"
+        else if ((r = desp.match(/^\s+[ye]\s+/i))) desp = desp.slice(r[0].length);                     // "A y B" → "B"
         texto = antes + (/^[\s.,;:!?)]/.test(desp) || /\s$/.test(antes) || !antes ? '' : ' ') + desp;
     }
     return texto.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([.,;:!?])/g, '$1').replace(/,\s*\./g, '.');
@@ -2820,6 +2926,10 @@ async function correrIA(datosFn, txt, key) {
     const nota = tomarNota(txt);
     const j = key && !nota ? iaPara(key, datosFn) : null;
     if (nota) IA_NOTA = nota;
+    // z52: la clave de ESTA charla se toma ahora (antes se leía al terminar, 20-50 s después: si ya estabas en otra
+    // charla, la respuesta quedaba guardada como si fuera de esa otra) · yo = esta corrida (si arrancó otra después,
+    // por ej. ✍️ Personalizada, la vieja no pisa a la nueva)
+    const k0 = key || IA_KEY_ABIERTA, yo = ++IA_RUN;
     b.disabled = true; b.classList.add('pensando');
     IA_ACT = { datosFn, txt, caso: null, d: null, pintar: () => {} };
     if (!(j && j.lista)) { relojIA(out, j ? j.t0 : Date.now()); alFondo(); }
@@ -2929,11 +3039,11 @@ async function correrIA(datosFn, txt, key) {
             caso = await datosFn();
             d = await sugerirIA(caso, nota);
             iaMedido((Date.now() - tIA) / 1000);
-            if (!nota && key2(caso)) iaCache.poner(key2(caso), d, caso);
+            if (!nota && k0) iaCache.poner(k0, d, caso);
         }
-        if (out.isConnected) pintarRes(d);
-    } catch (e) { if (out.isConnected) out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
-    b.disabled = false; b.classList.remove('pensando');
+        if (out.isConnected && yo === IA_RUN) pintarRes(d);
+    } catch (e) { if (out.isConnected && yo === IA_RUN) out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
+    if (yo === IA_RUN) { b.disabled = false; b.classList.remove('pensando'); }
 }
 // De fondo, al abrir una conversación: el stock real de TODO el artículo (para la IA y la grilla)
 function precargarStock(arts) {
@@ -2997,7 +3107,7 @@ async function stockReal(arts, textoCli) {
 }
 async function abrirPregunta(id) {
     const q = PREG.find(x => String(x.id) === String(id)); if (!q) return;
-    ABIERTA = 'preg|' + id;
+    ABIERTA = 'preg|' + id; IA_NOTA = '';
     history.pushState({ conv: true }, '');
     const it = q.item || {};
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
@@ -3068,9 +3178,9 @@ async function abrirPregunta(id) {
                     body: JSON.stringify({ cuenta: q.cuenta.toLowerCase(), question_id: q.id, texto }) });
                 const d = await r.json().catch(() => null);
                 if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
-                PREG = PREG.filter(x => x.id !== q.id);
+                PREG = PREG.filter(x => x.id !== q.id); PREG_YA.set(String(q.id), Date.now());
                 toast('✓ Respondida');
-                history.back();
+                if (ABIERTA === 'preg|' + id) history.back();     // z52: si ya te fuiste a otra, no te la cierra
             } catch (err) { b.disabled = false; b.textContent = '➤'; toast('No se pudo responder: ' + (err.message || err), 7000); }
         }
     };
@@ -3158,10 +3268,14 @@ function verPrep(filas) {
     };
     detalle(yo, false);
 }
-async function abrirConversacion(cuenta, venta, recargar) {
+async function abrirConversacion(cuenta, venta, recargar, sinPush) {
+    // z52: si se vuelve a dibujar la MISMA charla (escribió de nuevo, ↻, aviso), lo que estabas escribiendo no se borra
+    const tPrev = $('msgTxt'), escrito = tPrev && CONV_ABIERTA && ABIERTA === `${cuenta}|${venta}` &&
+        CONV_ABIERTA.cuenta === cuenta && String(CONV_ABIERTA.venta) === String(venta) ? tPrev.value : '';
     ABIERTA = `${cuenta}|${venta}`;
+    if (!recargar) IA_NOTA = '';         // z52: la indicación ✍️ de otra charla no se usa acá (🔀 Combinar la usaba)
     const sub = $('sub'), si = $('subIn');
-    if (!recargar) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
+    if (!recargar && !sinPush) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
     const arch = esArchivada(convs.leer()[`${cuenta}|${venta}`] || {});
     const star = esStar(convs.leer()[`${cuenta}|${venta}`] || {});
     const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
@@ -3182,20 +3296,22 @@ async function abrirConversacion(cuenta, venta, recargar) {
     if (!recargar || !antes || !antes.manual) convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0, abierto: Date.now() });
     if (!recargar && ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
     const yaEsta = !recargar && RT.get(`${cuenta}|${venta}`);
-    if (yaEsta && yaEsta.r && yaEsta.info) {
+    if (yaEsta && yaEsta.r && yaEsta.info && (yaEsta.info.orders || []).length) {
         info = yaEsta.info; r = yaEsta.r;
         mensajesDe(cuenta, venta, true).then(r2 => {            // abrirla = leída también en ML
             RT.set(`${cuenta}|${venta}`, { ...yaEsta, r: r2, iaKey: claveMsj(cuenta, venta, r2.msgs) });
             if (ABIERTA === `${cuenta}|${venta}` && claveMsj(cuenta, venta, r2.msgs) !== claveMsj(cuenta, venta, r.msgs)) abrirConversacion(cuenta, venta, true);
         }).catch(() => {});
     } else
-    try { [info, r] = await Promise.all([infoVenta(cuenta, venta), mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
-    catch (e) { si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}</div>`; return; }
+    try { [info, r] = await Promise.all([infoVenta(cuenta, venta).catch(() => ({ orders: [], ship: null, nick: '', buyerId: '', nombre: '', fecha: '' })),
+        mensajesDe(cuenta, venta, true)]); }     // abrirla = leída también en ML
+    catch (e) { if (ABIERTA === `${cuenta}|${venta}`) si.innerHTML = hd('') + `<div class="error">😕 No pude traer la conversación: ${esc(e.message || e)}<br><button class="btn2" data-reint style="margin-top:10px;height:40px;padding:0 16px">↻ Probar de nuevo</button></div>`;
+        const b = si.querySelector('[data-reint]'); if (b) b.onclick = () => abrirConversacion(cuenta, venta, true); return; }
     if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) { guardarNoLeidas(); pintar(); }
     // aunque hayas salido antes de que cargue: queda guardado el último mensaje real (si no, seguía "Sin responder")
     if (ABIERTA !== `${cuenta}|${venta}`) {
         const u = r.msgs[r.msgs.length - 1];
-        convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(r.msgs, r.uid), fotosAdj: fotosDe(r.msgs, r.uid), pideCambio: esCharlaCambio(r.msgs, r.uid), estado: r.estado,
+        convs.poner({ cuenta, venta, ...(info.orders.length ? resumenInfo(info) : {}), ult: ultimos(r.msgs, r.uid), fotosAdj: fotosDe(r.msgs, r.uid), pideCambio: esCharlaCambio(r.msgs, r.uid), estado: r.estado,
             t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
         if (!ABIERTA) pintar();
         return;
@@ -3253,14 +3369,15 @@ async function abrirConversacion(cuenta, venta, recargar) {
         `<div id="iaOut"></div>`;
     si.innerHTML += `</div>` + escribir;
     { const u = msgs[msgs.length - 1];
-      convs.poner({ cuenta, venta, ...resumenInfo(info), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), pideCambio: esCharlaCambio(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
+      convs.poner({ cuenta, venta, ...(info.orders.length ? resumenInfo(info) : {}), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), pideCambio: esCharlaCambio(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
           t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
       RT.set(`${cuenta}|${venta}`, { r, info, iaKey: claveMsj(cuenta, venta, msgs) });
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
-    if ($('cpreBtn')) cambioRegistrado(cuenta, venta, info.orders).then(n => {
-        const b = $('cpreBtn'); if (!b) return;
+    const cpre0 = $('cpreBtn');      // z52: si ya abriste otra charla, el resultado tardío no se escribe en la de ella
+    if (cpre0) cambioRegistrado(cuenta, venta, info.orders).then(n => {
+        const b = cpre0; if (!b.isConnected) return;
         if (n) { b.textContent = '✅ Cambio registrado'; b.classList.add('reg');
             // z39: ¿escribió después pidiendo otra cosa (ej. "por 95")? → directo a modificar con lo nuevo marcado
             if (antesDeSalir(info.ship)) cambioPrevio(cuenta, venta).then(pv => {
@@ -3283,8 +3400,9 @@ async function abrirConversacion(cuenta, venta, recargar) {
         el.title = nube ? 'stock de la nube (Ecom no respondió)' : 'stock real de Ecom';
     });
     let PREP_FILAS = null;
+    const chip0 = $('prepChip');
     prepDe([venta, ...info.orders.map(o => o.id), (info.ship || {}).id]).then(f => {
-        PREP_FILAS = f; const ch = $('prepChip'); if (!ch) return;
+        PREP_FILAS = f; const ch = chip0; if (!ch || !ch.isConnected) return;
         if (!f) { ch.textContent = '🎥 armado: tocá (clave)'; return; }
         if (!f.length) { ch.remove(); return; }
         const x = f[0];
@@ -3299,6 +3417,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => autoAlto(txt);
+    if (txt && escrito && !txt.value) { txt.value = escrito; txt.dispatchEvent(new Event('input')); }
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
     pintarAdj();                         // z42: si volvió a dibujar la misma charla, las fotos siguen
     if (txt) IA_DATOS = { datosFn: () => casoMensaje(cuenta, venta, info, r), txt, key: IA_KEY_ABIERTA };
@@ -3372,16 +3491,27 @@ async function abrirConversacion(cuenta, venta, recargar) {
             if (texto.length > maxLargo) return toast(`Muy largo para mandar: ${texto.length}/${maxLargo}`);
             if (!(await confirmarEnvio({ cuenta, para: info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.url) : [] }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
+            // z52: las fotos que confirmaste (si agregás otra mientras sube, esa no se manda ni se borra)
+            const fotosEnv = nAdj ? FOTOS_ADJ.slice() : [];
             try {
-                const adjIds = nAdj ? await subirAdjuntos(cuenta) : [];
+                const adjIds = fotosEnv.length ? await subirAdjuntos(cuenta, fotosEnv) : [];
                 await mandarMensaje(cuenta, venta, texto, buyerId, adjIds);
-                if (nAdj) limpiarAdj();
-                toast(nAdj ? `✓ Mensaje enviado con ${nAdj} foto${nAdj > 1 ? 's' : ''}` : '✓ Mensaje enviado');
-                $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
-                { const c0 = convs.leer()[`${cuenta}|${venta}`] || {};      // si respondiste, ya lo leíste y ya está respondida
-                  convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0,
-                      ult: { ...(c0.ult || {}), respondido: !!(c0.ult && !c0.ult.yo), yo: !(c0.ult && !c0.ult.yo), mio: texto || '📎 Foto', leido: false, fecha: new Date().toISOString() } }); }
-                if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
+            } catch (err) {
+                b.disabled = false; b.textContent = '➤';
+                toast('No se pudo mandar: ' + (err.message || err), 7000);
+                return;
+            }
+            // z52: YA SE MANDÓ. De acá en adelante nada puede decir "no se pudo mandar" (antes, si salías de la charla
+            // mientras se mandaba, saltaba ese cartel aunque había salido, y la charla seguía como sin responder)
+            { const c0 = convs.leer()[`${cuenta}|${venta}`] || {};      // si respondiste, ya lo leíste y ya está respondida
+              convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0,
+                  ult: { ...(c0.ult || {}), respondido: !!(c0.ult && !c0.ult.yo), yo: !(c0.ult && !c0.ult.yo), mio: texto || '📎 Foto', leido: false, fecha: new Date().toISOString() } }); }
+            if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
+            if (fotosEnv.length) { FOTOS_ADJ = FOTOS_ADJ.filter(a => !fotosEnv.includes(a)); fotosEnv.forEach(a => URL.revokeObjectURL(a.url)); pintarAdj(); }
+            toast(nAdj ? `✓ Mensaje enviado con ${nAdj} foto${nAdj > 1 ? 's' : ''}` : '✓ Mensaje enviado');
+            const sigue = () => ABIERTA === `${cuenta}|${venta}`;
+            if (sigue()) { const io = $('iaOut'); if (io) io.innerHTML = ''; if (txt.isConnected) { txt.value = ''; autoAlto(txt); } }      // fuera las sugerencias
+            try {
                 // lo que entendió la IA de esta charla (si la usaste) manda sobre las palabras sueltas
                 const dIA = IA_ACT && IA_ACT.txt === txt && IA_ACT.d ? IA_ACT.d : null;
                 const esCambio = dIA && typeof dIA.es_cambio === 'boolean' ? dIA.es_cambio : esCharlaCambio(msgs, uid, texto);
@@ -3389,9 +3519,11 @@ async function abrirConversacion(cuenta, venta, recargar) {
                     && !(await cambioRegistrado(cuenta, venta, info.orders).catch(() => ''));
                 const pregNoImp = !pregCambio && !!dIA && dIA.sin_importancia === true && sinImprimir(info.ship)
                     && !(niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta));
-                // primero se recarga (queda a la vista el mensaje enviado) y recién ahí el cartel
+                // primero se recarga (queda a la vista el mensaje enviado) y recién ahí el cartel (si seguís en esta charla)
                 await sleep(1200);
-                if (ABIERTA === `${cuenta}|${venta}`) await abrirConversacion(cuenta, venta, true);
+                if (!sigue()) return;
+                await abrirConversacion(cuenta, venta, true);
+                if (!sigue()) return;
                 if (pregCambio) await ofrecerCambio({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
                     textos: textosCambio(msgs, uid, texto) });
                 else if (pregNoImp && await preguntarNoImp()) {
@@ -3399,10 +3531,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
                         toast('🙈 Listo: quien prepara no tiene que leer los mensajes'); }
                     catch (er) { toast('⚠️ No se pudo marcar: ' + er.message); }
                 }
-            } catch (err) {
-                b.disabled = false; b.textContent = '➤';
-                toast('No se pudo mandar: ' + (err.message || err), 7000);
-            }
+            } catch (err) { console.warn('después de mandar', err); }
             return;
         }
         const ad = t.closest('[data-adj]');
@@ -3629,7 +3758,7 @@ async function postStock(items) {
     const r = await fetchConClave(`${ECOMM_PROXY}/bulk-update-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) });
     let d = null; try { d = await r.json(); } catch (e) {}
     const x = d && d.results && d.results[0];
-    if (!r.ok || !x || x.error) throw new Error((x && x.error) || (d && d.error) || ('Ecom respondió ' + r.status));
+    if (!r.ok || !x || x.error || x.ok === false) throw new Error((x && x.error) || (d && d.error) || (x && x.ok === false ? 'Ecom no aceptó el cambio de stock' : 'Ecom respondió ' + r.status));
     return x;
 }
 const CAMBIO_REG = new Map();      // "Cuenta|venta" → texto de la nota (ya registrado)
@@ -3930,9 +4059,42 @@ function textosDesde(msgs, uid, t, extra) {
     return textosCambio(nuevos, uid, extra || '');
 }
 const CAMBIO_PEND = new Map();     // z47: "Cuenta|venta" → hoja de cambio cerrada mientras se hacía (o con error)
+// z52: stock de Ecom recién leído (sin caché). Si no se puede leer, error: así nunca se adivina.
+async function stockAhora(sku) {
+    const d = await fetchT(`${ECOMM_PROXY}/get-stock?sku=${encodeURIComponent(sku)}`, { cache: 'no-store' }, 15000).then(r => r.json());
+    if (!d || d.error || d.stock == null) throw new Error('no pude leer el stock de Ecom de ' + sku);
+    return Number(d.stock);
+}
+// z52: ¿ya está registrado? Versión ESTRICTA para el momento de registrar: si no puede leer las notas o la lista de la
+// nube, NO dice "no está" (antes, con mala señal, un cambio hecho en la PC parecía sin hacer y se descontaba otra vez)
+async function yaRegistradoSeguro(cuenta, venta, orders) {
+    const cta = ctaDe(cuenta);
+    const ns = await Promise.all((orders || []).slice(0, 10).map(o => mlGet(cta, `/api/orders/${o.id}/notes`)));
+    if (ns.some(x => !x)) throw new Error('no pude revisar las notas de la venta en ML: probá de nuevo');
+    const n = ns.flatMap(x => (x && x[0] && x[0].results) || []).find(x => esNotaCambio(x.note));
+    if (n) return n.note;
+    const pv = await cambioPrevio(cuenta, venta);
+    return pv ? 'ya está en la lista de cambios (lo registró otro equipo)' : '';
+}
+// z52: cambio A MEDIAS guardado en el celu (si la app se cierra o se recarga mientras se hacía, no se pierde lo que ya se movió)
+const MITAD_LS = 'mensajes_cambio_mitad';
+const mitad = {
+    todo() { try { return JSON.parse(localStorage.getItem(MITAD_LS) || '{}') || {}; } catch (e) { return {}; } },
+    get(k) { const x = mitad.todo()[k]; return x && Date.now() - x.t < 5 * 864e5 ? x : null; },
+    poner(k, x) { const o = mitad.todo(); if (x) o[k] = { ...x, t: Date.now() }; else delete o[k]; try { localStorage.setItem(MITAD_LS, JSON.stringify(o)); } catch (e) {} },
+};
+const CAMBIO_ABRE = new Set();     // z52: hoja abriéndose (doble toque / dos a la vez = una sola)
 async function abrirCambioPre(args) {
+    const kk = `${args.cuenta}|${args.venta}`;
+    { const pe = CAMBIO_PEND.get(kk); if (pe) { if (!pe.isConnected) document.body.appendChild(pe); return; } }
+    if (CAMBIO_ABRE.has(kk) || [...document.querySelectorAll('.conf[data-cambio]')].some(x => x.dataset.cambio === kk)) return;
+    CAMBIO_ABRE.add(kk);
+    try { return await abrirCambioPre_(args); } finally { CAMBIO_ABRE.delete(kk); }
+}
+async function abrirCambioPre_(args) {
     const { cuenta, venta, arts, ship, textos, orders, nick, nombre, modificar, msgs, uid, extra } = args;
-    { const pe = CAMBIO_PEND.get(`${cuenta}|${venta}`); if (pe) { document.body.appendChild(pe); return; } }
+    const md = mitad.get(`${cuenta}|${venta}`);
+    if (md && !(await avisoMitad(md, `${cuenta}|${venta}`))) return;
     const reg = modificar ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
     if (reg) return verRegistrado(reg, { cuenta, venta, arts, editar: antesDeSalir(ship) ? () => abrirCambioPre({ ...args, modificar: true }) : null });
     let prev = null, prevT = 0;
@@ -3949,7 +4111,13 @@ async function abrirCambioPre(args) {
         if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
         else opc.push(Object.assign({}, a, { q })); });
     const impresa = !sinImprimir(ship);
-    const S = { k: 0, ll: prev ? {} : sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set(), prev };
+    const S = { k: 0, ll: prev ? {} : sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set(), prev,
+        dudas: new Map(), pasos: new Set(), mitad: md && md.movs ? md : null };
+    if (S.mitad) {      // z52: quedó a medias: lo que ya se movió en Ecom no se vuelve a mover; lo dudoso se controla
+        if (md.ll) { S.ll = { ...md.ll }; const p = Object.keys(S.ll); if (p.length) S.k = +p[0]; }
+        (md.ok || []).forEach(k => S.ecomOk.add('e|' + k));
+        Object.entries(md.antes || {}).forEach(([k, a]) => { if (!(md.ok || []).includes(k)) S.dudas.set(k, { antes: a, n: (md.movs.find(x => x[0] === k) || [])[1] }); });
+    }
     if (prev) {        // se arranca con lo que está registrado + lo que pidió después en el chat
         const r = sugerirSobrePrevio(opc, prev, textosDesde(msgs, uid, prevT, extra));
         S.ll = r.ll; S.sugChat = r.cambio;
@@ -3962,7 +4130,7 @@ async function abrirCambioPre(args) {
         (S.prev || []).forEach(x => { m.set(x.a, (m.get(x.a) || 0) + x.q); m.set(x.de, (m.get(x.de) || 0) - x.q); });
         return [...m].filter(([, n]) => n !== 0); };
     { const p = Object.keys(S.ll); if (p.length) S.k = +p[0]; }
-    const o = document.createElement('div'); o.className = 'conf';
+    const o = document.createElement('div'); o.className = 'conf'; o.dataset.cambio = `${cuenta}|${venta}`;
     const deja = () => opc[S.k];
     const stk = sku => { const v = ECOM_VIVO.get(sku); return v ? v[1] : null; };
     const cuenta2 = (sku, signo, q) => { const n = stk(sku); return n == null ? '<span class="cpre-n">Ecom …</span>'
@@ -4000,7 +4168,7 @@ async function abrirCambioPre(args) {
                 : S.corriendo ? `<div class="conf-bt"><button class="editar" data-x>Cerrar · sigue solo</button><button class="si" disabled>⏳ Haciendo el cambio…</button></div>`
                 : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div>`) +
             (S.hecho || S.corriendo ? '' :
-                `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''} ${S.ecomOk.size || S.dudas.size ? 'disabled' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
                 `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
                 `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>` +
                 `<details class="cpre-tabla" ${S.verTabla ?? !P.length ? 'open' : ''}><summary>📊 Talles y colores disponibles${opc.length > 1 ? ` · lleva en vez de <b>${esc(d.c)} T: ${esc(d.t)}</b>` : ''}</summary>` +
@@ -4049,65 +4217,104 @@ async function abrirCambioPre(args) {
         o.remove();
         // si quedó a medias (haciendo o con error), se guarda: al volver a tocar 🔁 se reabre ESTA misma hoja
         // (sabe qué ya se movió en Ecom → nunca descuenta dos veces)
-        if (S.corriendo || S.error || S.ecomOk.size && !S.hecho) CAMBIO_PEND.set(kPend, o); else CAMBIO_PEND.delete(kPend);
+        if (S.corriendo || S.error || (S.ecomOk.size || S.dudas.size) && !S.hecho) CAMBIO_PEND.set(kPend, o); else CAMBIO_PEND.delete(kPend);
     };
     const registrar = async () => {
         const P = pares();
-        S.corriendo = true; S.error = false; S.log = ''; pintar();
+        S.corriendo = true; S.error = false; S.log = S.log ? S.log + '<div>↻ Reintentando…</div>' : ''; pintar();
         try {
-            // 1) que todavía no haya salido (recién consultado a ML) y que no esté ya registrado — las dos cosas a la vez
+            // 1) que todavía no haya salido (recién consultado a ML) y que no esté ya registrado — todo a la vez
             CAMBIO_REG.delete(kPend);
-            const [sh, ya] = await Promise.all([
-                ship && ship.id ? mlGet(ctaDe(cuenta), `/api/shipments/${ship.id}`).catch(() => null) : null,
-                S.ecomOk.size || S.prev ? '' : cambioRegistrado(cuenta, venta, orders).catch(() => '')]);
+            const empezado = S.ecomOk.size || S.dudas.size || S.pasos.size;     // ya se hizo una parte: lo hecho no se repite
+            const lista = !S.ecom ? [] : S.prev ? delta(P) : [...movs(P)].filter(([, n]) => n !== 0);
+            const firma = l => JSON.stringify([...l].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+            // a medias: tiene que ser EXACTAMENTE lo mismo que quedó a medias (si no, lo movido no cuadra)
+            if (S.mitad && S.ecom && firma(lista) !== firma(S.mitad.movs))
+                throw new Error('Elegiste algo distinto de lo que quedó a medias. Elegí lo mismo (o revisá Ecom Movimientos y avisá).');
+            if (S.ecomOk.size && !S.ecom) throw new Error('Ya se movió stock en Ecom: el cambio en Ecom tiene que seguir marcado');
+            const [sh, ya, prevNube, antes] = await Promise.all([
+                ship && ship.id ? mlGet(ctaDe(cuenta), `/api/shipments/${ship.id}`) : null,
+                empezado || S.prev ? '' : yaRegistradoSeguro(cuenta, venta, orders),
+                S.prev && !empezado ? cambioPrevio(cuenta, venta) : null,
+                // el stock de AHORA de cada SKU que se va a mover: si el pedido a Ecom falla sin respuesta, con esto se
+                // sabe después si se movió o no (y nunca se mueve dos veces)
+                Promise.all(lista.filter(([k]) => !S.ecomOk.has('e|' + k) && !S.dudas.has(k)).map(async ([k]) => [k, await stockAhora(k)]))]);
             S.sh = sh; S.P = P;
+            if (ship && ship.id && !sh) throw new Error('No pude ver en ML si el envío ya salió: probá de nuevo');
             if (!antesDeSalir(sh || ship)) throw new Error('El envío ya salió: el cambio se gestiona cuando le llegue.');
             if (ya) throw new Error('Este cambio ya está registrado: ' + ya);
+            if (S.prev && !empezado && firma((prevNube || {}).items ? prevNube.items.map(x => [x.de + '>' + x.a, x.q]) : [])
+                !== firma(S.prev.map(x => [x.de + '>' + x.a, x.q])))
+                throw new Error('El cambio registrado cambió mientras tanto (¿lo modificaron en otro equipo?). Cerrá y abrilo de nuevo.');
             paso(sinImprimir(sh || ship) ? '✓ Etiqueta sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
             // 2) Ecom: un movimiento por SKU (lo que sale −, lo que vuelve +), todos a la vez.
-            //    Cada SKU hecho se anota: si algo falla y reintentás, NO se repite.
-            if (S.ecom) {
-                const lista = S.prev ? delta(P) : [...movs(P)].filter(([, n]) => n !== 0);
+            //    Cada SKU hecho se anota (y se guarda en el celu): si algo falla y reintentás, NO se repite.
+            if (S.ecom && lista.length) {
+                const ant = Object.fromEntries(antes);
+                const guardarMitad = () => mitad.poner(kPend, { movs: lista, ok: [...S.ecomOk].map(x => x.slice(2)), ll: { ...S.ll },
+                    antes: { ...Object.fromEntries([...S.dudas].map(([k, d]) => [k, d.antes])), ...ant } });
+                guardarMitad();
                 const res = await Promise.allSettled(lista.filter(([k]) => !S.ecomOk.has('e|' + k)).map(async ([k, n]) => {
+                    const desc = esc(descVar(CAT.bySku[k] || { sku: k }));
+                    const dz = S.dudas.get(k);
+                    if (dz) {        // la vez anterior el pedido falló sin respuesta clara: ¿se movió o no?
+                        const ahora = await stockAhora(k), esperado = Math.max(0, dz.antes + n);
+                        if (ahora === esperado && esperado !== dz.antes) {
+                            S.dudas.delete(k); S.ecomOk.add('e|' + k); ECOM_VIVO.delete(k); guardarMitad();
+                            paso(`✓ Ecom: ${desc} ya se había movido (${dz.antes} → ${ahora})`); return;
+                        }
+                        if (ahora !== dz.antes) {
+                            if (!dz.preguntar) { dz.preguntar = true;
+                                throw new Error(`no sé si se movió ${descVar(CAT.bySku[k] || { sku: k })}: antes había ${dz.antes}, ahora hay ${ahora} (si se hubiera movido tendría ${esperado}). Mirá Ecom Movimientos y tocá Reintentar.`); }
+                            const yaEsta = confirm(`¿En Ecom Movimientos ya está el "${n < 0 ? 'Cambio −' : 'Cambio +'}" de ${descVar(CAT.bySku[k] || { sku: k })}?\n\nAceptar = SÍ, ya está hecho (no lo muevo)\nCancelar = NO está (lo muevo ahora)`);
+                            if (yaEsta) { S.dudas.delete(k); S.ecomOk.add('e|' + k); guardarMitad(); paso(`✓ Ecom: ${desc} (ya estaba hecho, según vos)`); return; }
+                        }
+                        dz.antes = ahora;       // no se había movido: se manda ahora, con el stock de ahora como base
+                    } else S.dudas.set(k, { antes: ant[k], n });
+                    guardarMitad();
                     const a = await postStock([{ sku: k, qty: -n, motivo: n < 0 ? 'Cambio −' : 'Cambio +' }]);
-                    S.ecomOk.add('e|' + k); ECOM_VIVO.delete(k);
-                    paso(`✓ Ecom: ${esc(descVar(CAT.bySku[k] || { sku: k }))} ${a.stock_anterior} → ${a.stock_nuevo}`);
+                    S.dudas.delete(k); S.ecomOk.add('e|' + k); ECOM_VIVO.delete(k); guardarMitad();
+                    paso(`✓ Ecom: ${desc} ${a.stock_anterior} → ${a.stock_nuevo}`);
                 }));
                 const mal = res.find(r => r.status === 'rejected');
                 if (mal) throw new Error('Ecom: ' + (mal.reason && mal.reason.message || mal.reason));
             }
             // 3) nota en la venta + lista de cambios en la nube + "ignorar mensajes": todo a la vez
             const texto = P.map(p => notaCambio(p.d, p.ll, p.q)).join(' ‖ ');
-            const pNota = !S.nota ? null : (async () => {
+            const pNota = !S.nota || S.pasos.has('nota') ? null : (async () => {
                 const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(P.length ? { cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }
                         : { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: '✅ CAMBIO' }) });
                 let j = null; try { j = await r.json(); } catch (x) {}
                 if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
                 paso(P.length ? (S.prev ? '✓ Nota de la venta reemplazada' : '✓ Nota puesta en la venta') : '✓ Nota del cambio borrada');
+                S.pasos.add('nota');
             })();
-            const pNube = (async () => {      // el popup de stock cuenta lo que lleva como "sin imprimir"
+            // z52: la lista de la nube es la base para MODIFICAR después: si no se guarda, es error (Reintentar solo repite esto)
+            const pNube = S.pasos.has('nube') ? null : (async () => {      // el popup de stock cuenta lo que lleva como "sin imprimir"
                 try {
                     const rc = await fetchConClave(`${ECOMM_PROXY}/ml-cambio-pre`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ cuenta, venta, oid: ((orders || [])[0] || {}).id || '', envio: (S.sh || ship || {}).id || '',
                             items: P.map(p => ({ de: p.d.sku, a: p.ll.sku, q: p.q })), borrar: !P.length }) });
                     const jc = await rc.json().catch(() => ({}));
                     if (!jc.ok) throw new Error(jc.error || rc.status);
-                } catch (er) { paso(`<span class="mal">⚠️ No pude anotar el cambio en la nube (stock sin imprimir): ${esc(er.message || er)}</span>`); }
+                    S.pasos.add('nube');
+                } catch (er) { throw new Error('No pude anotar el cambio en la lista de la nube: ' + (er.message || er)); }
             })();
-            const pNoImp = !P.length ? null : (async () => {   // quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
-                try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
+            const pNoImp = !P.length || S.pasos.has('noimp') ? null : (async () => {   // quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
+                try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar'); S.pasos.add('noimp');
                       const nb = estaAbierta() && $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
                 catch (er) { paso(`<span class="mal">⚠️ No pude marcar "ignorar mensajes": ${esc(er.message || er)}</span>`); }
             })();
-            await Promise.all([pNube, pNoImp]);
-            if (pNota) await pNota;
+            const r3 = await Promise.allSettled([pNube, pNoImp, pNota]);
+            const mal3 = r3.find(x => x.status === 'rejected');
+            if (mal3) throw mal3.reason;
             if (P.length) CAMBIO_REG.set(kPend, texto); else CAMBIO_REG.delete(kPend);
             const bt = estaAbierta() ? $('cpreBtn') : null;
             if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
             else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
             toast(!P.length ? '↩ Cambio deshecho: queda como lo compró' : S.prev ? '✅ Cambio modificado' : P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio realizado');
-            S.corriendo = false; S.hecho = true; CAMBIO_PEND.delete(kPend);
+            S.corriendo = false; S.hecho = true; CAMBIO_PEND.delete(kPend); mitad.poner(kPend, null);
             if (navigator.vibrate) navigator.vibrate(40);
             // 4) ticket a la oficina (el cambio ya está hecho; un error acá deja reimprimir)
             if (S.ticket) {
@@ -4129,7 +4336,7 @@ async function abrirCambioPre(args) {
         const t = e.target;
         if (t.closest('[data-x]') || t === o) return cerrar();
         if (S.corriendo) return;
-        const yaMovio = () => { if (S.ecomOk.size && !S.hecho) { toast('Ya se movió parte del stock en Ecom: tocá Reintentar (no cambies la elección)'); return true; } };
+        const yaMovio = () => { if ((S.ecomOk.size || S.dudas.size) && !S.hecho && !S.mitad) { toast('Ya se movió parte del stock en Ecom: tocá Reintentar (no cambies la elección)'); return true; } };
         const k = t.closest('[data-k]'); if (k) { if (yaMovio()) return; S.k = +k.dataset.k; if (!S.ll[S.k]) S.verTabla = true; pintar(); vivo(); return; }
         const ll = t.closest('[data-lleva]');
         if (ll) { if (yaMovio()) return; const s = ll.dataset.lleva; S.ll[S.k] = (s === deja().sku || s === S.ll[S.k]) ? '' : s; return pintar(); }
@@ -4144,6 +4351,29 @@ async function abrirCambioPre(args) {
         if (t.closest('[data-ok]') && !t.closest('[data-ok]').disabled) return registrar();
     };
     pintar(); document.body.appendChild(o); vivo();
+}
+// z52: el cambio de esta venta quedó A MEDIAS (la app se cerró o recargó mientras se hacía): qué se movió y qué falta
+function avisoMitad(md, k) {
+    return new Promise(res => {
+        const o = document.createElement('div'); o.className = 'conf';
+        const d = sku => esc(descVar((CAT && CAT.bySku[sku]) || { sku }));
+        const ok = md.ok || [], dud = (md.movs || []).filter(([s]) => !ok.includes(s));
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>⚠️ Este cambio quedó a medias</b></div>` +
+            `<div class="conf-pie" style="font-size:14px;margin:6px 0 12px;line-height:1.45">La app se cerró mientras se hacía el cambio (${esc(cuando(new Date(md.t).toISOString()))}).<br>` +
+            (ok.length ? `✓ Ya se movió en Ecom: <b>${ok.map(d).join(', ')}</b><br>` : '') +
+            (dud.length ? `❓ Sin confirmar: <b>${dud.map(([s]) => d(s)).join(', ')}</b> (antes de mover se controla el stock de Ecom)<br>` : '') +
+            `Tocá <b>Terminar</b>: queda elegido lo mismo y lo que ya se movió <b>no se mueve de nuevo</b>.</div>` +
+            `<div class="conf-bt"><button class="editar" data-no>Cerrar</button><button class="editar" data-borrar>Ya lo arreglé</button><button class="si" data-si>Terminar</button></div></div>`;
+        o.onclick = e => {
+            if (e.target.closest('[data-si]')) { o.remove(); return res(true); }
+            if (e.target.closest('[data-borrar]')) {
+                if (!confirm('¿Borrar este aviso? Solo si ya revisaste Ecom Movimientos y la nota de la venta, y quedó todo bien.')) return;
+                mitad.poner(k, null); o.remove(); toast('Aviso borrado'); return res(false);
+            }
+            if (e.target.closest('[data-no]') || e.target === o) { o.remove(); res(false); }
+        };
+        document.body.appendChild(o);
+    });
 }
 // Después de responder una charla que no pide nada para el paquete: ¿"Ignorar mensajes" para quien prepara?
 function preguntarNoImp() {
@@ -4203,7 +4433,17 @@ async function verAdjunto(cta, b) {
 function cerrarSub() { $('sub').classList.remove('open'); document.body.style.overflow = ''; ABIERTA = null; $('subIn').innerHTML = ''; pintar(); }
 new MutationObserver(() => { if ($('sub').classList.contains('open')) document.body.style.overflow = 'hidden'; })
     .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
-window.addEventListener('popstate', () => { if ($('sub').classList.contains('open')) cerrarSub(); });
+window.addEventListener('popstate', () => {
+    // z52: con un cartel encima (cambio, confirmar, foto grande…), "atrás" cierra el cartel y la charla queda
+    const fg = document.querySelector('.fg'), cf = [...document.querySelectorAll('.conf')].pop();
+    if ((fg || cf) && $('sub').classList.contains('open')) {
+        if (fg) fg.remove();
+        else { const x = cf.querySelector('[data-x], [data-no]'); if (x) x.click(); else cf.dispatchEvent(new MouseEvent('click', { bubbles: true })); if (cf.isConnected) cf.remove(); }
+        history.pushState({ conv: true }, '');
+        return;
+    }
+    if ($('sub').classList.contains('open')) cerrarSub();
+});
 $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
 $('main').addEventListener('click', e => {
     if (e.target.closest('[data-todoleido]')) return todoLeido();
@@ -4263,15 +4503,28 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z51';
+const APP_VER = '2026-12-11z52';
+// ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
+// de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
+let _etagOk = '';
 async function versionNueva() {
-    try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
-          const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
+    try {
+        const h = await fetchT('./?v=' + Date.now(), { method: 'HEAD', cache: 'no-store' }, 6000);
+        const et = h.headers.get('etag') || h.headers.get('last-modified') || '';
+        if (et && et === _etagOk) return false;
+        const r = await fetchT('./?v=' + Date.now(), { cache: 'no-store' }, 15000), t = await r.text();
+        const m = t.match(/const APP_VER = '([^']+)'/);
+        if (m && m[1] === APP_VER) { _etagOk = r.headers.get('etag') || r.headers.get('last-modified') || et; return false; }
+        return !!m;
+    } catch { return false; }
 }
+let ULT_AVISO = 0;          // cuándo se tocó un aviso (en ese rato no se recarga la página por versión nueva)
+const puedeRecargar = () => !ABIERTA && !document.querySelector('.conf') && !CAMBIO_PEND.size && Date.now() - ULT_AVISO > 20000;
 document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible' || ABIERTA) return;
-    if (await versionNueva() && !ABIERTA) return location.reload();
+    if (document.visibilityState !== 'visible') return;
+    // primero los mensajes (antes esperaba a revisar si había versión nueva, y si había una charla abierta no traía nada)
     cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
+    if (puedeRecargar() && await versionNueva() && puedeRecargar()) location.reload();
 });
 setInterval(() => document.querySelectorAll('[data-hace]').forEach(el => {
     const h = hace(el.dataset.hace); el.textContent = el.classList.contains('cv-hace') ? ' · ' + h : h;
@@ -4290,10 +4543,10 @@ setInterval(async () => {
 }, 25000);
 setInterval(async () => {
     if (document.visibilityState !== 'visible' || ABIERTA) return;
-    if (await versionNueva() && !ABIERTA) return location.reload();      // hay versión nueva: se actualiza sola
     cargarMensajes(Date.now() - ULT_COMPLETO > 5 * 60000);          // cada 90 s lo nuevo; cada 5 min revisa las recientes
     if (Date.now() - PREG_T > 3 * 60000) pregDeFondo();
     bajarArchivados();
+    if (puedeRecargar() && await versionNueva() && puedeRecargar()) location.reload();      // hay versión nueva: se actualiza sola
 }, 90000);
 
 // Abrir directo el chat de una venta desde otra app (Envíos Flex: 💬 Mensaje → ?venta=<venta o pack>&cuenta=Mikra)
@@ -4309,22 +4562,42 @@ async function abrirDesdeLink(n, cuentaPref) {
     }
     toast('😕 No encontré la venta ' + n + ' en Mikra ni en Chaya');
 }
+// z52: tocaste un aviso. Si es de UNA sola charla (?abrir=Cuenta|venta) se abre esa charla directo;
+// si son varias, la lista en Sin leer; si son preguntas (?s=preguntas), la sección Preguntas.
+function abrirAviso(url, deInicio) {
+    ULT_AVISO = Date.now();
+    let q; try { q = new URL(url || './', location.href).searchParams; } catch (e) { q = new URLSearchParams(); }
+    const [cta, venta] = String(q.get('abrir') || '').split('|');
+    if (!deInicio) { cargarMensajes(); if (claveStock()) cargarPreguntas(); }
+    if (cta && ctaDe(cta) && /^\d{6,}$/.test(venta || '')) {
+        if (ABIERTA === `${cta}|${venta}`) return abrirConversacion(cta, venta, true);         // ya estaba abierta: se actualiza
+        return abrirConversacion(cta, venta, false, !!ABIERTA);       // había otra abierta: se reemplaza (sin sumar otro "atrás")
+    }
+    if (ABIERTA) return;                                              // estás en una charla: no se te saca de ahí
+    const ir = (sel) => { const b = document.querySelector(sel); if (b && !b.classList.contains('on')) b.click(); };
+    if (q.get('s') === 'preguntas') ir('.sec[data-s="preguntas"]');
+    else { ir('.sec[data-s="mensajes"]'); ir('.tab[data-t="sinleer"]'); }
+    window.scrollTo(0, 0);
+}
+const CAT_LISTO = cargarCatalogo().catch(() => {});
+const conCatalogo = () => Promise.race([CAT_LISTO, sleep(5000)]);      // para abrir una charla con fotos y talles
 {
     const q = new URLSearchParams(location.search), v = (q.get('venta') || '').replace(/\D/g, '');
-    if (v) { history.replaceState(null, '', location.pathname); abrirDesdeLink(v, q.get('cuenta') || ''); }
+    if (v) { history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirDesdeLink(v, q.get('cuenta') || '')); }
+    else if (q.get('abrir') || q.get('s')) { const u = location.href; history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirAviso(u, true)); }
 }
 (async () => {
     pintar();
     bajarArchivados();
     estadoAppML();
-    await cargarCatalogo().catch(() => {});
+    await conCatalogo();          // z52: como mucho 5 s (la primera vez el catálogo puede tardar 30 s)
     cargarMensajes(true);
     pregDeFondo();
 })();
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
-    // tocaste un aviso con la app abierta → traer lo nuevo
-    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'aviso-tocado') { try { cargarMensajes(); cargarPreguntas(); } catch (er) {} } });
+    // tocaste un aviso con la app abierta → traer lo nuevo (y abrir esa charla si es una sola)
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'aviso-tocado') { try { abrirAviso(e.data.url); } catch (er) {} } });
 }
 avRevisar().catch(() => {});
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)

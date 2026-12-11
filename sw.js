@@ -1,7 +1,7 @@
 // Mikra Mensajes — service worker (para instalarla como app)
 // La página SIEMPRE se baja de internet (así nunca queda una versión vieja);
 // la copia guardada se usa solo si no hay conexión. ML y la nube (workers.dev) no se tocan.
-const CACHE = 'mikra-mensajes-v3';
+const CACHE = 'mikra-mensajes-v5';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -36,13 +36,14 @@ self.addEventListener('push', event => {
   event.waitUntil(Promise.all(tareas));
 });
 
-// Tocar el aviso → abre la app (o la trae al frente si ya estaba abierta) y recarga la lista
+// Tocar el aviso → abre la app (o la trae al frente si ya estaba abierta), recarga la lista y, si el aviso es de
+// una sola charla, la abre directo
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || './', self.registration.scope).href;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
     const w = ws.find(x => x.url.startsWith(self.registration.scope));
-    if (w) { w.postMessage({ tipo: 'aviso-tocado' }); return w.focus(); }
+    if (w) { w.postMessage({ tipo: 'aviso-tocado', url }); return w.focus(); }     // url: ?abrir=Cuenta|venta si es UNA charla
     return self.clients.openWindow(url);
   }));
 });
@@ -52,8 +53,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request, { cache: 'no-store' }).then(r => {
-      if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); }
+      // z52: se guarda SIN el ?v=… (antes cada control de versión guardaba otra copia entera de la página, sin fin)
+      if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(url.search ? url.origin + url.pathname : e.request, copia)); }
       return r;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
+    }).catch(() => caches.match(e.request).then(r => r || caches.match(url.origin + url.pathname)).then(r => r || caches.match('./index.html')))
   );
 });
