@@ -242,6 +242,9 @@
             border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 9px 14px; font-size: 15.5px;
             line-height: 1.35; outline: none; font-family: inherit; transition: min-height .15s, border-radius .15s; }
         .compositor.foco .comp-fila textarea { min-height: 92px; border-radius: 16px; border-color: var(--yellow); }
+        /* z51: 🔗 y ✨ en fila con la caja finita; al escribir se apilan (🔗 arriba, ✨ abajo) y la caja gana ancho */
+        .comp-izq { flex: none; display: flex; gap: 6px; }
+        .compositor.foco .comp-izq { flex-direction: column; }
         .btn-env { flex: none; width: 46px; height: 40px; border-radius: 20px; border: none; background: var(--yellow); color: #000;
             font-size: 19px; font-weight: 800; }
         .btn-env:disabled { opacity: .4; }
@@ -2292,8 +2295,8 @@ function compositorHTML(max, placeholder, extra, clip) {
         `<button class="acc instr" id="iaInstr" title="Queda como regla para siempre">🛠 Instruir a Claude</button></div>` +
         `<div class="comp-est" id="compEst" hidden></div>` +
         (clip ? `<div class="comp-adj" id="compAdj" hidden></div><input type="file" id="clipFile" accept="image/*" multiple hidden>` : '') +
-        `<div class="comp-fila"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
-        `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button>` +
+        `<div class="comp-fila"><div class="comp-izq"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
+        `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button></div>` +
         `<textarea id="msgTxt" rows="1" data-max="${max}" placeholder="${esc(placeholder)}"></textarea>` +
         `<div class="comp-der">${clip ? `<button class="clip" id="clipBtn" title="Adjuntar foto">📎</button>` : ''}<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div></div>` +
         `<div class="comp-pie"><span class="cont" id="msgCont"></span>${extra || ''}</div></div>`;
@@ -4260,7 +4263,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z50';
+const APP_VER = '2026-12-11z51';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
