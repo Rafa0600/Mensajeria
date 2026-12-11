@@ -992,7 +992,7 @@ async function verHistorialEnvio(cuenta, sh0, venta) {
         (nube && nube.chofer ? `<span class="he-id">🏍️ ${esc(nube.chofer)}</span>` : '') + `</div>` +
         `<div class="he-list">${ev.map((x, i) => `<div class="he-it ${malo(x.txt) ? 'malo' : ''} ${i === ev.length - 1 ? 'ult' : ''}"><span class="he-dot"></span>` +
             `<span class="he-f">${x.ahora ? 'ahora' : esc(fh(x.ts))}</span><span class="he-t">${esc(x.txt)}</span></div>`).join('')}</div>` +
-        `<button class="he-flex" data-flex>🛵 Abrir en Envíos Flex ↗</button>` +
+        ((S.logistic_type || (sh0 || {}).logistic_type) === 'self_service' ? `<button class="he-flex" data-flex>🛵 Abrir en Envíos Flex ↗</button>` : '') +
         `<div class="conf-pie">Los pasos "muy cerca" o "ausente" salen de la página de la venta en ML: se actualizan cuando se abre /ventas en la PC.` +
         ` <a target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(String(venta || S.order_id || ''))}/detalle">Ver en ML ↗</a></div>`;
 }
@@ -3206,7 +3206,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         (zonaDe(info.ship) ? `<span class="zona dir" data-dir title="Tocá: dirección completa">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
         (est.txt ? `<span class="est ${est.cls} est-hist" data-hist title="Tocá: historial del envío">${esc(est.txt)} ›</span>` : '') +
-        (info.ship && info.ship.id ? `<span class="est-flex" data-flex title="Abrir este envío en Envíos Flex (historial, reclamar)">🛵 Flex ↗</span>` : '') +
+        (info.ship && info.ship.id && info.ship.logistic_type === 'self_service' ? `<span class="est-flex" data-flex title="Abrir este envío en Envíos Flex (historial, reclamar)">🛵 Flex ↗</span>` : '') +
         `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -4254,7 +4254,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z47';
+const APP_VER = '2026-12-11z48';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
