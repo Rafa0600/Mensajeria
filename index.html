@@ -654,6 +654,69 @@
         html.claro .toast { background: #1b1c2a; color: #fff; }
         html.claro .btn-env, html.claro .tuto-bt .sig, html.claro .conf-bt .si { background: #ffd600; color: #1b1c2a; }
         html.claro .tab.on, html.claro .chipf.on, html.claro .fil.on { color: #1b1c2a; }
+        /* ── z53: animaciones ── */
+        /* tarjeta NUEVA (llegó mientras mirabas): sube desde abajo, brilla y un reflejo la cruza */
+        @keyframes entraAbajo { 0% { transform: translateY(48px) scale(.96); opacity: 0; } 62% { transform: translateY(-4px) scale(1.012); opacity: 1; } 100% { transform: none; opacity: 1; } }
+        @keyframes brillaNuevo { 0% { box-shadow: 0 0 0 0 rgba(255,214,0,0); } 16% { box-shadow: 0 0 0 2px rgba(255,214,0,.9), 0 10px 30px rgba(255,214,0,.3); }
+            70% { box-shadow: 0 0 0 2px rgba(255,214,0,.45), 0 6px 18px rgba(255,214,0,.12); } 100% { box-shadow: 0 0 0 1px rgba(255,214,0,.25); } }
+        @keyframes barrido { from { transform: translateX(-110%); } to { transform: translateX(110%); } }
+        @keyframes chipNueva { 0% { transform: scale(.2); opacity: 0; } 12% { transform: scale(1.15); opacity: 1; } 20%, 88% { transform: none; opacity: 1; } 100% { opacity: 0; } }
+        .conv.nuevo { --d: 0ms; z-index: 1; animation: entraAbajo .6s cubic-bezier(.2,.9,.3,1) both, brillaNuevo 6s ease-out both;
+            animation-delay: calc(0ms - var(--d)), calc(150ms - var(--d)); }
+        .conv.nuevo::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+            background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.18) 50%, transparent 65%);
+            animation: barrido 1.1s ease-out both; animation-delay: calc(450ms - var(--d)); }
+        .conv.nuevo .cv-top::after { content: 'NUEVA'; flex: none; font-size: 10px; font-weight: 900; letter-spacing: .6px; color: #000; background: var(--yellow);
+            border-radius: 8px; padding: 2px 6px; animation: chipNueva 6s ease both; animation-delay: calc(300ms - var(--d)); }
+        .conv { transition: transform .12s ease, border-color .25s ease; }
+        .conv:active { transform: scale(.985); }
+        /* aviso que SUBE desde abajo: "❓ Pregunta nueva" / "💬 Mensaje nuevo" */
+        .llega { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 120; width: min(92vw, 520px);
+            transform: translateX(-50%); display: flex; align-items: center; gap: 11px; padding: 11px 12px 14px; border-radius: 18px;
+            background: linear-gradient(135deg, #2b2450, #1c1c33); border: 1px solid rgba(255,214,0,.6); color: var(--text);
+            box-shadow: 0 16px 44px rgba(0,0,0,.6); overflow: hidden; cursor: pointer; user-select: none; touch-action: none;
+            animation: llegaSube .55s cubic-bezier(.18,1.3,.4,1) both; }
+        .llega.sale { animation: llegaBaja .26s ease-in forwards; }
+        @keyframes llegaSube { from { transform: translate(-50%, 160%) scale(.9); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+        @keyframes llegaBaja { to { transform: translate(-50%, 160%); opacity: 0; } }
+        .llega .ico { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-size: 22px; flex: none;
+            background: rgba(255,214,0,.16); animation: icoSalta .8s ease-in-out .45s 2; }
+        .llega .ico.Mikra { background: var(--mikra); } .llega .ico.Chaya { background: var(--chaya); }
+        @keyframes icoSalta { 0%, 100% { transform: none; } 30% { transform: translateY(-6px) rotate(-9deg); } 60% { transform: rotate(7deg); } }
+        .llega .tx { flex: 1; min-width: 0; }
+        .llega .t1 { font-size: 11.5px; font-weight: 900; color: var(--yellow); letter-spacing: .4px; text-transform: uppercase; }
+        .llega .t2 { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+        .llega .t3 { font-size: 12.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+        .llega .ver { flex: none; font-weight: 900; font-size: 13px; color: #000; background: var(--yellow); border-radius: 11px; padding: 8px 11px; }
+        .llega .barra { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--yellow); transform-origin: left;
+            animation: barraT 9s linear forwards; }
+        @keyframes barraT { to { transform: scaleX(0); } }
+        html.claro .llega { background: linear-gradient(135deg, #ffffff, #fff8d6); border-color: #e0c000; box-shadow: 0 16px 40px rgba(20,20,60,.25); }
+        /* número de abajo (Mensajes / Preguntas) cuando sube: salta y la pestaña late */
+        @keyframes pop { 0% { transform: scale(.3); } 55% { transform: scale(1.45); } 100% { transform: scale(1); } }
+        @keyframes llama { 0% { box-shadow: 0 0 0 0 rgba(255,214,0,.65); } 100% { box-shadow: 0 0 0 12px rgba(255,214,0,0); } }
+        .sec i.pop, .tab i.pop { display: inline-block; animation: pop .55s cubic-bezier(.2,1.6,.4,1); }
+        .sec.llama { animation: llama 1.1s ease-out 2; }
+        /* cambiar de pestaña / sección: la lista entra suave, de a una */
+        @keyframes vista { from { opacity: 0; transform: translateY(12px); } }
+        /* carteles (hojas de abajo) y charla: entran y salen más suaves */
+        @keyframes hojaSube { from { transform: translateY(100%); } }
+        @keyframes chatEntra { from { transform: translateY(42px); opacity: 0; } }
+        @keyframes chatSale { to { transform: translateY(46px); opacity: 0; } }
+        @keyframes fundidoOut { to { opacity: 0; } }
+        /* solo cuando el cartel APARECE (algunos se redibujan en cada toque: ahí no se repite) */
+        .conf { animation: none; } .conf-in { animation: none; }
+        .conf.entra { animation: fundido .22s ease-out; }
+        .conf.entra > .conf-in { animation: hojaSube .34s cubic-bezier(.16,1,.3,1); }
+        .sub.open { animation: fundido .2s ease-out; }
+        .sub-in { animation: chatEntra .32s cubic-bezier(.16,1,.3,1); }
+        .sub.cierra { animation: fundidoOut .19s ease-in forwards; }
+        .sub.cierra .sub-in { animation: chatSale .19s ease-in forwards; }
+        @keyframes toastSube { from { transform: translate(-50%, 22px) scale(.94); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+        .toast { animation: toastSube .32s cubic-bezier(.2,1.25,.4,1) both; }
+        /* respuestas de la IA: aparecen de a una */
+        .ia-opc { animation: entra .35s ease-out both; }
+        .ia-opc:nth-child(2) { animation-delay: .07s; } .ia-opc:nth-child(3) { animation-delay: .14s; } .ia-opc:nth-child(4) { animation-delay: .21s; }
     </style>
     <script>try { if (localStorage.getItem('mensajes_tema') === 'claro') document.documentElement.classList.add('claro'); } catch (e) {}</script>
 </head>
@@ -1359,6 +1422,113 @@ let OTRA_VUELTA = null;
 // queda al día en pocos segundos. 2) DE FONDO (REVISANDO): el resto de las charlas (Sin responder, últimos 10 días).
 // Antes era todo una sola carga de hasta 70 charlas: si llegaba un aviso en el medio, lo nuevo esperaba a que
 // terminara TODO (por eso a veces entrabas desde el aviso y el mensaje no aparecía hasta refrescar varias veces).
+// ── z53: lo que LLEGA mientras mirás ─────────────────────────────────────────
+// Tarjeta nueva (mensaje sin leer / pregunta que no estaba) → entra desde abajo, brilla y dice NUEVA.
+// Si no está a la vista (otra sección, más abajo, o abriste la app y llegó a los segundos) → aviso que sube desde abajo.
+const VISTOS = new Set(), AVISADOS = new Set();      // firmas ya animadas · ya avisadas
+const RECIEN = new Map();                             // firma → cuándo entró (la animación sigue aunque se redibuje)
+let VISTOS_LISTO = false, VISTA_ANT = '', HABIA_TARJ = false;
+const N_ANT = {};
+const firmaMsg = c => `m|${c.cuenta}|${c.venta}|${tCliente(c)}`, firmaPreg = q => `p|${q.id}`;
+function llegadas() {
+    const ms = Object.values(convs.leer()).filter(c => esSinLeer(c) && !recTapa(c) && (!FILTRO || c.cuenta === FILTRO));
+    const ps = PREG.filter(q => (!FILTRO || q.cuenta === FILTRO) && new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 864e5);
+    return { ms, ps };
+}
+function sembrarVistos() {          // lo que ya estaba guardado al abrir la app no es "nuevo"
+    const { ms, ps } = llegadas();
+    [...ms.map(firmaMsg), ...ps.map(firmaPreg)].forEach(f => { VISTOS.add(f); AVISADOS.add(f); });
+    VISTOS_LISTO = true;
+}
+function popNumero(id) {           // el numerito subió → salta (y late la pestaña de abajo)
+    const el = $(id); if (!el) return;
+    const n = parseInt(el.textContent, 10) || 0, a = N_ANT[id];
+    N_ANT[id] = n;
+    if (a == null || n <= a) return;
+    el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    el.addEventListener('animationend', () => el.classList.remove('pop'), { once: true });
+    const b = el.closest('.sec');
+    if (b) { b.classList.remove('llama'); void b.offsetWidth; b.classList.add('llama'); b.addEventListener('animationend', e => { if (e.target === b && e.animationName === 'llama') b.classList.remove('llama'); }); }
+}
+function trasPintar() {
+    const m = $('main'); if (!m) return;
+    const ahora = Date.now(), o = convs.leer();
+    const cards = [...m.querySelectorAll('.conv')];
+    const firmaEl = el => el.dataset.preg ? 'p|' + el.dataset.preg
+        : el.classList.contains('sinleer') && o[`${el.dataset.cuenta}|${el.dataset.venta}`] ? firmaMsg(o[`${el.dataset.cuenta}|${el.dataset.venta}`]) : null;
+    // 1) tarjetas nuevas
+    if (VISTOS_LISTO) cards.forEach(el => {
+        const f = firmaEl(el); if (!f) return;
+        let t0 = RECIEN.get(f);
+        if (t0 == null && !VISTOS.has(f)) { VISTOS.add(f); RECIEN.set(f, t0 = ahora); }
+        if (t0 == null || ahora - t0 > 6000) return;
+        el.classList.add('nuevo'); el.style.setProperty('--d', (ahora - t0) + 'ms');
+        setTimeout(() => el.classList.remove('nuevo'), 6300 - (ahora - t0));
+    });
+    RECIEN.forEach((t, f) => { if (ahora - t > 7000) RECIEN.delete(f); });
+    // 2) cambió de pestaña / sección (o llegó la lista): entra suave, de a una
+    const vista = `${SECCION}|${TAB}|${VER_ARCH}|${VER_VIEJAS}|${FILTRO}`;
+    if (vista !== VISTA_ANT || (!HABIA_TARJ && cards.length))
+        [...m.children].slice(0, 12).forEach((el, i) => { if (!el.classList.contains('nuevo')) el.style.animation = `vista .3s cubic-bezier(.2,.8,.2,1) ${i * 32}ms both`; });
+    if (VISTA_ANT && vista !== VISTA_ANT) document.querySelectorAll('.llega').forEach(b => { b.classList.add('sale'); setTimeout(() => b.remove(), 280); });
+    VISTA_ANT = vista; HABIA_TARJ = cards.length > 0;
+    // 3) numeritos de abajo
+    popNumero('nSecMsg'); popNumero('nSecPreg'); popNumero('nSin');
+    // 4) aviso desde abajo (no si estás en una charla o con un cartel abierto: queda para cuando salgas)
+    if (!VISTOS_LISTO || ABIERTA || document.hidden || document.querySelector('.conf')) return;
+    const { ms, ps } = llegadas();
+    const nuevos = [...ps.map(q => ({ tipo: 'p', x: q, f: firmaPreg(q), t: new Date(q.fecha).getTime() || 0 })),
+                    ...ms.map(c => ({ tipo: 'm', x: c, f: firmaMsg(c), t: tCliente(c) }))].filter(n => !AVISADOS.has(n.f));
+    if (!nuevos.length) return;
+    nuevos.forEach(n => AVISADOS.add(n.f));
+    // los que ya se ven arriba en la lista no necesitan aviso (la tarjeta ya entra animada)
+    const fuera = nuevos.filter(n => {
+        const el = cards.find(e => n.tipo === 'p' ? e.dataset.preg === String(n.x.id) : e.dataset.venta === String(n.x.venta) && e.dataset.cuenta === n.x.cuenta);
+        if (!el) return true;
+        const r = el.getBoundingClientRect(); return r.top > innerHeight - 140 || r.bottom < 70;
+    });
+    if (fuera.length) mostrarLlegada(fuera);
+}
+// carteles: la animación de entrada solo al aparecer
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+    if (n.nodeType !== 1 || !n.classList.contains('conf')) return;
+    n.classList.add('entra'); setTimeout(() => n.classList.remove('entra'), 420);
+}))).observe(document.body, { childList: true });
+function mostrarLlegada(l) {
+    document.querySelectorAll('.llega').forEach(x => x.remove());
+    l.sort((a, b) => b.t - a.t);
+    const np = l.filter(n => n.tipo === 'p').length, nm = l.length - np, n0 = l[0], uno = l.length === 1;
+    const nick = n => n.tipo === 'p' ? (n.x.usuario && n.x.usuario.nick) || 'Usuario' : n.x.nick || `venta ${n.x.venta}`;
+    const texto = n => n.tipo === 'p' ? n.x.texto || '' : (n.x.ult && n.x.ult.texto) || '';
+    const t1 = uno ? (n0.tipo === 'p' ? 'Pregunta nueva' : 'Mensaje nuevo')
+        : !nm ? `${np} preguntas nuevas` : !np ? `${nm} mensajes nuevos` : `${nm} mensaje${nm > 1 ? 's' : ''} y ${np} pregunta${np > 1 ? 's' : ''}`;
+    const b = document.createElement('div'); b.className = 'llega';
+    b.innerHTML = `<div class="ico ${esc(n0.x.cuenta)}">${uno ? (n0.tipo === 'p' ? '❓' : '💬') : np && nm ? '🔔' : np ? '❓' : '💬'}</div>` +
+        `<div class="tx"><div class="t1">${esc(t1)}</div><div class="t2">${esc(uno ? nick(n0) : 'La última: ' + nick(n0))}</div>` +
+        `<div class="t3">${esc(texto(n0))}</div></div><div class="ver">Ver ›</div><div class="barra"></div>`;
+    let tAuto = null, y0 = null, dy = 0;
+    const irse = () => { clearTimeout(tAuto); if (!b.isConnected || b.classList.contains('sale')) return; b.classList.add('sale'); setTimeout(() => b.remove(), 280); };
+    const abrir = () => {
+        irse();
+        if (uno && n0.tipo === 'p') return abrirPregunta(n0.x.id);
+        if (uno) return abrirConversacion(n0.x.cuenta, n0.x.venta);
+        const ir = sel => { const e = document.querySelector(sel); if (e && !e.classList.contains('on')) e.click(); };
+        if (np && !nm) ir('.sec[data-s="preguntas"]'); else { ir('.sec[data-s="mensajes"]'); ir('.tab[data-t="sinleer"]'); }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    // deslizar hacia abajo = se va · tocar = abre
+    b.addEventListener('pointerdown', e => { y0 = e.clientY; dy = 0; b.style.transition = 'none'; try { b.setPointerCapture(e.pointerId); } catch (er) {} });
+    b.addEventListener('pointermove', e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); if (dy) { b.style.animation = 'none'; b.style.transform = `translate(-50%, ${dy}px)`; b.style.opacity = String(Math.max(.2, 1 - dy / 160)); } });
+    b.addEventListener('pointerup', () => {
+        if (y0 == null) return; y0 = null;
+        if (dy > 45) { b.style.transition = 'transform .2s ease-in, opacity .2s'; b.style.transform = 'translate(-50%, 160%)'; b.style.opacity = '0'; clearTimeout(tAuto); setTimeout(() => b.remove(), 220); return; }
+        if (dy > 8) { b.style.transition = 'transform .2s ease-out, opacity .2s'; b.style.transform = 'translate(-50%, 0)'; b.style.opacity = '1'; return; }
+        abrir();
+    });
+    b.addEventListener('pointercancel', () => { y0 = null; b.style.transform = 'translate(-50%, 0)'; b.style.opacity = '1'; });
+    document.body.appendChild(b);
+    tAuto = setTimeout(irse, 9000);
+}
 let CARGA_ID = 0, CARGA_T0 = 0;
 async function cargarMensajes(completo) {
     // ↻ mientras carga: se repite al terminar · z52: si una carga quedó colgada (más de 90 s), la nueva arranca igual
@@ -1723,6 +1893,7 @@ function pintar() {
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
         html += `<button class="btn2" data-verarch style="width:100%;height:42px;margin:6px 0 14px">${VER_ARCH ? '← Volver a Recientes' : `🗄 Archivadas (${arch.length})`}</button>`;
     m.innerHTML = html;
+    trasPintar();
 }
 async function todoLeido() {
     // z52: SOLO las que se ven en la lista (filtros, búsqueda, ⭐ y reclamos ocultos quedan como estaban)
@@ -1970,6 +2141,7 @@ function pintarPreguntas() {
     if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
         ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
     $('main').innerHTML = html;
+    trasPintar();
 }
 // Lo que hay de la publicación, por color: "Negro: S M ~~L~~ XL"
 function tablaVariantes(it) {
@@ -3128,7 +3300,7 @@ async function abrirPregunta(id) {
         `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
         `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Escribí una respuesta…');
-    $('sub').classList.add('open');
+    abrirSub();
     const txt = $('msgTxt');
     txt.oninput = () => { $('msgCont').textContent = txt.value.length > 1200 ? `${txt.value.length}/2000` : ''; autoAlto(txt); };
     const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
@@ -3288,7 +3460,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         (arch ? `<button class="hdr-btn ic" data-desarch title="Desarchivar">↩</button>` : `<button class="hdr-btn ic" data-arch title="Archivar">🗑</button>`) +
         `<button class="hdr-btn ic" data-cerrar title="Cerrar">✕</button></div>`;
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
-    sub.classList.add('open');
+    abrirSub();
     let info, r;
     const antes = convs.leer()[`${cuenta}|${venta}`];
     // entrar = leído YA (antes se marcaba recién al terminar de cargar: si salías rápido quedaba sin leer)
@@ -4430,8 +4602,16 @@ async function verAdjunto(cta, b) {
 }
 
 // ── Eventos ──────────────────────────────────────────────────────────────────
-function cerrarSub() { $('sub').classList.remove('open'); document.body.style.overflow = ''; ABIERTA = null; $('subIn').innerHTML = ''; pintar(); }
-new MutationObserver(() => { if ($('sub').classList.contains('open')) document.body.style.overflow = 'hidden'; })
+let CIERRE_TOK = 0;
+function cerrarSub() {
+    const sub = $('sub'), tok = ++CIERRE_TOK;
+    document.body.style.overflow = ''; ABIERTA = null;
+    sub.classList.add('cierra');                     // z53: se va bajando (antes desaparecía de golpe)
+    setTimeout(() => { if (tok !== CIERRE_TOK) return; sub.classList.remove('open', 'cierra'); $('subIn').innerHTML = ''; }, 190);
+    pintar();
+}
+function abrirSub() { CIERRE_TOK++; $('sub').classList.remove('cierra'); $('sub').classList.add('open'); }
+new MutationObserver(() => { const s = $('sub'); if (s.classList.contains('open') && !s.classList.contains('cierra')) document.body.style.overflow = 'hidden'; })
     .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('popstate', () => {
     // z52: con un cartel encima (cambio, confirmar, foto grande…), "atrás" cierra el cartel y la charla queda
@@ -4503,7 +4683,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z52';
+const APP_VER = '2026-12-11z53';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -4587,6 +4767,7 @@ const conCatalogo = () => Promise.race([CAT_LISTO, sleep(5000)]);      // para a
     else if (q.get('abrir') || q.get('s')) { const u = location.href; history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirAviso(u, true)); }
 }
 (async () => {
+    sembrarVistos();
     pintar();
     bajarArchivados();
     estadoAppML();
