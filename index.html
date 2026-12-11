@@ -3851,22 +3851,28 @@ function ofrecerCambio(args) {
 }
 const ADJ = new Map();             // archivo → [url, tipo] (no se vuelve a bajar)
 async function verAdjunto(cta, b) {
-    // las fotos van por la nube (el proxy rompe los archivos); necesita la clave del historial
-    const claveHist = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })();
-    if (!claveHist) { b.textContent = '📎 Miralo en ML (falta la clave del historial en este celu)'; return; }
+    // z44: antes pedía la "clave del historial" guardada aparte en el celu (y si no estaba: "miralo en ML").
+    // Ahora: 1) por la nube con la clave del historial o la del stock (son la misma); 2) si falla, con la app de mensajes.
+    const claveHist = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
     const ponerImg = url => { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; img.onclick = () => window.open(url, '_blank'); b.replaceWith(img); };
     if (ADJ.has(b.dataset.adj)) { const [url, tipo] = ADJ.get(b.dataset.adj); if (/^image\//.test(tipo)) return ponerImg(url); }
     b.disabled = true; b.textContent = '📎 Bajando…';
-    try {
+    const f = encodeURIComponent(b.dataset.adj);
+    const porHist = async () => {
+        if (!claveHist) throw new Error('sin clave');
         const { access_token } = await getToken(cta);
-        const resp = await fetchT(`${HIST_URL}/api/adjunto?f=${encodeURIComponent(b.dataset.adj)}`,
-            { headers: { 'X-Clave': claveHist, 'X-ML-Token': access_token } }, 30000);
+        return fetchT(`${HIST_URL}/api/adjunto?f=${f}`, { headers: { 'X-Clave': claveHist, 'X-ML-Token': access_token } }, 30000);
+    };
+    const porApp = () => fetchConClave(`${ECOMM_PROXY}/ml-adjunto?cuenta=${cta.nombre.toLowerCase()}&f=${f}`, {}, 30000);
+    try {
+        let resp = await porHist().catch(() => null);
+        if (!resp || !resp.ok) resp = await porApp();
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const blob = await resp.blob(), url = URL.createObjectURL(blob);
         ADJ.set(b.dataset.adj, [url, blob.type]);
         if (/^image\//.test(blob.type)) ponerImg(url);
-        else { window.open(url, '_blank'); b.textContent = '📎 Abierto'; }
-    } catch (err) { b.textContent = '📎 No se pudo bajar (miralo en ML)'; }
+        else { window.open(url, '_blank'); b.disabled = false; b.textContent = '📎 Abierto · tocá para abrir de nuevo'; }
+    } catch (err) { b.disabled = false; b.textContent = '📎 No se pudo bajar · tocá para reintentar'; }
 }
 
 // ── Eventos ──────────────────────────────────────────────────────────────────
@@ -3933,7 +3939,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z43';
+const APP_VER = '2026-12-10z44';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
