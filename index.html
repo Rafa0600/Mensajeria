@@ -186,6 +186,10 @@
         .est.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .est.warn { color: var(--yellow); background: rgba(255,230,0,.1); }
         .est-hist { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+        .est-flex { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px; flex: none; cursor: pointer;
+            color: #7cc4ff; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.45); }
+        .he-flex { display: block; width: 100%; margin: 10px 0 2px; height: 40px; border-radius: 12px; font: inherit; font-weight: 800; font-size: 14px;
+            color: #7cc4ff; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.45); }
         .he-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px; }
         .he-id { font-size: 12px; color: var(--muted-2); }
         .he-aviso { font-size: 12.5px; color: var(--orange); background: rgba(255,170,68,.08); border-radius: 10px; padding: 7px 10px; margin-bottom: 10px; }
@@ -916,11 +920,14 @@ function eventosEnvio(sh, nube) {
         ev.push({ ts: T(sh.last_updated) || Date.now(), txt: ahora, ahora: true });
     return ev;
 }
+// z43: abrir el envío en el dashboard Envíos Flex (historial completo + casos + reclamar): ?envio=<id>
+const FLEX_URL = 'https://rafa0600.github.io/mikra-flex-dashboard/';
+function abrirEnFlex(sh) { if (!sh || !sh.id) return toast('Esta venta no tiene envío'); window.open(`${FLEX_URL}?envio=${encodeURIComponent(sh.id)}`, '_blank'); }
 async function verHistorialEnvio(cuenta, sh0, venta) {
     if (!sh0 || !sh0.id) return toast('Esta venta no tiene envío');
     const o = document.createElement('div'); o.className = 'conf';
     o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">🚚 Historial del envío</b><button class="hdr-btn" data-x>✕</button></div><div class="cargando">Buscando…</div></div>`;
-    o.onclick = e => { if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
+    o.onclick = e => { if (e.target.closest('[data-flex]')) { o.remove(); return abrirEnFlex(sh0); } if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
     document.body.appendChild(o);
     const [sh, nube] = await Promise.all([
         mlGet(ctaDe(cuenta), `/api/shipments/${sh0.id}`).catch(() => null),
@@ -936,6 +943,7 @@ async function verHistorialEnvio(cuenta, sh0, venta) {
         (nube && nube.chofer ? `<span class="he-id">🏍️ ${esc(nube.chofer)}</span>` : '') + `</div>` +
         `<div class="he-list">${ev.map((x, i) => `<div class="he-it ${malo(x.txt) ? 'malo' : ''} ${i === ev.length - 1 ? 'ult' : ''}"><span class="he-dot"></span>` +
             `<span class="he-f">${x.ahora ? 'ahora' : esc(fh(x.ts))}</span><span class="he-t">${esc(x.txt)}</span></div>`).join('')}</div>` +
+        `<button class="he-flex" data-flex>🛵 Abrir en Envíos Flex ↗</button>` +
         `<div class="conf-pie">Los pasos "muy cerca" o "ausente" salen de la página de la venta en ML: se actualizan cuando se abre /ventas en la PC.` +
         ` <a target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(String(venta || S.order_id || ''))}/detalle">Ver en ML ↗</a></div>`;
 }
@@ -3021,6 +3029,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         (zonaDe(info.ship) ? `<span class="zona dir" data-dir title="Tocá: dirección completa">📍 ${esc(zonaDe(info.ship))}</span>` : '') +
         ((b => b ? `<span class="bloq lock">${b.txt}</span>` : '')(bloqueo(estado))) + chipReclamo((antes || {}).rec) +
         (est.txt ? `<span class="est ${est.cls} est-hist" data-hist title="Tocá: historial del envío">${esc(est.txt)} ›</span>` : '') +
+        (info.ship && info.ship.id ? `<span class="est-flex" data-flex title="Abrir este envío en Envíos Flex (historial, reclamar)">🛵 Flex ↗</span>` : '') +
         `<span class="prep-chip" data-prep id="prepChip">🎥 armado…</span></summary>` +
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
@@ -3166,6 +3175,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.matches('img[data-zoom]')) { e.preventDefault(); return window.open(t.src.replace(/-I\.jpg$/, '-O.jpg'), '_blank'); }
         if (t.closest('[data-dir]')) { e.preventDefault(); return verDireccion(cuenta, info.ship); }
         if (t.closest('[data-hist]')) { e.preventDefault(); return verHistorialEnvio(cuenta, info.ship, venta); }
+        if (t.closest('[data-flex]')) { e.preventDefault(); return abrirEnFlex(info.ship); }
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
@@ -3923,7 +3933,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z42';
+const APP_VER = '2026-12-10z43';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
