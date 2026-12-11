@@ -542,6 +542,12 @@
         .crg-mal { margin-top: 6px; color: #ff9800; font-weight: 700; font-size: 13px; }
         .crg-t { font-size: 14px; margin: 3px 0; } .crg-t .de { color: #ef5350; font-weight: 700; } .crg-t .a { color: #4caf50; font-weight: 800; }
         .crg-nota { margin: 8px 0 2px; font-size: 12px; color: var(--muted-2); } .crg-nota summary { cursor: pointer; }
+        .cpre-ok { margin: 10px 0 4px; padding: 14px 12px; border-radius: 14px; background: rgba(76,175,80,.16); border: 2px solid #4caf50;
+            color: #4caf50; font-size: 20px; font-weight: 900; text-align: center; animation: sube .2s ease-out; }
+        .cpre-tabla { margin-top: 10px; border: 1px solid var(--border-bright); border-radius: 12px; padding: 0 10px; }
+        .cpre-tabla summary { padding: 11px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+        .cpre-tabla[open] { padding-bottom: 10px; }
+        .cpre .conf-bt { margin-top: 4px; }
         .cpre-res.vacio { background: none; border-style: dashed; color: var(--muted-2); text-align: center; }
         .cpre-sin { color: #ff9800; font-size: 12px; }
         .cpre-chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; } .cpre-chk small { color: var(--muted-2); }
@@ -562,6 +568,14 @@
         .preg-stock .ps.cero b { color: var(--red); } .preg-stock .ps.cero { background: rgba(255,77,94,.12); }
         .preg-stock .ps-no { font-size: 12.5px; color: var(--orange); margin: 2px 0 6px; }
         .preg-stock small { color: var(--muted); font-size: 11px; }
+        /* z47: lo que pregunta, como tabla color × talle */
+        .preg-stock .st-wrap { display: flex; justify-content: center; }
+        .preg-stock table.st { font-size: 15px; border-spacing: 4px; }
+        .preg-stock table.st th { font-size: 14px; color: var(--text); font-weight: 600; padding: 2px 8px 2px 2px; }
+        .preg-stock table.st thead th { text-align: center; color: var(--muted-2); font-size: 13px; font-weight: 800; padding: 0 0 2px; }
+        .preg-stock table.st td { min-width: 52px; height: 36px; font-size: 16px; border-radius: 9px; }
+        .preg-stock table.st td.nube { opacity: .6; }
+        .preg-stock .ps-pie { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
         .ia-lista { font-size: 11px; font-weight: 700; color: var(--yellow); white-space: nowrap; }
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
@@ -2141,21 +2155,32 @@ function pintarLoPreguntado(q, arts) {
     const lp = loPreguntado(q, arts); if (!lp) { box.innerHTML = ''; return; }
     const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
     const vivo = e => !!ECOM_VIVO.get(e.sku);
-    const chip = (txt, n, enVivo) => `<span class="ps ${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''}">${esc(txt)} <b>${n}</b>${enVivo ? '' : '<small>nube</small>'}</span>`;
-    let h = '';
-    const de = (c, t) => lp.celdas.filter(e => e.color === c && String(e.talle) === String(t));
+    // z47: tabla — una fila por color, una columna por talle (antes eran chips sueltos "Negro XL 120")
+    const ordenT = [...new Set(lp.celdas.map(e => String(e.talle)))];
+    let hayNube = false;
+    const tabla = filas => {          // filas: [[color, [celdas]]]  (celdas vacías = no hay ese talle → 0)
+        if (!filas.length) return '';
+        const ts = ordenT.filter(t => lp.tls.includes(t) || filas.some(([, es]) => es.some(e => String(e.talle) === t)));
+        return `<div class="st-wrap"><table class="st"><thead><tr><th></th>${ts.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead>` +
+            filas.map(([c, es]) => `<tr><th>${esc(c)}</th>${!es.length && !lp.tls.length ? `<td class="cero" colspan="${Math.max(1, ts.length)}">sin stock</td>` : ts.map(t => {
+                const e = es.find(x => String(x.talle) === t);
+                if (!e) return lp.tls.includes(t) ? `<td class="cero">0</td>` : `<td class="nada">·</td>`;
+                const n = num(e); if (!vivo(e)) hayNube = true;
+                return `<td class="${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''} ${vivo(e) ? '' : 'nube'}">${n}</td>`;
+            }).join('')}</tr>`).join('') + `</table></div>`;
+    };
     const enTalles = c => lp.celdas.filter(e => e.color === c && (!lp.tls.length || lp.tls.includes(String(e.talle))));
-    if (lp.cols.length) lp.cols.forEach(c => {
-        const es = enTalles(c).filter(e => lp.tls.length || num(e) > 0);
-        if (!es.length) h += chip(`${c}${lp.tls.length ? ' ' + lp.tls.join('/') : ''}`, 0, true);
-        es.forEach(e => { h += chip(`${c} ${e.talle}`, num(e), vivo(e)); });
-    });
-    else if (lp.tls.length) lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).slice(0, 16).forEach(e => { h += chip(`${e.color} ${e.talle}`, num(e), vivo(e)); });
+    let h = '';
+    if (lp.cols.length) h += tabla(lp.cols.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
+    else if (lp.tls.length) {
+        const cs = [...new Set(lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).map(e => e.color))].slice(0, 16);
+        h += tabla(cs.map(c => [c, enTalles(c)]));
+    }
     lp.parecidos.forEach(p => {
-        h += `<div class="ps-no">“${esc(p.w)}…”: parecidos →</div>`;
-        p.sim.forEach(c => enTalles(c).filter(e => lp.tls.length || num(e) > 0).forEach(e => { h += chip(`${c} ${e.talle}`, num(e), vivo(e)); }));
+        const t = tabla(p.sim.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
+        if (t) h += `<div class="ps-no">“${esc(p.w)}…”: parecidos →</div>` + t;
     });
-    void de;
+    if (h && hayNube) h += `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>`;
     box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real de lo que pregunta</h6>${h}</div>` : '';
 }
 // Artículos RELACIONADOS (mismo nombre de base: "Biker Dama C/Bolsillos" ↔ "… Chaya") con sus talles con stock y,
@@ -3895,8 +3920,10 @@ function textosDesde(msgs, uid, t, extra) {
     if (!nuevos.some(m => String((m.from || {}).user_id) !== uid) && !extra) return [];
     return textosCambio(nuevos, uid, extra || '');
 }
+const CAMBIO_PEND = new Map();     // z47: "Cuenta|venta" → hoja de cambio cerrada mientras se hacía (o con error)
 async function abrirCambioPre(args) {
     const { cuenta, venta, arts, ship, textos, orders, nick, nombre, modificar, msgs, uid, extra } = args;
+    { const pe = CAMBIO_PEND.get(`${cuenta}|${venta}`); if (pe) { document.body.appendChild(pe); return; } }
     const reg = modificar ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
     if (reg) return verRegistrado(reg, { cuenta, venta, arts, editar: antesDeSalir(ship) ? () => abrirCambioPre({ ...args, modificar: true }) : null });
     let prev = null, prevT = 0;
@@ -3952,24 +3979,30 @@ async function abrirCambioPre(args) {
             `<div class="cpre-dejas">${opc.map((a, i) => { const l = S.ll[i] && CAT.bySku[S.ll[i]];
                 return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}${a.uq ? ` <i class="cpre-u">${a.u} de ${a.uq}</i>` : ''}</b>` +
                     `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)}` : esc(a.n) + (opc.length > 1 ? ' · no cambia' : '')}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`; }).join('')}</div>` +
-            `<div class="cpre-l">📥 Lleva${opc.length > 1 ? ` <b>${esc(d.c)} T: ${esc(d.t)}</b>` : ''} <small>tocá el talle/color · otra vez = no cambia · números = stock real de Ecom</small></div>` +
-            `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
-            cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
-                const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
-                const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
-                return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === sel ? 'elegido' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
-            }).join('') + `</tr>`).join('') + `</table></div>` +
+            (S.hecho ? `<div class="cpre-ok">✅ ${S.prev ? (P.length ? 'Cambio modificado' : 'Cambio deshecho') : 'Cambio realizado'}</div>` : '') +
             (new Set(P.map(p => p.d.n)).size > 1 ? `<div class="cpre-imp">⚠️ Esto cambia <b>${new Set(P.map(p => p.d.n)).size} artículos distintos</b> (${esc([...new Set(P.map(p => p.d.n))].join(' y '))}). Revisá que la clienta haya pedido cambiar los dos.</div>` : '') +
             (P.length ? P.map(p => `<div class="cpre-res"><div class="de">📤 Deja ${esc(descVar(p.d, p.q))}${cuenta2(p.d.sku, +1, p.q)}</div>` +
                 `<div class="a">📥 Lleva ${esc(descVar(p.ll, p.q))}${cuenta2(p.ll.sku, -1, p.q)}` +
                 ((stk(p.ll.sku) ?? 1) - p.q < 0 ? ' <span class="cpre-sin">⚠️ queda en negativo</span>' : '') + `</div></div>`).join('')
-                : `<div class="cpre-res vacio">Elegí qué lleva en la tabla</div>`) +
-            `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
-            `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
-            `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>` +
-            `<div class="cpre-est" id="cpreEst"></div>` +
-            (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp>🎫 Reimprimir ticket</button></div></div>`
-                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div></div>`);
+                : `<div class="cpre-res vacio">Elegí qué lleva en la tabla de abajo 👇</div>`) +
+            `<div class="cpre-est" id="cpreEst">${S.log || ''}</div>` +
+            // z47: el botón queda ARRIBA (sin bajar hasta el fondo); mientras hace el cambio se puede cerrar y sigue solo
+            (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp ${S.ticketCorriendo ? 'disabled' : ''}>${S.ticketCorriendo ? '🎫 Imprimiendo…' : '🎫 Reimprimir ticket'}</button></div>`
+                : S.corriendo ? `<div class="conf-bt"><button class="editar" data-x>Cerrar · sigue solo</button><button class="si" disabled>⏳ Haciendo el cambio…</button></div>`
+                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div>`) +
+            (S.hecho || S.corriendo ? '' :
+                `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>` +
+                `<details class="cpre-tabla" ${S.verTabla ?? !P.length ? 'open' : ''}><summary>📊 Talles y colores disponibles${opc.length > 1 ? ` · lleva en vez de <b>${esc(d.c)} T: ${esc(d.t)}</b>` : ''}</summary>` +
+                `<div class="cpre-l" style="margin-top:6px"><small>tocá el talle/color que lleva · otra vez = no cambia · números = stock real de Ecom</small></div>` +
+                `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
+                cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
+                    const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
+                    const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
+                    return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === sel ? 'elegido' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
+                }).join('') + `</tr>`).join('') + `</table></div></details>`) +
+            `</div>`;
     };
     const vivo = async () => {          // stock real de Ecom de la grilla, de a 6
         const d = deja(), skus = grillaDe(d.n).vs.map(e => e.sku).filter(k => !ECOM_VIVO.has(k)).slice(0, 120);
@@ -3977,86 +4010,74 @@ async function abrirCambioPre(args) {
         await Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) { await ecomVivo(skus[i++]); cambio = true; } }));
         if (cambio && o.isConnected && !S.hecho) pintar();
     };
-    o.onclick = async e => {
-        const t = e.target;
-        if (S.corriendo) return;
-        if (t.closest('[data-x]') || t === o) return o.remove();
-        const k = t.closest('[data-k]'); if (k) { S.k = +k.dataset.k; pintar(); vivo(); return; }
-        const ll = t.closest('[data-lleva]');
-        if (ll) { const s = ll.dataset.lleva; S.ll[S.k] = (s === deja().sku || s === S.ll[S.k]) ? '' : s; return pintar(); }
-        if (t.matches('[data-ecom]')) { S.ecom = t.checked; return pintar(); }
-        if (t.matches('[data-nota]')) { S.nota = t.checked; return pintar(); }
-        if (t.matches('[data-ticket]')) { S.ticket = t.checked; return pintar(); }
-        const tk = async () => {           // 🎫 ticket a la oficina (si no contesta, ofrece el depósito)
-            const est = $('cpreEst'), paso = h => { est.innerHTML += `<div>${h}</div>`; };
-            paso('🎫 Mandando el ticket a la oficina…');
-            const shp = S.sh || ship;
-            if (S.paq === undefined) S.paq = await paqueteDe(shp && shp.id);
-            let PT = S.P;
-            if (S.prev) {          // el paquete tiene lo registrado antes: SACAR lo que vuelve, PONER lo que sale
-                const sac = [], pon = [];
-                delta(S.P).forEach(([k, n]) => { for (let i = 0; i < Math.abs(n); i++) (n > 0 ? sac : pon).push(CAT.bySku[k] || { sku: k }); });
-                PT = sac.map((d, i) => ({ d, ll: pon[i] || {}, q: 1 }));
-            }
-            const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: shp, paq: S.paq }, PT);
-            const r = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`);
-            if (r === 'ok') paso('✓ Ticket impreso en la oficina');
-            else if (r === 'offline') {
-                paso('<span class="mal">⚠️ La ticketera de la oficina no contestó</span>');
-                if (confirm('La ticketera de la oficina no contesta. ¿Lo mando a la del depósito?')) {
-                    const r2 = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`, 'deposito');
-                    paso(r2 === 'ok' ? '✓ Ticket impreso en el depósito' : '<span class="mal">⚠️ Tampoco salió en el depósito</span>');
-                }
-            } else paso(r === 'cola' ? '⏳ El ticket sigue en la cola (la PC del depósito no lo tomó todavía)' : '<span class="mal">⚠️ El ticket se canceló</span>');
-            return r;
-        };
-        if (t.closest('[data-reimp]')) {
-            const b = t.closest('[data-reimp]'); b.disabled = true;
-            try { await tk(); } catch (err) { $('cpreEst').innerHTML += `<div><span class="mal">⚠️ ${esc(err.message || err)}</span></div>`; }
-            b.disabled = false; return;
+    // z47: el registro del log vive en S (sobrevive a cada pintar() y a cerrar la hoja)
+    const paso = h => { S.log = (S.log || '') + `<div>${h}</div>`; const est = o.querySelector('#cpreEst'); if (est) est.innerHTML = S.log; };
+    const kPend = `${cuenta}|${venta}`;
+    const estaAbierta = () => !!(CONV_ABIERTA && CONV_ABIERTA.cuenta === cuenta && String(CONV_ABIERTA.venta) === String(venta));      // la charla de este cambio sigue en pantalla
+    const tk = async () => {           // 🎫 ticket a la oficina (si no contesta, ofrece el depósito)
+        paso('🎫 Mandando el ticket a la oficina…');
+        const shp = S.sh || ship;
+        if (S.paq === undefined) S.paq = await paqueteDe(shp && shp.id);
+        let PT = S.P;
+        if (S.prev) {          // el paquete tiene lo registrado antes: SACAR lo que vuelve, PONER lo que sale
+            const sac = [], pon = [];
+            delta(S.P).forEach(([k, n]) => { for (let i = 0; i < Math.abs(n); i++) (n > 0 ? sac : pon).push(CAT.bySku[k] || { sku: k }); });
+            PT = sac.map((d, i) => ({ d, ll: pon[i] || {}, q: 1 }));
         }
-        if (t.closest('[data-ok]')) {
-            const P = pares(), est = $('cpreEst'), btn = t.closest('[data-ok]');
-            const paso = h => { est.innerHTML += `<div>${h}</div>`; };
-            S.corriendo = true; btn.disabled = true; btn.textContent = 'Haciendo…'; est.innerHTML = '';
-            try {
-                // 1) que todavía no haya salido (recién consultado a ML)
-                const sh = ship && ship.id ? await mlGet(ctaDe(cuenta), `/api/shipments/${ship.id}`).catch(() => null) : null;
-                S.sh = sh; S.P = P;
-                if (!antesDeSalir(sh || ship)) throw new Error('El envío ya salió: el cambio se gestiona cuando le llegue.');
-                CAMBIO_REG.delete(`${cuenta}|${venta}`);
-                const ya = S.ecomOk.size || S.prev ? '' : await cambioRegistrado(cuenta, venta, orders).catch(() => '');
-                if (ya) throw new Error('Este cambio ya está registrado: ' + ya);
-                paso(sinImprimir(sh || ship) ? '✓ Etiqueta sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
-                // 2) Ecom, prenda por prenda: primero sale lo que lleva, después vuelve lo que deja (si reintenta, no repite)
-                if (S.ecom && S.prev) {
-                    // modificar: solo la diferencia por SKU; primero lo que sale, después lo que vuelve
-                    for (const [k, n] of delta(P).sort((a, b) => a[1] - b[1])) {
-                        if (S.ecomOk.has('mod|' + k)) continue;
-                        const a = await postStock([{ sku: k, qty: -n, motivo: n < 0 ? 'Cambio −' : 'Cambio +' }]);
-                        paso(`✓ Ecom: ${esc(descVar(CAT.bySku[k] || { sku: k }))} ${a.stock_anterior} → ${a.stock_nuevo}`);
-                        S.ecomOk.add('mod|' + k); ECOM_VIVO.delete(k);
-                    }
-                } else if (S.ecom) for (const p of P) {
-                    if (S.ecomOk.has(p.k)) continue;
-                    const a = await postStock([{ sku: p.ll.sku, qty: p.q, motivo: 'Cambio −' }]);
-                    paso(`✓ Ecom: ${esc(descVar(p.ll))} ${a.stock_anterior} → ${a.stock_nuevo}`);
-                    const b = await postStock([{ sku: p.d.sku, qty: -p.q, motivo: 'Cambio +' }]);
-                    paso(`✓ Ecom: ${esc(descVar(p.d))} ${b.stock_anterior} → ${b.stock_nuevo}`);
-                    S.ecomOk.add(p.k); ECOM_VIVO.delete(p.ll.sku); ECOM_VIVO.delete(p.d.sku);
-                }
-                // 3) nota en la venta (varios cambios en la misma nota, separados por " ‖ ")
-                const texto = P.map(p => notaCambio(p.d, p.ll, p.q)).join(' ‖ ');
-                if (S.nota) {
-                    const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(P.length ? { cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }
-                            : { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: '✅ CAMBIO' }) });
-                    let j = null; try { j = await r.json(); } catch (x) {}
-                    if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
-                    paso(P.length ? (S.prev ? '✓ Nota de la venta reemplazada' : '✓ Nota puesta en la venta') : '✓ Nota del cambio borrada');
-                }
-                if (P.length) CAMBIO_REG.set(`${cuenta}|${venta}`, texto); else CAMBIO_REG.delete(`${cuenta}|${venta}`);
-                // a la lista de cambios en la nube: el popup de stock cuenta lo que lleva como "sin imprimir"
+        const html = ticketCambioHTML({ cuenta, venta, nick, nombre, ship: shp, paq: S.paq }, PT);
+        const r = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`);
+        if (r === 'ok') paso('✓ Ticket impreso en la oficina');
+        else if (r === 'offline') {
+            paso('<span class="mal">⚠️ La ticketera de la oficina no contestó</span>');
+            if (confirm('La ticketera de la oficina no contesta. ¿Lo mando a la del depósito?')) {
+                const r2 = await imprimirTicket(html, `Cambio ${nick || nombre || ''} ${venta} (ticket)`, 'deposito');
+                paso(r2 === 'ok' ? '✓ Ticket impreso en el depósito' : '<span class="mal">⚠️ Tampoco salió en el depósito</span>');
+            }
+        } else paso(r === 'cola' ? '⏳ El ticket sigue en la cola (la PC del depósito no lo tomó todavía)' : '<span class="mal">⚠️ El ticket se canceló</span>');
+        return r;
+    };
+    const cerrar = () => {
+        o.remove();
+        // si quedó a medias (haciendo o con error), se guarda: al volver a tocar 🔁 se reabre ESTA misma hoja
+        // (sabe qué ya se movió en Ecom → nunca descuenta dos veces)
+        if (S.corriendo || S.error || S.ecomOk.size && !S.hecho) CAMBIO_PEND.set(kPend, o); else CAMBIO_PEND.delete(kPend);
+    };
+    const registrar = async () => {
+        const P = pares();
+        S.corriendo = true; S.error = false; S.log = ''; pintar();
+        try {
+            // 1) que todavía no haya salido (recién consultado a ML) y que no esté ya registrado — las dos cosas a la vez
+            CAMBIO_REG.delete(kPend);
+            const [sh, ya] = await Promise.all([
+                ship && ship.id ? mlGet(ctaDe(cuenta), `/api/shipments/${ship.id}`).catch(() => null) : null,
+                S.ecomOk.size || S.prev ? '' : cambioRegistrado(cuenta, venta, orders).catch(() => '')]);
+            S.sh = sh; S.P = P;
+            if (!antesDeSalir(sh || ship)) throw new Error('El envío ya salió: el cambio se gestiona cuando le llegue.');
+            if (ya) throw new Error('Este cambio ya está registrado: ' + ya);
+            paso(sinImprimir(sh || ship) ? '✓ Etiqueta sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
+            // 2) Ecom: un movimiento por SKU (lo que sale −, lo que vuelve +), todos a la vez.
+            //    Cada SKU hecho se anota: si algo falla y reintentás, NO se repite.
+            if (S.ecom) {
+                const lista = S.prev ? delta(P) : [...movs(P)].filter(([, n]) => n !== 0);
+                const res = await Promise.allSettled(lista.filter(([k]) => !S.ecomOk.has('e|' + k)).map(async ([k, n]) => {
+                    const a = await postStock([{ sku: k, qty: -n, motivo: n < 0 ? 'Cambio −' : 'Cambio +' }]);
+                    S.ecomOk.add('e|' + k); ECOM_VIVO.delete(k);
+                    paso(`✓ Ecom: ${esc(descVar(CAT.bySku[k] || { sku: k }))} ${a.stock_anterior} → ${a.stock_nuevo}`);
+                }));
+                const mal = res.find(r => r.status === 'rejected');
+                if (mal) throw new Error('Ecom: ' + (mal.reason && mal.reason.message || mal.reason));
+            }
+            // 3) nota en la venta + lista de cambios en la nube + "ignorar mensajes": todo a la vez
+            const texto = P.map(p => notaCambio(p.d, p.ll, p.q)).join(' ‖ ');
+            const pNota = !S.nota ? null : (async () => {
+                const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(P.length ? { cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }
+                        : { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: '✅ CAMBIO' }) });
+                let j = null; try { j = await r.json(); } catch (x) {}
+                if (!r.ok || !j || !j.ok) throw new Error('Nota: ' + ((j && j.error) || 'respondió ' + r.status));
+                paso(P.length ? (S.prev ? '✓ Nota de la venta reemplazada' : '✓ Nota puesta en la venta') : '✓ Nota del cambio borrada');
+            })();
+            const pNube = (async () => {      // el popup de stock cuenta lo que lleva como "sin imprimir"
                 try {
                     const rc = await fetchConClave(`${ECOMM_PROXY}/ml-cambio-pre`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ cuenta, venta, oid: ((orders || [])[0] || {}).id || '', envio: (S.sh || ship || {}).id || '',
@@ -4064,26 +4085,54 @@ async function abrirCambioPre(args) {
                     const jc = await rc.json().catch(() => ({}));
                     if (!jc.ok) throw new Error(jc.error || rc.status);
                 } catch (er) { paso(`<span class="mal">⚠️ No pude anotar el cambio en la nube (stock sin imprimir): ${esc(er.message || er)}</span>`); }
-                // el cambio ya está hecho: quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
-                if (P.length) try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
-                      const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
+            })();
+            const pNoImp = !P.length ? null : (async () => {   // quien prepara no tiene que leer los mensajes (si vuelve a escribir, se avisa)
+                try { await marcarNoImp(cuenta, venta, Date.now(), false); paso('✓ Mensajes marcados para ignorar');
+                      const nb = estaAbierta() && $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true); }
                 catch (er) { paso(`<span class="mal">⚠️ No pude marcar "ignorar mensajes": ${esc(er.message || er)}</span>`); }
-                const bt = $('cpreBtn');
-                if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
-                else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
-                toast(!P.length ? '↩ Cambio deshecho: queda como lo compró' : S.prev ? '✅ Cambio modificado' : P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio registrado');
-                // 4) ticket a la oficina (lo ya hecho no se repite: un error acá deja reimprimir)
-                let rt = 'ok';
-                if (S.ticket) { btn.textContent = 'Imprimiendo…'; try { rt = await tk(); } catch (err) { rt = 'error'; paso(`<span class="mal">⚠️ Ticket: ${esc(err.message || err)}</span>`); } }
-                S.hecho = true;
-                const guardado = est.innerHTML; pintar(); $('cpreEst').innerHTML = guardado;
-                if (!S.ticket) setTimeout(() => o.remove(), 2500);
-            } catch (err) {
-                paso(`<span class="mal">⚠️ ${esc(err.message || err)}</span>`);
-                btn.textContent = 'Reintentar'; btn.disabled = false;
+            })();
+            await Promise.all([pNube, pNoImp]);
+            if (pNota) await pNota;
+            if (P.length) CAMBIO_REG.set(kPend, texto); else CAMBIO_REG.delete(kPend);
+            const bt = estaAbierta() ? $('cpreBtn') : null;
+            if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
+            else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
+            toast(!P.length ? '↩ Cambio deshecho: queda como lo compró' : S.prev ? '✅ Cambio modificado' : P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio realizado');
+            S.corriendo = false; S.hecho = true; CAMBIO_PEND.delete(kPend);
+            if (navigator.vibrate) navigator.vibrate(40);
+            // 4) ticket a la oficina (el cambio ya está hecho; un error acá deja reimprimir)
+            if (S.ticket) {
+                S.ticketCorriendo = true; pintar();
+                try { await tk(); } catch (err) { paso(`<span class="mal">⚠️ Ticket: ${esc(err.message || err)}</span>`); }
+                S.ticketCorriendo = false;
             }
-            S.corriendo = false;
+            pintar();
+            if (!S.ticket) setTimeout(() => o.remove(), 2500);
+        } catch (err) {
+            S.corriendo = false; S.error = true;
+            paso(`<span class="mal">⚠️ ${esc(err.message || err)}</span>`);
+            pintar();
+            if (!o.isConnected) { CAMBIO_PEND.set(kPend, o); toast('⚠️ El cambio NO terminó: ' + (err.message || err) + ' · tocá 🔁 para reintentar'); }
         }
+    };
+    o.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.cpre-tabla')) S.verTabla = e.target.open; }, true);
+    o.onclick = async e => {
+        const t = e.target;
+        if (t.closest('[data-x]') || t === o) return cerrar();
+        if (S.corriendo) return;
+        const yaMovio = () => { if (S.ecomOk.size && !S.hecho) { toast('Ya se movió parte del stock en Ecom: tocá Reintentar (no cambies la elección)'); return true; } };
+        const k = t.closest('[data-k]'); if (k) { if (yaMovio()) return; S.k = +k.dataset.k; if (!S.ll[S.k]) S.verTabla = true; pintar(); vivo(); return; }
+        const ll = t.closest('[data-lleva]');
+        if (ll) { if (yaMovio()) return; const s = ll.dataset.lleva; S.ll[S.k] = (s === deja().sku || s === S.ll[S.k]) ? '' : s; return pintar(); }
+        if (t.matches('[data-ecom]')) { S.ecom = t.checked; return pintar(); }
+        if (t.matches('[data-nota]')) { S.nota = t.checked; return pintar(); }
+        if (t.matches('[data-ticket]')) { S.ticket = t.checked; return pintar(); }
+        if (t.closest('[data-reimp]')) {
+            S.ticketCorriendo = true; pintar();
+            try { await tk(); } catch (err) { paso(`<span class="mal">⚠️ ${esc(err.message || err)}</span>`); }
+            S.ticketCorriendo = false; pintar(); return;
+        }
+        if (t.closest('[data-ok]') && !t.closest('[data-ok]').disabled) return registrar();
     };
     pintar(); document.body.appendChild(o); vivo();
 }
@@ -4205,7 +4254,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z46';
+const APP_VER = '2026-12-11z47';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
