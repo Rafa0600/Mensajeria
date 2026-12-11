@@ -105,6 +105,9 @@
         .dir-ref span { display: block; font-size: 11px; font-weight: 800; letter-spacing: .5px; color: var(--muted-2); margin-bottom: 3px; text-transform: uppercase; }
         .dir-ref .tel { color: var(--blue); font-weight: 700; white-space: nowrap; }
         .dir-ref .tel.wa { color: var(--green); }
+        .dir-bt { display: flex; gap: 8px; margin-top: 14px; }
+        .dir-bt button { flex: 1; height: 42px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; font-size: 13.5px; }
+        .dir-bt [data-dirflex] { color: #4caf50; border-color: rgba(76,175,80,.45); }
         .dir-bt .btn2 { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 42px; text-decoration: none; }
         .pub-tit { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-2); margin: 2px 2px 8px; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
@@ -922,9 +925,11 @@ function verDireccion(cuenta, sh) {
         (ra.comment ? `<div class="dir-ref"><span>📝 Referencias</span>${conTelefonos(ra.comment)}</div>` : '') + `</div>` +
         `<div class="bt-extra dir-bt"><button data-copdir>📋 Copiar</button>` +
         (ra.latitude ? `<a class="btn2" target="_blank" href="https://www.google.com/maps?q=${ra.latitude},${ra.longitude}">🗺 Mapa</a>` : '') +
+        (sh && sh.id && sh.logistic_type === 'self_service' ? `<button data-dirflex title="Abrir en Envíos Flex">🛵 Flex ↗</button>` : '') +     // z49: solo Flex
         `</div></div>`;
     o.onclick = async e => {
         if (e.target.closest('[data-copdir]')) { if (await copiar(copiaTxt)) toast('✓ Dirección copiada'); return; }
+        if (e.target.closest('[data-dirflex]')) { o.remove(); return abrirEnFlex(sh); }
         if (e.target.closest('[data-x]') || e.target === o) o.remove();
     };
     document.body.appendChild(o);
@@ -4254,7 +4259,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z48';
+const APP_VER = '2026-12-11z49';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
