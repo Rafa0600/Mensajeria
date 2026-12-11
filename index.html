@@ -238,6 +238,19 @@
         .btn-env { flex: none; width: 46px; height: 40px; border-radius: 20px; border: none; background: var(--yellow); color: #000;
             font-size: 19px; font-weight: 800; }
         .btn-env:disabled { opacity: .4; }
+        /* z42: 📎 adjuntar foto (solo aparece con la caja abierta, arriba del ➤) */
+        .comp-der { flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+        .comp-der .clip { display: none; width: 46px; height: 38px; border-radius: 19px; border: 1px solid var(--border-bright);
+            background: var(--surface-2); color: var(--text); font-size: 18px; padding: 0; }
+        .compositor.foco .comp-der .clip, .compositor.con-adj .comp-der .clip { display: block; }
+        .comp-adj { display: flex; gap: 8px; align-items: center; margin: 2px 2px 8px; overflow-x: auto; padding-top: 6px; }
+        .adj-mini { position: relative; flex: none; }
+        .adj-mini img { width: 58px; height: 58px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-bright); display: block; }
+        .adj-mini button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 11px; border: none;
+            background: rgba(0,0,0,.8); color: #fff; font-size: 12px; padding: 0; line-height: 22px; }
+        .adj-n { font-size: 12px; color: var(--muted-2); white-space: nowrap; }
+        .conf-fotos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+        .conf-fotos img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
         .comp-pie .cont.pasa { color: #ef5350; font-weight: 700; }
         .comp-pie { display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 11px; color: var(--muted);
             font-family: 'Space Mono', monospace; }
@@ -1616,13 +1629,14 @@ async function fetchConClave(url, opts = {}, ms = 30000) {
     throw new Error('Clave incorrecta: no se mandó nada');
 }
 // Cartel lindo para confirmar el envío: el mensaje grande, "✓ Enviar" o "✏️ Editar"
-function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '✓ Enviar' }) {
+function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '✓ Enviar', fotos = [] }) {
     return new Promise(res => {
         const o = document.createElement('div');
         o.className = 'conf';
         o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta || '').charAt(0))}</span>` +
             `<span>¿Mandarle ${esc(que)} a <b>${esc(para || 'el comprador')}</b>?</span></div>` +
-            `<div class="conf-msg">${esc(texto)}</div><div class="conf-pie">${texto.length} caracteres · así le llega en Mercado Libre</div>` +
+            `<div class="conf-msg">${esc(texto) || '<i>(sin texto)</i>'}${fotos.length ? `<div class="conf-fotos">${fotos.map(u => `<img src="${u}" alt="">`).join('')}</div>` : ''}</div>` +
+            `<div class="conf-pie">${texto.length} caracteres${fotos.length ? ` · 📎 ${fotos.length} foto${fotos.length > 1 ? 's' : ''}` : ''} · así le llega en Mercado Libre</div>` +
             `<div class="conf-bt"><button class="editar" data-no>✏️ Editar</button><button class="si" data-si>${esc(boton)}</button></div></div>`;
         const fin = v => { o.remove(); res(v); };
         o.onclick = e => {
@@ -1633,9 +1647,9 @@ function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '�
         o.querySelector('[data-si]').focus();
     });
 }
-async function mandarMensaje(cuenta, venta, texto, buyerId) {
+async function mandarMensaje(cuenta, venta, texto, buyerId, adjuntos) {
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-mensaje`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, buyer_id: buyerId || '' }) });
+        body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, buyer_id: buyerId || '', ...(adjuntos && adjuntos.length ? { adjuntos } : {}) }) });
     let d = null; try { d = await r.json(); } catch (e) {}
     if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
     return d;
@@ -2198,15 +2212,16 @@ function relojIA(out, t0) {
 // Bloque "🤖 Sugerir con IA": arma las opciones y al tocar una la escribe en la caja
 // Caja de escribir fija abajo: UNA sola caja. ➤ manda lo escrito; si escribiste algo tuyo aparecen
 // ✨ Respuesta personalizada (la IA rehace siguiendo eso) y 🛠 Instruir a Claude (regla para siempre).
-function compositorHTML(max, placeholder, extra) {
+function compositorHTML(max, placeholder, extra, clip) {
     return `<div class="compositor" id="compositor">` +
         `<div class="comp-acc" id="compAcc" hidden><button class="acc pers" id="iaPers" title="Respuesta personalizada: Claude rehace la respuesta siguiendo lo que escribiste">✍️ Personalizada</button>` +
         `<button class="acc instr" id="iaInstr" title="Queda como regla para siempre">🛠 Instruir a Claude</button></div>` +
         `<div class="comp-est" id="compEst" hidden></div>` +
+        (clip ? `<div class="comp-adj" id="compAdj" hidden></div><input type="file" id="clipFile" accept="image/*" multiple hidden>` : '') +
         `<div class="comp-fila"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
         `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button>` +
         `<textarea id="msgTxt" rows="1" data-max="${max}" placeholder="${esc(placeholder)}"></textarea>` +
-        `<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div>` +
+        `<div class="comp-der">${clip ? `<button class="clip" id="clipBtn" title="Adjuntar foto">📎</button>` : ''}<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div></div>` +
         `<div class="comp-pie"><span class="cont" id="msgCont"></span>${extra || ''}</div></div>`;
 }
 // 🔗 Elegir una publicación para mandarle el link (índice de publicaciones en Cloudflare)
@@ -2343,13 +2358,66 @@ function refrescarAcc() {
     limiteCaja();
     const t = $('msgTxt'), a = $('compAcc'), c = $('compositor'); if (!t || !a) return;
     a.hidden = !textoPropio(t);
-    c.classList.toggle('foco', document.activeElement === t || !!t.value.trim());
+    c.classList.toggle('foco', document.activeElement === t || !!t.value.trim() || !!FOTOS_ADJ.length);
+}
+// ══ z42: 📎 fotos para adjuntar al próximo mensaje (se achican a 1600 px antes de subir) ══
+let FOTOS_ADJ = [], FOTOS_K = '';
+const convK = () => CONV_ABIERTA ? `${CONV_ABIERTA.cuenta}|${CONV_ABIERTA.venta}` : '';
+function limpiarAdj() { FOTOS_ADJ.forEach(a => URL.revokeObjectURL(a.url)); FOTOS_ADJ = []; FOTOS_K = ''; pintarAdj(); }
+function pintarAdj() {
+    if (FOTOS_ADJ.length && FOTOS_K !== convK()) { FOTOS_ADJ.forEach(a => URL.revokeObjectURL(a.url)); FOTOS_ADJ = []; }     // eran de otra charla
+    const box = $('compAdj'), c = $('compositor');
+    if (box) {
+        box.hidden = !FOTOS_ADJ.length;
+        box.innerHTML = FOTOS_ADJ.map((a, i) => `<span class="adj-mini"><img src="${a.url}" alt=""><button data-adjx="${i}" title="Sacar">✕</button></span>`).join('') +
+            (FOTOS_ADJ.length ? `<span class="adj-n">📎 ${FOTOS_ADJ.length} foto${FOTOS_ADJ.length > 1 ? 's' : ''}</span>` : '');
+    }
+    if (c) c.classList.toggle('con-adj', !!FOTOS_ADJ.length);
+    refrescarAcc();
+}
+async function achicarFoto(f) {
+    try {
+        const bm = await createImageBitmap(f, { imageOrientation: 'from-image' });
+        const k = Math.min(1, 1600 / Math.max(bm.width, bm.height));
+        const cv = document.createElement('canvas'); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k);
+        cv.getContext('2d').drawImage(bm, 0, 0, cv.width, cv.height); if (bm.close) bm.close();
+        const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.85));
+        if (b) return b;
+    } catch (e) {}
+    return f;
+}
+document.addEventListener('change', async e => {
+    if (e.target.id !== 'clipFile') return;
+    const fs = [...e.target.files].filter(f => /^image\//.test(f.type)); e.target.value = '';
+    if (FOTOS_K !== convK()) { limpiarAdj(); FOTOS_K = convK(); }
+    for (const f of fs) {
+        if (FOTOS_ADJ.length >= 5) { toast('Máximo 5 fotos por mensaje'); break; }
+        const blob = await achicarFoto(f);
+        FOTOS_ADJ.push({ blob, url: URL.createObjectURL(blob), nombre: f.name || 'foto.jpg' });
+    }
+    pintarAdj();
+});
+document.addEventListener('click', e => {
+    if (e.target.closest('#clipBtn')) { const i = $('clipFile'); if (i) i.click(); return; }
+    const x = e.target.closest('[data-adjx]');
+    if (x) { const a = FOTOS_ADJ.splice(+x.dataset.adjx, 1)[0]; if (a) URL.revokeObjectURL(a.url); pintarAdj(); }
+});
+async function subirAdjuntos(cuenta) {
+    const ids = [];
+    for (const a of FOTOS_ADJ) {
+        const r = await fetchConClave(`${ECOMM_PROXY}/ml-adjunto?cuenta=${cuenta.toLowerCase()}&nombre=${encodeURIComponent(a.nombre)}`,
+            { method: 'POST', headers: { 'Content-Type': a.blob.type || 'image/jpeg' }, body: a.blob }, 60000);
+        const j = await r.json().catch(() => ({}));
+        if (!j.ok) throw new Error('no se pudo subir la foto: ' + (j.error || r.status));
+        ids.push(j.id);
+    }
+    return ids;
 }
 document.addEventListener('input', e => { if (e.target.id === 'msgTxt') refrescarAcc(); });
 document.addEventListener('focusin', e => { if (e.target.id === 'msgTxt') refrescarAcc(); });
 document.addEventListener('focusout', e => { if (e.target.id === 'msgTxt') setTimeout(refrescarAcc, 0); });
 // los botones de arriba no le sacan el foco a la caja (no se achica mientras tocás)
-document.addEventListener('pointerdown', e => { if (e.target.closest('#compAcc')) e.preventDefault(); });
+document.addEventListener('pointerdown', e => { if (e.target.closest('#compAcc, #clipBtn, [data-adjx]')) e.preventDefault(); });
 let IA_ACT = null;          // lo que muestra el panel de la IA ahora: { datosFn, txt, caso, d, pintar }
 let IA_DATOS = null;        // z40: la charla/pregunta abierta { datosFn, txt, key } (para 🛠/✍️ aunque la IA no haya arrancado)
 let IA_NOTA = '';           // la última indicación personalizada (para combinar)
@@ -2978,7 +3046,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     } else {
         const ok = puedeMandar(cuenta);
         escribir = compositorHTML(maxLargo, 'Escribí un mensaje…',
-            ok ? '' : `<span class="aviso">Falta conectar la app de mensajes en ${esc(cuenta)}</span>`);
+            ok ? '' : `<span class="aviso">Falta conectar la app de mensajes en ${esc(cuenta)}</span>`, true);
         if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
@@ -3036,6 +3104,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => autoAlto(txt);
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
+    pintarAdj();                         // z42: si volvió a dibujar la misma charla, las fotos siguen
     if (txt) IA_DATOS = { datosFn: () => casoMensaje(cuenta, venta, info, r), txt, key: IA_KEY_ABIERTA };
     IA_CON_STOCK = HABLA_STOCK.test(msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '').join(' . '));
     const ult = ultimos(msgs, uid);
@@ -3100,17 +3169,20 @@ async function abrirConversacion(cuenta, venta, recargar) {
         if (t.closest('#iaBtn')) return correrIA(() => casoMensaje(cuenta, venta, info, r), txt);
         if (t.closest('#msgEnviar')) {
             const texto = (txt.value || '').trim();
-            if (!texto) return toast('Escribí el mensaje');
+            const nAdj = FOTOS_K === `${cuenta}|${venta}` ? FOTOS_ADJ.length : 0;
+            if (!texto && !nAdj) return toast('Escribí el mensaje');
             if (texto.length > maxLargo) return toast(`Muy largo para mandar: ${texto.length}/${maxLargo}`);
-            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto }))) { txt.focus(); return; }
+            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.url) : [] }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             try {
-                await mandarMensaje(cuenta, venta, texto, buyerId);
-                toast('✓ Mensaje enviado');
+                const adjIds = nAdj ? await subirAdjuntos(cuenta) : [];
+                await mandarMensaje(cuenta, venta, texto, buyerId, adjIds);
+                if (nAdj) limpiarAdj();
+                toast(nAdj ? `✓ Mensaje enviado con ${nAdj} foto${nAdj > 1 ? 's' : ''}` : '✓ Mensaje enviado');
                 $('iaOut').innerHTML = ''; txt.value = ''; autoAlto(txt);      // fuera las sugerencias
                 { const c0 = convs.leer()[`${cuenta}|${venta}`] || {};      // si respondiste, ya lo leíste y ya está respondida
                   convs.poner({ cuenta, venta, visto: Date.now(), manual: false, n: 0,
-                      ult: { ...(c0.ult || {}), respondido: !!(c0.ult && !c0.ult.yo), yo: !(c0.ult && !c0.ult.yo), mio: texto, leido: false, fecha: new Date().toISOString() } }); }
+                      ult: { ...(c0.ult || {}), respondido: !!(c0.ult && !c0.ult.yo), yo: !(c0.ult && !c0.ult.yo), mio: texto || '📎 Foto', leido: false, fecha: new Date().toISOString() } }); }
                 if (ML_NOLEIDAS && ML_NOLEIDAS.delete(`${cuenta}|${venta}`)) guardarNoLeidas();
                 // lo que entendió la IA de esta charla (si la usaste) manda sobre las palabras sueltas
                 const dIA = IA_ACT && IA_ACT.txt === txt && IA_ACT.d ? IA_ACT.d : null;
@@ -3851,7 +3923,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z41';
+const APP_VER = '2026-12-10z42';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
