@@ -254,7 +254,18 @@
             background: rgba(0,0,0,.8); color: #fff; font-size: 12px; padding: 0; line-height: 22px; }
         .adj-n { font-size: 12px; color: var(--muted-2); white-space: nowrap; }
         .conf-fotos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-        .conf-fotos img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
+        .conf-fotos img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; cursor: zoom-in; }
+        .adj-mini img { cursor: zoom-in; }
+        /* z46: foto en grande (pellizcar / doble toque para agrandar, arrastrar para mover) */
+        .fg { position: fixed; inset: 0; z-index: 900; background: #000; touch-action: none; overflow: hidden; animation: fundido .15s ease-out; }
+        .fg img { position: absolute; left: 50%; top: 50%; max-width: 100%; max-height: 100%; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
+        .fg-x { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 10px; width: 44px; height: 44px; border-radius: 22px; border: none;
+            background: rgba(255,255,255,.18); color: #fff; font-size: 20px; z-index: 2; }
+        .fg-ay { position: absolute; bottom: calc(14px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.6); font-size: 12.5px; pointer-events: none; }
+        /* z46: sacar colores de una respuesta */
+        .sc-prev { white-space: pre-wrap; font-size: 14px; line-height: 1.4; background: var(--surface-2); border: 1px solid var(--border-bright); border-radius: 12px; padding: 10px 12px; margin-top: 4px; }
+        .sc-prev s { color: #e5484d; }
+        .oc-ch.fuera { text-decoration: line-through; opacity: .5; }
         .comp-pie .cont.pasa { color: #ef5350; font-weight: 700; }
         .comp-pie { display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 11px; color: var(--muted);
             font-family: 'Space Mono', monospace; }
@@ -2429,7 +2440,52 @@ document.addEventListener('change', async e => {
     }
     pintarAdj();
 });
+// z46: ver una foto en grande, como la va a ver el cliente: pellizcar o doble toque = zoom, un dedo = mover
+function verFotoGrande(url) {
+    if (!url) return;
+    const o = document.createElement('div'); o.className = 'fg';
+    o.innerHTML = `<img alt=""><button class="fg-x" title="Cerrar">✕</button><div class="fg-ay">Pellizcá o tocá dos veces para agrandar</div>`;
+    const img = o.querySelector('img'); document.body.appendChild(o);
+    let s = 1, tx = 0, ty = 0, w = 0, h = 0, ultTap = 0;
+    const W = () => o.clientWidth, H = () => o.clientHeight;
+    const limitar = () => {
+        const sw = w * s, sh = h * s;
+        tx = sw <= W() ? (W() - sw) / 2 : Math.min(0, Math.max(W() - sw, tx));
+        ty = sh <= H() ? (H() - sh) / 2 : Math.min(0, Math.max(H() - sh, ty));
+    };
+    const aplicar = () => { limitar(); img.style.transform = `translate(${tx}px,${ty}px) scale(${s})`; };
+    const zoomEn = (ns, cx, cy) => { ns = Math.min(6, Math.max(1, ns)); tx = cx - (cx - tx) * ns / s; ty = cy - (cy - ty) * ns / s; s = ns; aplicar(); };
+    img.onload = () => {
+        const k = Math.min(W() / img.naturalWidth, H() / img.naturalHeight, 3);
+        w = img.naturalWidth * k; h = img.naturalHeight * k;
+        Object.assign(img.style, { left: 0, top: 0, maxWidth: 'none', maxHeight: 'none', width: w + 'px', height: h + 'px' }); aplicar();
+    };
+    img.src = url;
+    const ptrs = new Map(); let ini = null;
+    const dist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    const medio = () => { const [a, b] = [...ptrs.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    o.onpointerdown = e => {
+        if (e.target.closest('.fg-x')) return;
+        o.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) ini = { d: dist(), s, m: medio() };
+        else if (ptrs.size === 1) {
+            const ahora = Date.now();
+            if (ahora - ultTap < 300) { zoomEn(s > 1.2 ? 1 : 2.5, e.clientX, e.clientY); ultTap = 0; } else ultTap = ahora;
+        }
+    };
+    o.onpointermove = e => {
+        const p = ptrs.get(e.pointerId); if (!p) return;
+        const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+        if (ptrs.size === 2 && ini) { const m = medio(); zoomEn(ini.s * dist() / ini.d, m.x, m.y); }
+        else if (ptrs.size === 1 && s > 1) { tx += dx; ty += dy; aplicar(); }
+    };
+    o.onpointerup = o.onpointercancel = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) ini = null; };
+    o.addEventListener('wheel', e => { e.preventDefault(); zoomEn(s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY); }, { passive: false });
+    o.querySelector('.fg-x').onclick = () => o.remove();
+}
 document.addEventListener('click', e => {
+    const fg = e.target.closest('.adj-mini img, .conf-fotos img');
+    if (fg) { e.stopPropagation(); return verFotoGrande(fg.src); }
     if (e.target.closest('#clipBtn')) { const i = $('clipFile'); if (i) i.click(); return; }
     const x = e.target.closest('[data-adjx]');
     if (x) { const a = FOTOS_ADJ.splice(+x.dataset.adjx, 1)[0]; if (a) URL.revokeObjectURL(a.url); pintarAdj(); }
@@ -2664,6 +2720,63 @@ function chequeoStock(texto, caso) {
     });
     return [...vistos].filter(k => !hay.has(k));
 }
+// ══ z46: mantener apretada una respuesta → sacar colores (los que quedan pocos y no querés ofrecer) ══
+const rxNombre = s => String(s).trim().split(/\s+/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/[aá]/gi, '[aá]').replace(/[eé]/gi, '[eé]').replace(/[ií]/gi, '[ií]').replace(/[oó]/gi, '[oó]').replace(/[uúü]/gi, '[uúü]')).join('\\s+');
+function coloresEnTexto(texto, caso) {        // [{c, g, t}] colores del artículo que nombra la respuesta, en el orden en que aparecen
+    if (!CAT || !caso || !texto) return [];
+    const tits = [...new Set([...(caso.stock_disponible || []).map(x => x.articulo), ...Object.keys(caso.stock_por_articulo || {})])].filter(t => grillaDe(t).vs.length);
+    const out = [], ya = new Set(), tx = sinAcento(texto).toLowerCase();
+    tits.forEach(n => { const g = grillaDe(n), x = nombrados(g, texto);
+        x.cs.forEach(c => { if (ya.has(c)) return; ya.add(c); out.push({ c, g, t: x.ts.find(t => g.celda(c, t)) || '', pos: tx.indexOf(sinAcento(c).toLowerCase()) }); }); });
+    return out.sort((a, b) => a.pos - b.pos);
+}
+function quitarColorTexto(texto, c, todos) {     // saca "Celeste (último 1)" de la lista y arregla comas, viñetas y la "y"
+    const largos = (todos || []).filter(o => o !== c && sinAcento(o).toLowerCase().startsWith(sinAcento(c).toLowerCase() + ' '))
+        .map(o => rxNombre(String(o).trim().slice(String(c).trim().length)));
+    const re = new RegExp(`(?<![\\p{L}\\d])${rxNombre(c)}(?![\\p{L}\\d])${largos.length ? `(?!\\s+(?:${largos.join('|')}))` : ''}(?:\\s*\\([^)\\n]*\\))?`, 'iu');
+    for (let vuelta = 0; vuelta < 6; vuelta++) {
+        const m = re.exec(texto); if (!m) break;
+        let antes = texto.slice(0, m.index), desp = texto.slice(m.index + m[0].length), r;
+        if ((r = antes.match(/[ \t]*\n?[ \t]*[•·▪\-*][ \t]*$/))) antes = antes.slice(0, r.index);          // viñeta
+        else if ((r = desp.match(/^\s*,\s*/))) desp = desp.slice(r[0].length);                           // "A, B" → sacar "A, "
+        else if ((r = antes.match(/\s*,\s*$/))) antes = antes.slice(0, r.index);                         // "…, B." → sacar ", B"
+        else if ((r = antes.match(/\s+[ye]\s+$/i))) {                                                    // "A, B y C" → "A y B"
+            antes = antes.slice(0, r.index);
+            const ini = Math.max(antes.lastIndexOf('.'), antes.lastIndexOf(':'), antes.lastIndexOf('\n')), coma = antes.lastIndexOf(',');
+            if (coma > ini) antes = antes.slice(0, coma) + ' y ' + antes.slice(coma + 1).replace(/^\s+/, '');
+        } else if ((r = desp.match(/^\s+[ye]\s+/i))) desp = desp.slice(r[0].length);                     // "A y B" → "B"
+        texto = antes + (/^[\s.,;:!?)]/.test(desp) || /\s$/.test(antes) || !antes ? '' : ' ') + desp;
+    }
+    return texto.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([.,;:!?])/g, '$1').replace(/,\s*\./g, '.');
+}
+function sacarColores({ texto, caso, k, nOpc, alUsar, alCombinar }) {
+    const cols = coloresEnTexto(texto, caso);
+    if (cols.length < 2) return false;
+    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const fuera = new Set();
+    const nuevo = () => { let t = texto; fuera.forEach(c => { const x = cols.find(y => y.c === c); t = quitarColorTexto(t, c, x ? x.g.colores : []); }); return t; };
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">✂️ Sacar colores de la respuesta ${k + 1}</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="oc-body"><div class="oc-est">Tocá los que NO querés ofrecer (el número es tu stock). Se sacan del texto con su "(último 1)".</div>` +
+        `<div class="oc-fila">${cols.map(x => { const e = x.t ? x.g.celda(x.c, x.t) : null, n = e ? num(e) : null;
+            return `<button class="oc-ch" data-scc="${esc(x.c)}">${esc(x.c)}${n != null ? ` <small style="${n <= 2 ? 'color:#c2410c;opacity:1' : ''}">${n}</small>` : ''}</button>`; }).join('')}</div>` +
+        `<div class="oc-est" style="margin-top:6px">Así queda:</div><div class="sc-prev" id="scPrev"></div></div>` +
+        `<div class="conf-bt">${nOpc >= 2 ? '<button data-sccomb>🔀 Combinar</button>' : ''}<button class="si" data-scok>✓ Usar este texto</button></div></div>`;
+    document.body.appendChild(o);
+    const pintarSC = () => { $('scPrev').textContent = nuevo(); o.querySelector('[data-scok]').disabled = fuera.size >= cols.length; };
+    o.onclick = e => {
+        const t = e.target;
+        if (t.closest('[data-x]') || t === o) return o.remove();
+        const ch = t.closest('[data-scc]');
+        if (ch) { const c = ch.dataset.scc; fuera.has(c) ? fuera.delete(c) : fuera.add(c); ch.classList.toggle('fuera', fuera.has(c)); return pintarSC(); }
+        if (t.closest('[data-sccomb]')) { o.remove(); return alCombinar && alCombinar(); }
+        const ok = t.closest('[data-scok]');
+        if (ok && !ok.disabled) { o.remove(); alUsar(nuevo()); if (fuera.size) toast(`✂️ Saqué ${[...fuera].join(', ')}`); }
+    };
+    pintarSC();
+    return true;
+}
 let CONV_ABIERTA = null;            // { cuenta, venta } de la conversación abierta
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
@@ -2710,9 +2823,20 @@ async function correrIA(datosFn, txt, key) {
         };
         const alternar = k => { sel.has(k) ? sel.delete(k) : sel.add(k); refrescar(); };
         out.onpointerdown = e => {
-            const op = e.target.closest('[data-op]'); if (!op || d.opciones.length < 2) return;
+            const op = e.target.closest('[data-op]'); if (!op) return;
+            const k = +op.dataset.op;
+            // z46: mantener apretada → si nombra 2+ colores: ✂️ sacar colores (ahí también está 🔀 Combinar); si no, combinar como antes
+            const conColores = !modo && coloresEnTexto(d.opciones[k].texto, caso).length >= 2;
+            if (!conColores && d.opciones.length < 2) return;
             largo = false; x0 = e.clientX; y0 = e.clientY; clearTimeout(tm);
-            tm = setTimeout(() => { largo = true; modo = true; if (navigator.vibrate) navigator.vibrate(25); alternar(+op.dataset.op); }, 450);
+            tm = setTimeout(() => {
+                largo = true; if (navigator.vibrate) navigator.vibrate(25);
+                if (conColores) return sacarColores({ texto: d.opciones[k].texto, caso, k, nOpc: d.opciones.length,
+                    alUsar: t => { d.opciones[k] = { ...d.opciones[k], texto: t }; pintarRes(d);
+                        txt.value = txt.dataset.ia = t; txt.dispatchEvent(new Event('input')); },
+                    alCombinar: () => { modo = true; alternar(k); } });
+                modo = true; alternar(k);
+            }, 450);
         };
         out.onpointermove = e => { if (tm && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { clearTimeout(tm); tm = null; } };
         out.onpointerup = out.onpointercancel = () => { clearTimeout(tm); tm = null; };
@@ -2793,7 +2917,11 @@ function nombrados(g, texto) {
     if (!tx.trim()) return { ts: [], cs: [] };
     const ts = g.talles.filter(t => String(t).trim() && tx.includes(nrmPal(t)));
     Object.entries(TALLE_ALIAS).forEach(([a, t]) => { const r = g.talles.find(x => String(x).toUpperCase() === t); if (r && tx.includes(' ' + a + ' ') && !ts.includes(r)) ts.push(r); });
-    return { ts, cs: g.colores.filter(c => String(c).trim() && tx.includes(nrmPal(c))) };
+    // z46: el nombre MÁS LARGO gana: "Verde Fluor" ya no cuenta también como "Verde" (daba "Verde 2XL no hay")
+    let resto = tx; const cs = new Set();
+    g.colores.filter(c => String(c).trim()).sort((a, b) => nrmPal(b).length - nrmPal(a).length)
+        .forEach(c => { const p = nrmPal(c); if (resto.includes(p)) { cs.add(c); resto = resto.split(p).join('  '); } });
+    return { ts, cs: g.colores.filter(c => cs.has(c)) };
 }
 async function stockReal(arts, textoCli) {
     const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n)).slice(0, 3);
@@ -3992,7 +4120,7 @@ async function verAdjunto(cta, b) {
     // z44: antes pedía la "clave del historial" guardada aparte en el celu (y si no estaba: "miralo en ML").
     // Ahora: 1) por la nube con la clave del historial o la del stock (son la misma); 2) si falla, con la app de mensajes.
     const claveHist = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
-    const ponerImg = url => { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; img.onclick = () => window.open(url, '_blank'); b.replaceWith(img); };
+    const ponerImg = url => { const img = document.createElement('img'); img.src = url; img.className = 'adj-img'; img.onclick = () => verFotoGrande(url); b.replaceWith(img); };
     if (ADJ.has(b.dataset.adj)) { const [url, tipo] = ADJ.get(b.dataset.adj); if (/^image\//.test(tipo)) return ponerImg(url); }
     b.disabled = true; b.textContent = '📎 Bajando…';
     const f = encodeURIComponent(b.dataset.adj);
@@ -4077,7 +4205,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z45';
+const APP_VER = '2026-12-11z46';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
