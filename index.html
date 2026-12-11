@@ -449,6 +449,30 @@
             overflow-wrap: anywhere; color: var(--text); }
         .conf-pie { font-size: 12px; color: var(--muted); margin: 8px 4px 14px; font-family: 'Space Mono', monospace; }
         .conf-bt { display: flex; gap: 10px; }
+        /* z45: 🎨 Ofrecer colores */
+        .oc-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px 10px; padding: 0 4px; }
+        .oc-fila { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+        .oc-fila .lb { font-size: 12px; color: var(--muted-2); font-weight: 700; margin-right: 2px; }
+        .oc-ch { height: 34px; min-width: 40px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); font: inherit; font-weight: 800; font-size: 14px; }
+        .oc-ch.on { background: var(--yellow); color: #000; border-color: var(--yellow); }
+        .oc-ch.art { font-size: 12.5px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .oc-ch small { font-weight: 600; opacity: .7; margin-left: 3px; }
+        .oc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .oc-c { position: relative; border-radius: 12px; overflow: hidden; border: 2px solid var(--border-bright); background: var(--surface-2); cursor: pointer; }
+        .oc-c.on { border-color: var(--yellow); }
+        .oc-c:not(.on) { opacity: .45; }
+        .oc-c img, .oc-c .sinf { width: 100%; aspect-ratio: 1; object-fit: cover; display: grid; place-items: center; font-size: 26px; background: #fff; }
+        .oc-c .nm { display: block; font-size: 12px; font-weight: 800; text-align: center; padding: 4px 3px; line-height: 1.15; }
+        .oc-c .n { position: absolute; top: 5px; right: 5px; min-width: 22px; height: 22px; border-radius: 11px; background: rgba(0,0,0,.75); color: #fff;
+            font-size: 12px; font-weight: 800; display: grid; place-items: center; padding: 0 5px; }
+        .oc-c .n.poco { background: #c2410c; }
+        .oc-c .tk { position: absolute; top: 5px; left: 5px; width: 22px; height: 22px; border-radius: 11px; background: var(--yellow); color: #000;
+            font-size: 13px; font-weight: 900; display: grid; place-items: center; }
+        .oc-c:not(.on) .tk { display: none; }
+        .oc-est { font-size: 12px; color: var(--muted-2); margin: 2px 0 8px; }
+        .oc-txt { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 10px; color: var(--text); }
+        .oc-txt input { width: 18px; height: 18px; }
         .conf-bt button { flex: 1; height: 56px; border-radius: 16px; font-size: 17px; font-weight: 700; border: 1px solid var(--border-bright); }
         .conf-bt .editar { background: var(--surface-2); color: var(--text); }
         .conf-bt .si { flex: 1.4; background: var(--yellow); color: #000; border: none; font-size: 18px; }
@@ -3035,6 +3059,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
         `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
+        (arts.some(a => a.sku) && estado && estado.status === 'active' && puedeMandar(cuenta) ? `<button class="btn2" data-colores>🎨 Ofrecer colores</button>` : '') +
         (antesDeSalir(info.ship) && arts.some(a => a.sku) ? `<button class="btn2 cpre-btn" id="cpreBtn" data-cambiopre>🔁 Registrar cambio</button>` : '') +
         (sinImprimir(info.ship) ? btnNoImp(niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta)) : '') + `</div></details>`;
     const burbuja = (m, k) => {
@@ -3165,6 +3190,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
             return;
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
+        if (t.closest('[data-colores]')) return ofrecerColores(arts, txt);
         if (t.closest('[data-cambiopre]')) return abrirCambioPre({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
             textos: textosCambio(msgs, uid, txt ? txt.value : ''), msgs, uid, extra: txt ? txt.value : '', modificar: t.closest('[data-cambiopre]').dataset.mod === '1' });
         if (t.closest('[data-prep]')) {
@@ -3239,6 +3265,118 @@ function grillaDe(titulo) {
     const talles = [...new Set(vs.map(e => e.talle))].sort((a, b) => talleOrden(a) - talleOrden(b));
     const idx = new Map(vs.map(e => [`${e.color}|${e.talle}`, e]));
     return { vs, colores, talles, celda: (c, t) => idx.get(`${c}|${t}`) };
+}
+// ══ z45: 🎨 OFRECER COLORES (como el de la PC): elegís artículo, talle y colores con stock →
+// arma UNA imagen con la foto y el nombre de cada color y la deja adjunta (📎) en la caja, + la lista escrita.
+// El stock (número) es solo para vos: no va en la imagen.
+async function fotoParaImagen(url) {
+    if (!url) return null;
+    try { const r = await fetchT(url, {}, 15000); if (!r.ok) return null; return await createImageBitmap(await r.blob()); } catch (e) { return null; }
+}
+async function armarImagenColores(articulo, talle, colores) {     // colores: [{c, img}]
+    const n = colores.length, nc = n <= 2 ? n : n <= 4 ? 2 : n <= 9 ? 3 : 4, nf = Math.ceil(n / nc);
+    const W = 340, FOTO = 340, NOM = 54, CAB = 74, PAD = 10;
+    const cv = document.createElement('canvas');
+    cv.width = nc * W + (nc + 1) * PAD; cv.height = CAB + nf * (FOTO + NOM + PAD) + PAD;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = '#222'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 30px Arial';
+    g.fillText(`Talle ${talle} · colores disponibles`, cv.width / 2, 30);
+    g.font = '20px Arial'; g.fillStyle = '#666';
+    g.fillText(articulo.length > 70 ? articulo.slice(0, 68) + '…' : articulo, cv.width / 2, 58);
+    const imgs = await Promise.all(colores.map(x => fotoParaImagen(x.img)));
+    colores.forEach((x, i) => {
+        const px = PAD + (i % nc) * (W + PAD), py = CAB + Math.floor(i / nc) * (FOTO + NOM + PAD);
+        g.fillStyle = '#f2f2f2'; g.fillRect(px, py, W, FOTO);
+        const im = imgs[i];
+        if (im) {
+            const sc = Math.max(W / im.width, FOTO / im.height), w = im.width * sc, h = im.height * sc;
+            g.save(); g.beginPath(); g.rect(px, py, W, FOTO); g.clip();
+            g.drawImage(im, px + (W - w) / 2, py + (FOTO - h) / 2, w, h); g.restore();
+        }
+        g.fillStyle = '#5b3cc4'; g.fillRect(px, py + FOTO, W, NOM);
+        g.fillStyle = '#fff'; g.font = 'bold 27px Arial';
+        g.fillText(x.c.length > 22 ? x.c.slice(0, 21) + '…' : x.c, px + W / 2, py + FOTO + NOM / 2);
+    });
+    return new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.88));
+}
+function ofrecerColores(arts, txt) {
+    if (!$('clipBtn') || !txt) return toast('En esta charla no se pueden mandar mensajes');
+    const titulos = [...new Set(arts.filter(a => a.sku).map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n));
+    if (!titulos.length) return toast('No encontré este artículo en el catálogo');
+    let art = titulos[0], talle = '', sel = new Set(), tocado = false;
+    const stk = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const fotoColor = (g, c) => { const e = g.celda(c, talle); const otro = g.vs.find(x => x.color === c && CAT.imgs[x.sku]);
+        return (e && CAT.imgs[e.sku]) || (otro && CAT.imgs[otro.sku]) || ''; };
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">🎨 Ofrecer colores</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="oc-body" id="ocBody"></div>` +
+        `<label class="oc-txt"><input type="checkbox" id="ocTxt" ${txt.value.trim() ? '' : 'checked'}> Escribir también la lista en el mensaje</label>` +
+        `<div class="conf-bt"><button class="si" data-ocok>📎 Adjuntar imagen</button></div></div>`;
+    document.body.appendChild(o);
+    const body = o.querySelector('#ocBody'), ok = o.querySelector('[data-ocok]');
+    const pintarOC = () => {
+        const g = grillaDe(art);
+        const tallesCon = g.talles.filter(t => g.colores.some(c => { const e = g.celda(c, t); return e && stk(e) > 0; }));
+        if (!talle || !g.talles.includes(talle)) {
+            const compro = arts.find(a => a.n === art && a.t);
+            talle = compro && tallesCon.includes(compro.t) ? compro.t : (tallesCon[0] || g.talles[0] || '');
+        }
+        const cols = g.colores.filter(c => { const e = g.celda(c, talle); return e && stk(e) > 0; });
+        if (!tocado) sel = new Set(cols);
+        body.innerHTML = (titulos.length > 1 ? `<div class="oc-fila">${titulos.map((n, i) => `<button class="oc-ch art ${n === art ? 'on' : ''}" data-ocart="${i}">${esc(n)}</button>`).join('')}</div>` : `<div class="oc-est">${esc(art)}</div>`) +
+            `<div class="oc-fila"><span class="lb">Talle</span>${g.talles.map(t => `<button class="oc-ch ${t === talle ? 'on' : ''}" data-octalle="${esc(t)}" ${tallesCon.includes(t) ? '' : 'style="opacity:.4"'}>${esc(t)}</button>`).join('')}</div>` +
+            `<div class="oc-fila" style="margin-bottom:6px"><span class="oc-est" id="ocEst" style="flex:1;margin:0">${cols.length ? `${sel.size} de ${cols.length} elegidos · el número es tu stock (no sale en la imagen)` : 'No hay colores con stock en este talle.'}</span>` +
+            (cols.length ? `<button class="oc-ch" data-octodos style="height:30px;font-size:12.5px">${sel.size ? 'Ninguno' : 'Todos'}</button>` : '') + `</div>` +
+            `<div class="oc-grid">${cols.map(c => { const e = g.celda(c, talle), n = stk(e), f = fotoColor(g, c);
+                return `<div class="oc-c ${sel.has(c) ? 'on' : ''}" data-occ="${esc(c)}"><span class="tk">✓</span><span class="n ${n <= 2 ? 'poco' : ''}" data-ocn="${esc(e.sku)}">${n}</span>` +
+                    (f ? `<img src="${esc(miniatura(f))}" alt="" loading="lazy">` : `<div class="sinf">👕</div>`) + `<span class="nm">${esc(c)}</span></div>`; }).join('')}</div>`;
+        ok.disabled = !sel.size;
+        // stock REAL de Ecom de este talle (los que dan 0 se desmarcan)
+        const skus = cols.map(c => g.celda(c, talle).sku);
+        let i = 0;
+        Array.from({ length: 6 }, async () => { while (i < skus.length) { const sku = skus[i++]; const n = await ecomVivo(sku);
+            const el = body.querySelector(`[data-ocn="${CSS.escape(sku)}"]`); if (!el || n == null) continue;
+            el.textContent = n; el.classList.toggle('poco', n <= 2);
+            if (n <= 0) { const card = el.closest('.oc-c'); sel.delete(card.dataset.occ); card.classList.remove('on'); ok.disabled = !sel.size; } } });
+    };
+    o.onclick = async e => {
+        const t = e.target;
+        if (t.closest('[data-x]') || t === o) return o.remove();
+        const a = t.closest('[data-ocart]'); if (a) { art = titulos[+a.dataset.ocart]; talle = ''; tocado = false; return pintarOC(); }
+        const tl = t.closest('[data-octalle]'); if (tl) { talle = tl.dataset.octalle; tocado = false; return pintarOC(); }
+        if (t.closest('[data-octodos]')) {
+            tocado = true; const todos = !sel.size;
+            body.querySelectorAll('[data-occ]').forEach(x => { const n = +(x.querySelector('[data-ocn]') || {}).textContent || 0;
+                const on = todos && n > 0; on ? sel.add(x.dataset.occ) : sel.delete(x.dataset.occ); x.classList.toggle('on', on); });
+            t.closest('[data-octodos]').textContent = sel.size ? 'Ninguno' : 'Todos'; ok.disabled = !sel.size;
+            const est = $('ocEst'); if (est) est.textContent = `${sel.size} elegidos · el número es tu stock (no sale en la imagen)`; return;
+        }
+        const c = t.closest('[data-occ]');
+        if (c) { const tb = body.querySelector('[data-octodos]'); tocado = true; const k = c.dataset.occ; sel.has(k) ? sel.delete(k) : sel.add(k); c.classList.toggle('on', sel.has(k));
+            const est = $('ocEst'); if (est) est.textContent = `${sel.size} elegidos · el número es tu stock (no sale en la imagen)`; ok.disabled = !sel.size;
+            if (tb) tb.textContent = sel.size ? 'Ninguno' : 'Todos'; return; }
+        if (t.closest('[data-ocok]') && !ok.disabled) {
+            const g = grillaDe(art), elegidos = g.colores.filter(c => sel.has(c));
+            ok.disabled = true; ok.textContent = '🎨 Armando la imagen…';
+            try {
+                const blob = await armarImagenColores(art, talle, elegidos.map(c => ({ c, img: fotoColor(g, c) })));
+                if (!blob) throw new Error('sin imagen');
+                if (FOTOS_K !== convK()) { limpiarAdj(); FOTOS_K = convK(); }
+                if (FOTOS_ADJ.length >= 5) throw new Error('ya hay 5 fotos adjuntas');
+                FOTOS_ADJ.push({ blob, url: URL.createObjectURL(blob), nombre: `colores-talle-${talle}.jpg` });
+                if (o.querySelector('#ocTxt').checked) {
+                    const l = elegidos.length > 1 ? elegidos.slice(0, -1).join(', ') + ' y ' + elegidos[elegidos.length - 1] : elegidos[0];
+                    const frase = `En talle ${talle} tenemos ${l}. ¿Cuál preferís?`;
+                    txt.value = txt.value.trim() ? txt.value.trim() + ' ' + frase : frase; txt.dispatchEvent(new Event('input'));
+                }
+                o.remove(); pintarAdj(); txt.focus(); autoAlto(txt);
+                toast(`📎 Imagen con ${elegidos.length} colores adjunta · revisá y tocá ➤`);
+            } catch (er) { ok.disabled = false; ok.textContent = '📎 Adjuntar imagen'; toast('No pude armar la imagen: ' + (er.message || er)); }
+        }
+    };
+    pintarOC();
 }
 function mostrarStock(arts, btn, leyenda) {
     const box = $('stockBox');
@@ -3939,7 +4077,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-10z44';
+const APP_VER = '2026-12-10z45';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
