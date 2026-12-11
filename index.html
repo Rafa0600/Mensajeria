@@ -3884,6 +3884,23 @@ setInterval(async () => {
     bajarArchivados();
 }, 90000);
 
+// Abrir directo el chat de una venta desde otra app (Envíos Flex: 💬 Mensaje → ?venta=<venta o pack>&cuenta=Mikra)
+async function abrirDesdeLink(n, cuentaPref) {
+    toast('💬 Abriendo el chat de la venta ' + n + '…', 2500);
+    const ctas = [...CUENTAS].sort((a, b) => (b.nombre === cuentaPref) - (a.nombre === cuentaPref));
+    for (const cta of ctas) {
+        let venta = null;
+        const pk = await mlGet(cta, `/api/packs/${n}`);
+        if (pk && pk.orders) venta = n;
+        if (!venta) { const o = await mlGet(cta, `/api/orders/${n}`); if (o && o.id) venta = String(o.pack_id || o.id); }
+        if (venta) return abrirConversacion(cta.nombre, venta);
+    }
+    toast('😕 No encontré la venta ' + n + ' en Mikra ni en Chaya');
+}
+{
+    const q = new URLSearchParams(location.search), v = (q.get('venta') || '').replace(/\D/g, '');
+    if (v) { history.replaceState(null, '', location.pathname); abrirDesdeLink(v, q.get('cuenta') || ''); }
+}
 (async () => {
     pintar();
     bajarArchivados();
