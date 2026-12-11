@@ -358,7 +358,8 @@
         .stk-it.ok { color: var(--green); background: rgba(0,230,118,.1); }
         .stk-it.no { color: var(--red); background: rgba(255,77,94,.12); }
         .compra .comp-acc { display: flex; gap: 6px; margin-top: 6px; }
-        .compra .comp-acc .btn2 { flex: 1; height: 38px; }
+        .compra .comp-acc .btn2 { flex: 1 1 0; min-width: 0; height: auto; min-height: 40px; padding: 5px 4px; line-height: 1.15; font-size: 12.5px;
+            display: flex; align-items: center; justify-content: center; text-align: center; white-space: normal; overflow-wrap: break-word; }
         .it { display: flex; align-items: center; gap: 9px; padding: 5px; border-radius: 9px; background: var(--surface-3); margin-top: 5px; }
         .it img, .it .sinf { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; flex: none; }
         .it .sinf { background: var(--surface); display: grid; place-items: center; font-size: 18px; }
@@ -3216,7 +3217,7 @@ async function abrirConversacion(cuenta, venta, recargar) {
         arts.map(a => `<div class="it">${a.img ? `<img src="${esc(a.img)}" alt="" data-zoom>` : `<div class="sinf" data-foto="${esc(a.mla || '')}">👕</div>`}` +
             `<div class="it-tx"><b>${esc(a.n)}</b><span class="ct">${a.c ? `🎨 ${esc(a.c)}` : ''}${a.t ? `${a.c ? ' · ' : ''}Talle <span class="tl">${esc(a.t)}</span>` : ''}</span></div>` +
             `<div class="q-col"><span class="q">×${a.q}</span>${a.sku ? `<span class="stk-it" data-stksku="${esc(a.sku)}">stock…</span>` : ''}</div></div>`).join('') +
-        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock para cambio</button>` +
+        `<div class="comp-acc"><button class="btn2" data-stock>📦 Ver stock</button>` +
         (arts.some(a => a.sku) && estado && estado.status === 'active' && puedeMandar(cuenta) ? `<button class="btn2" data-colores>🎨 Ofrecer colores</button>` : '') +
         (antesDeSalir(info.ship) && arts.some(a => a.sku) ? `<button class="btn2 cpre-btn" id="cpreBtn" data-cambiopre>🔁 Registrar cambio</button>` : '') +
         (sinImprimir(info.ship) ? btnNoImp(niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta)) : '') + `</div></details>`;
@@ -4259,7 +4260,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z49';
+const APP_VER = '2026-12-11z50';
 async function versionNueva() {
     try { const t = await (await fetch('./?v=' + Date.now(), { cache: 'no-store' })).text();
           const m = t.match(/const APP_VER = '([^']+)'/); return !!(m && m[1] !== APP_VER); } catch { return false; }
