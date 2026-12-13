@@ -244,6 +244,10 @@
         .cv-msg.mia { color: #a5d6b9; }
         .tk { font-weight: 800; letter-spacing: -3px; margin-right: 6px; color: var(--muted-2); font-size: 12px; }
         .tk.leido { color: #4fc3f7; }
+        .leido-fila { display: flex; justify-content: flex-end; margin: 4px 0 10px; }
+        .leido-btn { height: 32px; border-radius: 16px; border: 1px dashed var(--border-bright); background: none; color: var(--muted-2); font: inherit; font-size: 13px; font-weight: 600; padding: 0 13px; }
+        .leido-btn.on { border-style: solid; border-color: #4fc3f7; color: #4fc3f7; background: rgba(79,195,247,.08); }
+        .leido-btn:disabled { opacity: .5; }
         .mt .tk { margin: 0 0 0 4px; }
         .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
@@ -1393,6 +1397,26 @@ async function marcarNoImp(cuenta, venta, ni, conNota = true) {
     const jn = await rn.json().catch(() => ({}));
     if (!jn.ok) throw new Error('marcado, pero no se pudo ' + (ni ? 'poner' : 'borrar') + ' la nota: ' + (jn.error || rn.status));
 }
+// 👁 z66 "Avisame cuando lo lea": charlas seguidas (compartidas por la nube, mikra-historial /api/msg/leido). El worker
+// mira cada minuto si el comprador leyó nuestro último mensaje y avisa con su propio sonido; después se deja de seguir.
+const LEIDO_LS = 'mensajes_leido_seg';
+let LEIDO = (() => { try { return new Set(JSON.parse(localStorage.getItem(LEIDO_LS) || '[]')); } catch (e) { return new Set(); } })();
+function guardarLeido(l) { LEIDO = new Set(l); try { localStorage.setItem(LEIDO_LS, JSON.stringify([...LEIDO])); } catch (e) {} }
+async function cargarLeidos() {
+    const cl = claveHist(); if (!cl) return;
+    try {
+        const d = await fetchT(`${HIST_URL}/api/msg/leido`, { cache: 'no-store', headers: { 'X-Clave': cl } }, 10000).then(r => r.json());
+        if (!d || !d.ok) return;
+        const antes = [...LEIDO].sort().join(); guardarLeido((d.seguidos || []).map(x => x.k));
+        if (antes !== [...LEIDO].sort().join()) { try { pintar(); } catch (e) {} }
+    } catch (e) {}
+}
+async function ponerLeido(cuenta, venta, nick, on) {
+    const d = await histPost('/api/msg/leido', { cuenta, venta, nick, on });
+    if (!d || !d.ok) throw new Error((d && d.error) || 'no se pudo guardar');
+    guardarLeido((d.seguidos || []).map(x => x.k));
+}
+const btnLeido = on => `<div class="leido-fila" id="leidoFila"><button class="leido-btn ${on ? 'on' : ''}" data-leido>${on ? '👁 Te aviso cuando lo lea · tocá para cancelar' : '👁 Avisame cuando lo lea'}</button></div>`;
 // botón debajo de lo que sugiere Claude, solo si la charla abierta está "Sin responder"
 function ponerMarcarResp(out) {
     const c = ABIERTA && convs.leer()[ABIERTA], box = out.querySelector('.ia') || out;   // z41: también mientras piensa
@@ -1824,18 +1848,20 @@ async function fcmPermiso(pedir) {
 }
 // z56: dos canales de Android, "mensajes" y "preguntas": cada uno con SU sonido/vibración (los elige el usuario en la
 // pantalla del canal). Se crean una vez; volver a crearlos solo actualiza el nombre, no pisa lo que se eligió.
-const CANALES = { mensajes: ['💬 Mensajes', 'Mensajes sin leer de Mikra y Chaya'], preguntas: ['❓ Preguntas', 'Preguntas nuevas de Mikra y Chaya'] };
+const CANALES = { mensajes: ['💬 Mensajes', 'Mensajes sin leer de Mikra y Chaya'], preguntas: ['❓ Preguntas', 'Preguntas nuevas de Mikra y Chaya'],
+    leido: ['👁 Leyó tu mensaje', 'Cuando el comprador lee un mensaje que marcaste con 👁'] };      // z66
+const TIPO_NOM = { mensajes: 'mensajes', preguntas: 'preguntas', leido: '"leyó tu mensaje"' }, TIPO_IC = { mensajes: '💬', preguntas: '❓', leido: '👁' };
 // z59: sonidos propios que trae la APK 1.5 (res/raw/s_*.wav). Android no deja cambiar el sonido de un canal ya creado →
 // cada sonido elegido es un canal propio ("mensajes_s_arpa"); el viejo se borra y mikra-historial manda al nuevo.
 const SONIDOS = [['celu', '📱 El del celu'], ['s_campanita', '🔔 Campanita'], ['s_dingdong', '🚪 Ding-dong'], ['s_burbuja', '🫧 Burbuja'],
     ['s_triplebip', '📟 Triple bip'], ['s_arpa', '🎵 Arpa'], ['s_xilofon', '🎶 Xilofón'], ['s_alerta', '🚨 Alerta'], ['s_moneda', '🪙 Moneda']];
 const SON_LS = 'mensajes_sonidos';
-const sonidos = () => { try { return { mensajes: 'celu', preguntas: 'celu', ...JSON.parse(localStorage.getItem(SON_LS) || '{}') }; } catch (e) { return { mensajes: 'celu', preguntas: 'celu' }; } };
+const sonidos = () => { try { return { mensajes: 'celu', preguntas: 'celu', leido: 's_burbuja', ...JSON.parse(localStorage.getItem(SON_LS) || '{}') }; } catch (e) { return { mensajes: 'celu', preguntas: 'celu', leido: 's_burbuja' }; } };
 // z64: volumen propio por tipo. Android no deja ponerle volumen a un canal → la APK 1.7 trae cada sonido también más
 // bajo (s_arpa_50, _25, _12) y el canal usa ese archivo ("mensajes_s_arpa_25"). En la APK vieja no aparece.
 const VOLS = [['12', 'Muy bajo', 1], ['25', 'Bajo', 2], ['50', 'Medio', 3], ['100', 'Alto', 4]];
 const VOL_LS = 'mensajes_volumen';
-const volumenes = () => { try { return { mensajes: '100', preguntas: '100', ...JSON.parse(localStorage.getItem(VOL_LS) || '{}') }; } catch (e) { return { mensajes: '100', preguntas: '100' }; } };
+const volumenes = () => { try { return { mensajes: '100', preguntas: '100', leido: '100', ...JSON.parse(localStorage.getItem(VOL_LS) || '{}') }; } catch (e) { return { mensajes: '100', preguntas: '100', leido: '100' }; } };
 let VOL_OK = false, _volP = null;
 const volListo = () => _volP || (_volP = (async () => {
     try { const A = CAP && CAP.Plugins && CAP.Plugins.Ajustes; if (NATIVO && A && A.tieneVolumen) VOL_OK = !!(await A.tieneVolumen()).si; } catch (e) {}
@@ -1846,7 +1872,7 @@ const canalDe = tipo => { const s = sonidos()[tipo]; return SONIDOS.some(x => x[
 const conSonidos = () => !!(NATIVO && CAP.Plugins.Ajustes && CAP.Plugins.Ajustes.sonar);
 async function crearCanal() {
     await volListo();
-    const son = conSonidos() ? sonidos() : { mensajes: 'celu', preguntas: 'celu' };
+    const son = conSonidos() ? sonidos() : { mensajes: 'celu', preguntas: 'celu', leido: 'celu' };
     await Promise.all(Object.entries(CANALES).map(([tipo, [name, description]]) => {
         const s = son[tipo], propio = conSonidos() && s !== 'celu' && SONIDOS.some(x => x[0] === s), v = sufVol(tipo);
         return PN.createChannel({ id: propio ? canalDe(tipo) : tipo,
@@ -1857,13 +1883,13 @@ async function crearCanal() {
     if (conSonidos() && PN.listChannels) {
         const vivos = new Set(Object.keys(CANALES).map(t => son[t] !== 'celu' ? canalDe(t) : t));
         const l = await PN.listChannels().catch(() => null);
-        for (const c of (l && l.channels) || []) if (/^(mensajes|preguntas)(_s_\w+)?$/.test(c.id) && !vivos.has(c.id)) await PN.deleteChannel({ id: c.id }).catch(() => {});
+        for (const c of (l && l.channels) || []) if (/^(mensajes|preguntas|leido)(_s_\w+)?$/.test(c.id) && !vivos.has(c.id)) await PN.deleteChannel({ id: c.id }).catch(() => {});
     }
 }
 // avisarle a mikra-historial a qué canal (= sonido) mandar cada tipo en este celu
 async function avCanalesSync(endpoint) {
     if (!conSonidos() || !endpoint) return;
-    await histPost('/api/push/preferencias', { endpoint, canales: { mensajes: canalDe('mensajes'), preguntas: canalDe('preguntas') } }).catch(() => null);
+    await histPost('/api/push/preferencias', { endpoint, canales: { mensajes: canalDe('mensajes'), preguntas: canalDe('preguntas'), leido: canalDe('leido') } }).catch(() => null);
 }
 async function avElegirSonido(tipo, s, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
@@ -1960,8 +1986,9 @@ async function avProbarSonido(canal) {
     const sub = avModo() !== 'off' ? await avSub() : null;
     if (!sub) return pinta('Primero prendé los avisos (⚡ Al instante o cada X min).');
     // con la app abierta en pantalla Android no muestra ni hace sonar el aviso → el worker lo manda a los 4 s
-    toast('▶ Salí de la app ahora (botón de inicio): en 4 segundos te llega el aviso de ' + canal + '.', 4000);
-    pinta('⏳ Salí de la app ahora: en 4 segundos te llega el aviso de ' + canal + '.');
+    const cn = canal === 'leido' ? '👁 leyó tu mensaje' : canal;
+    toast('▶ Salí de la app ahora (botón de inicio): en 4 segundos te llega el aviso de ' + cn + '.', 4000);
+    pinta('⏳ Salí de la app ahora: en 4 segundos te llega el aviso de ' + cn + '.');
     const r = await histPost('/api/push/probar', { endpoint: sub.endpoint, app: 'mensajes', canal }).catch(() => null);
     pinta(r && r.ok ? `▶ Aviso de ${canal} mandado. Si no sonó: revisá que el celu no esté en silencio / No molestar, y el sonido en 🔊.` : '⚠️ No salió el aviso de prueba.');
 }
@@ -2175,7 +2202,7 @@ let AJ_REDIBUJAR = null;
 function abrirSonidos(tipo) {
     if ($('ajSon')) return;
     const o = document.createElement('div'); o.id = 'ajSon';
-    const otro = tipo === 'mensajes' ? 'preguntas' : 'mensajes', nom = tipo === 'mensajes' ? 'mensajes' : 'preguntas';
+    const otro = tipo === 'mensajes' ? 'preguntas' : 'mensajes', nom = TIPO_NOM[tipo];
     const fila = (attrs, ic, tit, sub, der = '', cls = '') => `<button class="aj-fila ${cls}" ${attrs}><span class="aj-ic">${ic}</span>` +
         `<span class="aj-tx"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ''}</span>${der}</button>`;
     const dibujar = () => {
@@ -2192,8 +2219,8 @@ function abrirSonidos(tipo) {
             SONIDOS.map(([k, t]) => fila(`data-son="${k}"`, t.split(' ')[0], t.replace(/^\S+\s/, ''), '',
                 `<span class="aj-play">▶</span><span class="aj-chk">${s === k ? '✓' : ''}</span>`, s === k ? 'on' : '')).join('') + `</div>` +
             `<div class="aj-sec">Más</div><div class="aj-card">` +
-            fila(`data-probar="${tipo}"`, '▶', `Probar un aviso de ${tipo === 'mensajes' ? 'mensaje' : 'pregunta'}`, 'Tocá y salí de la app: llega en 4 segundos') +
-            fila('data-copiar', '⇄', `Usar el mismo para ${otro}`, `Ahora ${otro}: ${nomSonido(sonidos()[otro])}${sonidos()[otro] !== 'celu' && VOL_OK ? ' · ' + VOLS.find(x => x[0] === volumenes()[otro])[1].toLowerCase() : ''}`) +
+            fila(`data-probar="${tipo}"`, '▶', `Probar un aviso de ${tipo === 'mensajes' ? 'mensaje' : tipo === 'preguntas' ? 'pregunta' : '"leyó tu mensaje"'}`, 'Tocá y salí de la app: llega en 4 segundos') +
+            (tipo === 'leido' ? '' : fila('data-copiar', '⇄', `Usar el mismo para ${otro}`, `Ahora ${otro}: ${nomSonido(sonidos()[otro])}${sonidos()[otro] !== 'celu' && VOL_OK ? ' · ' + VOLS.find(x => x[0] === volumenes()[otro])[1].toLowerCase() : ''}`)) +
             `</div><div class="av-msg" id="avMsg" style="margin:12px 4px 0">${esc(AV_MSG)}</div></div>`;
         const nb = o.querySelector('.aj-body'); if (nb) nb.scrollTop = y;
     };
@@ -2227,8 +2254,8 @@ function abrirAjustes() {
             `<div class="aj-sec">🌙 No molestar de noche</div><div class="aj-card aj-pad"><div class="chips">` +
             AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div></div>` +
             (NATIVO ? `<div class="aj-sec">🔊 Sonidos</div><div class="aj-card">` +
-                (conSonidos() ? Object.keys(CANALES).map(tipo => fila(`data-abrirson="${tipo}"`, tipo === 'mensajes' ? '💬' : '❓', `Sonido de ${tipo}`,
-                        nomSonido(son[tipo]) + (son[tipo] !== 'celu' && VOL_OK ? ' · volumen ' + VOLS.find(x => x[0] === volumenes()[tipo])[1].toLowerCase() : ''), '<span class="aj-flecha">›</span>')).join('')
+                (conSonidos() ? Object.keys(CANALES).map(tipo => fila(`data-abrirson="${tipo}"`, TIPO_IC[tipo], `Sonido de ${TIPO_NOM[tipo]}`,
+                        nomSonido(son[tipo]) + (son[tipo] !== 'celu' && VOL_OK ? ' · volumen ' + (VOLS.find(x => x[0] === volumenes()[tipo]) || VOLS[3])[1].toLowerCase() : ''), '<span class="aj-flecha">›</span>')).join('')
                     : fila('data-sonido="mensajes"', '🔊', 'Sonido de mensajes', 'En los ajustes de Android') + fila('data-sonido="preguntas"', '🔊', 'Sonido de preguntas', 'En los ajustes de Android')) +
                 fila('data-probar="mensajes"', '▶', 'Probar un aviso de mensaje', 'Tocá y salí de la app: llega en 4 segundos') +
                 fila('data-probar="preguntas"', '▶', 'Probar un aviso de pregunta', 'Tocá y salí de la app: llega en 4 segundos') +
@@ -2283,7 +2310,7 @@ function tarjeta(c, sinleer, star) {
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">✨ lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">✨ …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
-    const chips = ia + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (pidioCambio(c) && c.sinImp ? `<span class="zona" style="color:#4caf50">${CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) ? '✅ cambio hecho' : '🔁 cambio'}</span>` : '') +
+    const chips = ia + (LEIDO.has(`${c.cuenta}|${c.venta}`) ? `<span class="zona" title="Te aviso cuando lo lea" style="color:#4fc3f7">👁</span>` : '') + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (pidioCambio(c) && c.sinImp ? `<span class="zona" style="color:#4caf50">${CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) ? '✅ cambio hecho' : '🔁 cambio'}</span>` : '') +
         (c.sinImp && niDe(c.cuenta, c.venta) && tCliente(c) <= niDe(c.cuenta, c.venta) ? `<span class="zona" title="Mensajes sin importancia">🙈</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
@@ -4153,7 +4180,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
     si.innerHTML = hd(info.nick) + `<div class="cuerpo" id="cuerpo">` +
         compra + `<div id="stockBox"></div>` +
-        (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}</div>`
+        (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}${(u => u && String((u.from || {}).user_id) === uid && !(u.message_date || {}).read ? btnLeido(LEIDO.has(`${cuenta}|${venta}`)) : '')(msgs[msgs.length - 1])}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
         `<div id="iaOut"></div>`;
     si.innerHTML += `</div>` + escribir;
@@ -4238,6 +4265,17 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             return toast(on ? '⭐ A seguir · queda arriba de todo hasta que toques ✓ Resuelto' : '✓ Resuelto · sale de A seguir');
         }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
+        if (t.closest('[data-leido]')) {
+            const b = t.closest('[data-leido]'), on = !LEIDO.has(`${cuenta}|${venta}`);
+            b.disabled = true;
+            try {
+                await ponerLeido(cuenta, venta, info.nick || '', on);
+                const f = $('leidoFila'); if (f) f.outerHTML = btnLeido(on);
+                toast(on ? (avModo() === 'off' ? '👁 Anotado · pero en este equipo los avisos están apagados (⚙ Ajustes)' : '👁 Te aviso cuando lo lea (hasta 3 días)') : 'Listo, ya no te aviso');
+                pintar();
+            } catch (er) { b.disabled = false; toast('⚠️ ' + (er.message || er)); }
+            return;
+        }
         if (t.closest('[data-marcarresp]')) {
             const c = convs.leer()[`${cuenta}|${venta}`] || {}, k = `${cuenta}|${venta}`;
             marcarResp(cuenta, venta, tCliente(c) || Date.now());
@@ -5332,7 +5370,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z65';
+const APP_VER = '2026-12-13z66';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5450,7 +5488,11 @@ if (NATIVO) {
         if (ev && ev.canGoBack) return history.back();
         if (APPP.minimizeApp) APPP.minimizeApp().catch(() => APPP.exitApp()); else APPP.exitApp();
     });
-    crearCanal().then(avBanner);          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso · z62: ¿suenan?
+    crearCanal().then(avBanner).then(async () => {          // z66: una vez, decirle a la nube el canal (sonido) de "leyó tu mensaje"
+        if (localStorage.getItem('mensajes_leido_sync')) return;
+        const s = avModo() !== 'off' ? await avSub() : null;
+        if (s) { await avCanalesSync(s.endpoint); localStorage.setItem('mensajes_leido_sync', '1'); }
+    }).catch(() => {});          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso · z62: ¿suenan?
 }
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
 function limpiarAvisos() {
@@ -5459,6 +5501,8 @@ function limpiarAvisos() {
 }
 limpiarAvisos();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') limpiarAvisos(); });
+cargarLeidos();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cargarLeidos(); });
 </script>
 </body>
 </html>
