@@ -1713,15 +1713,51 @@ async function fcmPermiso(pedir) {
 // z56: dos canales de Android, "mensajes" y "preguntas": cada uno con SU sonido/vibración (los elige el usuario en la
 // pantalla del canal). Se crean una vez; volver a crearlos solo actualiza el nombre, no pisa lo que se eligió.
 const CANALES = { mensajes: ['💬 Mensajes', 'Mensajes sin leer de Mikra y Chaya'], preguntas: ['❓ Preguntas', 'Preguntas nuevas de Mikra y Chaya'] };
-const crearCanal = () => Promise.all(Object.entries(CANALES).map(([id, [name, description]]) => PN.createChannel({ id, name, description,
-    importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {})));
-// 🔊 abre la pantalla de Android de ESE canal (sonido, vibración…) con el plugin propio de la APK (Ajustes);
+// z59: sonidos propios que trae la APK 1.5 (res/raw/s_*.wav). Android no deja cambiar el sonido de un canal ya creado →
+// cada sonido elegido es un canal propio ("mensajes_s_arpa"); el viejo se borra y mikra-historial manda al nuevo.
+const SONIDOS = [['celu', '📱 El del celu'], ['s_campanita', '🔔 Campanita'], ['s_dingdong', '🚪 Ding-dong'], ['s_burbuja', '🫧 Burbuja'],
+    ['s_triplebip', '📟 Triple bip'], ['s_arpa', '🎵 Arpa'], ['s_xilofon', '🎶 Xilofón'], ['s_alerta', '🚨 Alerta'], ['s_moneda', '🪙 Moneda']];
+const SON_LS = 'mensajes_sonidos';
+const sonidos = () => { try { return { mensajes: 'celu', preguntas: 'celu', ...JSON.parse(localStorage.getItem(SON_LS) || '{}') }; } catch (e) { return { mensajes: 'celu', preguntas: 'celu' }; } };
+const canalDe = tipo => { const s = sonidos()[tipo]; return SONIDOS.some(x => x[0] === s) && s !== 'celu' ? `${tipo}_${s}` : tipo; };
+const conSonidos = () => !!(NATIVO && CAP.Plugins.Ajustes && CAP.Plugins.Ajustes.sonar);
+async function crearCanal() {
+    const son = conSonidos() ? sonidos() : { mensajes: 'celu', preguntas: 'celu' };
+    await Promise.all(Object.entries(CANALES).map(([tipo, [name, description]]) => {
+        const s = son[tipo], propio = s !== 'celu' && SONIDOS.some(x => x[0] === s);
+        return PN.createChannel({ id: propio ? `${tipo}_${s}` : tipo, name: propio ? `${name} · ${SONIDOS.find(x => x[0] === s)[1].replace(/^\S+\s/, '')}` : name,
+            description, importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600', ...(propio ? { sound: s + '.wav' } : {}) }).catch(() => {});
+    }));
+    // los canales de sonidos que ya no se usan se borran (si no, en Ajustes del celu quedan repetidos)
+    if (conSonidos() && PN.listChannels) {
+        const vivos = new Set(Object.keys(CANALES).map(t => son[t] !== 'celu' ? `${t}_${son[t]}` : t));
+        const l = await PN.listChannels().catch(() => null);
+        for (const c of (l && l.channels) || []) if (/^(mensajes|preguntas)(_s_\w+)?$/.test(c.id) && !vivos.has(c.id)) await PN.deleteChannel({ id: c.id }).catch(() => {});
+    }
+}
+// avisarle a mikra-historial a qué canal (= sonido) mandar cada tipo en este celu
+async function avCanalesSync(endpoint) {
+    if (!conSonidos() || !endpoint) return;
+    await histPost('/api/push/preferencias', { endpoint, canales: { mensajes: canalDe('mensajes'), preguntas: canalDe('preguntas') } }).catch(() => null);
+}
+async function avElegirSonido(tipo, s, redibujar) {
+    const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
+    CAP.Plugins.Ajustes.sonar({ sonido: s }).catch(() => {});
+    const son = sonidos(); if (son[tipo] === s) return;            // tocar el ya elegido = escucharlo de nuevo
+    son[tipo] = s; try { localStorage.setItem(SON_LS, JSON.stringify(son)); } catch (e) {}
+    redibujar();
+    await crearCanal();
+    const sub = avModo() !== 'off' ? await avSub() : null;
+    if (sub) await avCanalesSync(sub.endpoint);
+    pinta(`🔊 ${tipo === 'mensajes' ? 'Mensajes' : 'Preguntas'}: ${SONIDOS.find(x => x[0] === s)[1]}.` + (sub ? ' Tocá ▶ Probar para oírlo como aviso.' : ''));
+}
+// 📱 pantalla de Android de ESE canal (vibración, sonido del celu…) con el plugin propio de la APK (Ajustes);
 // en la APK vieja (sin el plugin) explica dónde está
-async function avSonido(canal) {
+async function avSonido(tipo) {
     await crearCanal();
     const A = CAP.Plugins.Ajustes;
-    if (A && A.abrirCanal) { try { await A.abrirCanal({ canal }); return; } catch (e) {} }
-    toast(`🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "${CANALES[canal][0]}" → Sonido`, 10000);
+    if (A && A.abrirCanal) { try { await A.abrirCanal({ canal: canalDe(tipo) }); return; } catch (e) {} }
+    toast(`🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "${CANALES[tipo][0]}" → Sonido`, 10000);
 }
 // De qué avisar ('mp' los dos · 'm' solo mensajes · 'p' solo preguntas) y "no molestar" de noche ('22-08' o ''):
 // por equipo, se guardan acá y en mikra-historial (el que decide si manda)
@@ -1816,6 +1852,7 @@ async function avCambiar(modo, redibujar) {
             const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo, nombre: avNombre(), tipos: avTipos(), silencio: avSilencio() });
             if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
             localStorage.setItem(AV_LS, modo);
+            await avCanalesSync(j.endpoint);
             const c = await histPost('/api/push/probar', { endpoint: j.endpoint, app: 'mensajes', modo }).catch(() => null);
             pinta(c && c.ok ? '✓ Activados: te mandé un aviso de prueba.' : '✓ Activados (el aviso de prueba no salió: si no llegan, apagá y prendé).');
             redibujar(); return;
@@ -1856,7 +1893,7 @@ async function avRevisar() {
         if (tk && tk !== FCM_TK) {
             const viejo = FCM_TK, j = fcmSub(tk).toJSON();
             const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo: avModo(), nombre: avNombre(), tipos: avTipos(), silencio: avSilencio() }).catch(() => null);
-            if (r && r.ok) { FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {} if (viejo) histPost('/api/push/borrar', { endpoint: 'fcm:' + viejo }).catch(() => {}); }
+            if (r && r.ok) { FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {} avCanalesSync(j.endpoint); if (viejo) histPost('/api/push/borrar', { endpoint: 'fcm:' + viejo }).catch(() => {}); }
         }
         return;
     }
@@ -1902,8 +1939,10 @@ function abrirFiltros() {
             [['m', '💬 Mensajes'], ['p', '❓ Preguntas']].map(([v, t]) => `<button class="chipf ${avTipos().includes(v) ? 'on' : ''}" data-avtipo="${v}">${t}</button>`).join('') + `</div>` +
             `<h6>🌙 No molestar de noche</h6><div class="chips">` +
             AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div>` +
-            (NATIVO ? `<h6>🔊 Sonido de cada aviso</h6>` +
-                `<div class="bt-extra" style="margin-bottom:6px"><button data-sonido="mensajes">🔊 Mensajes</button><button data-sonido="preguntas">🔊 Preguntas</button></div>` +
+            (conSonidos() ? Object.entries(CANALES).map(([tipo, [nom]]) => `<h6>🔊 Sonido de ${nom.replace(/^\S+\s/, '').toLowerCase()} <span style="font-weight:400;text-transform:none">(tocá para escuchar)</span></h6><div class="chips">` +
+                SONIDOS.map(([v, t]) => `<button class="chipf ${sonidos()[tipo] === v ? 'on' : ''}" data-son="${tipo}|${v}">${t}</button>`).join('') + `</div>`).join('') : '') +
+            (NATIVO ? (conSonidos() ? `<h6>▶ Probar cómo llega el aviso</h6>` : `<h6>🔊 Sonido de cada aviso</h6><div class="av-msg">Para elegir entre varios sonidos escuchándolos, instalá la APK 1.5.</div>` +
+                `<div class="bt-extra" style="margin-bottom:6px"><button data-sonido="mensajes">🔊 Mensajes</button><button data-sonido="preguntas">🔊 Preguntas</button></div>`) +
                 `<div class="bt-extra" style="margin-bottom:8px"><button data-probar="mensajes">▶ Probar mensaje</button><button data-probar="preguntas">▶ Probar pregunta</button></div>` : '') +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
@@ -1915,6 +1954,8 @@ function abrirFiltros() {
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
         const am = e.target.closest('[data-avmodo]');
         if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
+        const sn = e.target.closest('[data-son]');
+        if (sn) { const [tipo, v] = sn.dataset.son.split('|'); avElegirSonido(tipo, v, dibujar); return; }
         const so = e.target.closest('[data-sonido]');
         if (so) { avSonido(so.dataset.sonido); return; }
         const pr = e.target.closest('[data-probar]');
@@ -4935,7 +4976,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z58';
+const APP_VER = '2026-12-13z59';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
