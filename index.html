@@ -1750,9 +1750,11 @@ async function avProbarSonido(canal) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
     const sub = avModo() !== 'off' ? await avSub() : null;
     if (!sub) return pinta('Primero prendé los avisos (⚡ Al instante o cada X min).');
-    pinta('Mandando el aviso de prueba…');
+    // con la app abierta en pantalla Android no muestra ni hace sonar el aviso → el worker lo manda a los 8 s
+    toast('▶ Salí de la app ahora (botón de inicio): en 8 segundos te llega el aviso de ' + canal + '.', 7000);
+    pinta('⏳ Salí de la app ahora: en 8 segundos te llega el aviso de ' + canal + '.');
     const r = await histPost('/api/push/probar', { endpoint: sub.endpoint, app: 'mensajes', canal }).catch(() => null);
-    pinta(r && r.ok ? `▶ Te mandé un aviso de ${canal}: así va a sonar.` : '⚠️ No salió el aviso de prueba.');
+    pinta(r && r.ok ? `▶ Aviso de ${canal} mandado. Si no sonó: revisá que el celu no esté en silencio / No molestar, y el sonido en 🔊.` : '⚠️ No salió el aviso de prueba.');
 }
 let _fcmP = null;
 function fcmToken() {           // registra en Firebase → token de este celu (Android lo puede renovar: se pide al abrir)
@@ -4933,7 +4935,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z57';
+const APP_VER = '2026-12-13z58';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
