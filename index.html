@@ -2144,7 +2144,7 @@ function avLimpiarResueltos(nm, np) {
     clearTimeout(_avLimp);
     _avLimp = setTimeout(async () => {
         const l = await PN.getDeliveredNotifications().catch(() => null);
-        const fuera = ((l && l.notifications) || []).filter(x => /^prueba-/.test(x.tag || '') || (x.tag === 'mensajes' && nm === 0) || (x.tag === 'preguntas' && np === 0));
+        const fuera = ((l && l.notifications) || []).filter(x => (x.tag === 'mensajes' && nm === 0) || (x.tag === 'preguntas' && np === 0));
         if (fuera.length) PN.removeDeliveredNotifications({ notifications: fuera }).catch(() => {});
     }, 1500);
 }
@@ -5424,7 +5424,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z68';
+const APP_VER = '2026-12-13z69';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
