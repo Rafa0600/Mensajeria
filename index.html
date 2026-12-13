@@ -720,7 +720,18 @@
         .ia-opc { animation: entra .35s ease-out both; }
         .ia-opc:nth-child(2) { animation-delay: .07s; } .ia-opc:nth-child(3) { animation-delay: .14s; } .ia-opc:nth-child(4) { animation-delay: .21s; }
     </style>
-    <script>try { if (localStorage.getItem('mensajes_tema') === 'claro') document.documentElement.classList.add('claro'); } catch (e) {}</script>
+    <script>try { if (localStorage.getItem('mensajes_tema') === 'claro') document.documentElement.classList.add('claro'); } catch (e) {}
+    // z61: sin la clave (la del stock) no se entra a la app: ni mensajes ni preguntas, nada
+    try { if (!localStorage.getItem('mikra_clave_stock')) document.documentElement.classList.add('sin-clave'); } catch (e) { document.documentElement.classList.add('sin-clave'); }</script>
+    <style>
+        html.sin-clave body > *:not(#puerta) { display: none !important; }
+        #puerta { position: fixed; inset: 0; z-index: 9999; background: var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 20px; }
+        #puerta form { width: 100%; max-width: 360px; text-align: center; }
+        #puerta .p-ico { font-size: 54px; margin-bottom: 6px; }
+        #puerta h1 { font-size: 22px; margin: 0 0 6px; }
+        #puerta .p-ay { color: var(--muted-2); font-size: 14px; margin: 0 0 16px; min-height: 20px; }
+        #puerta .p-ay.mal { color: var(--red); }
+    </style>
 </head>
 <body>
 <header class="hdr">
@@ -740,6 +751,32 @@
 <div class="sub" id="sub"><div class="sub-in" id="subIn"></div></div>
 
 <script>
+// z61: PUERTA — si este celu no tiene la clave, solo se ve esto. La clave se comprueba con el servidor
+// (la misma del stock); recién con la clave buena se guarda y se carga la app.
+if (document.documentElement.classList.contains('sin-clave')) {
+    const d = document.createElement('div'); d.id = 'puerta';
+    d.innerHTML = `<form autocomplete="on"><div class="p-ico">🔒</div><h1>Mensajería</h1>` +
+        `<div class="p-ay">Poné la clave para entrar (la misma del stock).</div>` +
+        `<div class="busq"><input type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Clave"><button>Entrar</button></div></form>`;
+    document.body.appendChild(d);
+    const f = d.querySelector('form'), inp = d.querySelector('input'), ay = d.querySelector('.p-ay'), bt = d.querySelector('button');
+    setTimeout(() => inp.focus(), 80);
+    f.onsubmit = async e => {
+        e.preventDefault();
+        const v = inp.value.trim(); if (!v) return;
+        bt.disabled = true; ay.className = 'p-ay'; ay.textContent = 'Comprobando…';
+        try {
+            const r = await fetch('https://ecomm-token-proxy.rafaelassir.workers.dev/ml-archivados', { headers: { 'X-Clave': v }, cache: 'no-store' });
+            if (r.ok) { localStorage.setItem('mikra_clave_stock', v); location.reload(); return; }
+            ay.className = 'p-ay mal'; ay.textContent = r.status === 401 ? '❌ Clave incorrecta' : '⚠ No se pudo comprobar (' + r.status + '), probá de nuevo';
+            if (r.status === 401) { inp.value = ''; inp.focus(); }
+        } catch (er) { ay.className = 'p-ay mal'; ay.textContent = '📵 Sin conexión, probá de nuevo'; }
+        bt.disabled = false;
+    };
+}
+</script>
+<script>
+if (document.documentElement.classList.contains('sin-clave')) throw new Error('🔒 Mensajería: falta la clave');   // no se carga nada
 // ══════════════════════════════════════════════════════════════════════════
 //  MENSAJES — Mikra + Chaya (mensajes de las ventas de Mercado Libre)
 //  LEER: con los permisos de solo lectura de siempre (proxies de cada cuenta, igual
@@ -1200,6 +1237,7 @@ async function bajarArchivados() {
     if (!claveStock()) return;
     try {
         const r = await fetchT(`${ECOMM_PROXY}/ml-archivados`, { headers: { 'X-Clave': claveStock() } }, 15000);
+        if (r.status === 401) { guardarClaveStock(''); location.reload(); return; }      // z61: clave vieja → a la puerta
         if (!r.ok) return;
         const o = await r.json(), antes = localStorage.getItem(ARCH_LS) || '{}', ahora = JSON.stringify(o);
         if (antes === ahora) return;
@@ -2125,7 +2163,7 @@ async function fetchConClave(url, opts = {}, ms = 30000) {
         const r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Clave': claveStock() } }, ms);
         if (r.status !== 401) return r;
         guardarClaveStock('');
-        if (!(await pedirClaveStock(true))) throw new Error('Sin clave: no se mandó nada');
+        if (!(await pedirClaveStock(true))) { location.reload(); throw new Error('Sin clave: no se mandó nada'); }
     }
     throw new Error('Clave incorrecta: no se mandó nada');
 }
@@ -5006,7 +5044,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z60';
+const APP_VER = '2026-12-13z61';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
