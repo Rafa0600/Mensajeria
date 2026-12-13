@@ -2139,13 +2139,43 @@ var ML_NL_FRESCO = 0;       // z65: la lista de sin leer se leyó de ML en esta 
 // z65 APK: los avisos ya NO se borran al abrir la app (y tocarlos no los borra: "sticky"); quedan con el numerito
 // en el ícono mientras haya algo pendiente. Se sacan solos cuando no queda nada sin leer / sin responder de ese tipo.
 let _avLimp = null;
-function avLimpiarResueltos(nm, np) {
+// z70: los avisos del celu siguen a lo que hay adentro. Con la APK 1.9+ hay uno por charla (m-Cuenta|venta) y por
+// pregunta (p-Cuenta|id): se va el de lo ya leído/respondido y el de lo que tenés abierto. APK 1.10+: lo pendiente que
+// no tiene aviso (ej. "Dejar sin leer") recibe uno SILENCIOSO → el globito del ícono suma lo mismo que adentro.
+function avLimpiarResueltos(sinAll, pregs) {
     if (!NATIVO || !PN.getDeliveredNotifications) return;
     clearTimeout(_avLimp);
     _avLimp = setTimeout(async () => {
-        const l = await PN.getDeliveredNotifications().catch(() => null);
-        const fuera = ((l && l.notifications) || []).filter(x => (x.tag === 'mensajes' && nm === 0) || (x.tag === 'preguntas' && np === 0));
-        if (fuera.length) PN.removeDeliveredNotifications({ notifications: fuera }).catch(() => {});
+        const l = await PN.getDeliveredNotifications().catch(() => null), lista = (l && l.notifications) || [];
+        const A = CAP.Plugins.Ajustes, local = !!(A && A.avisoLocal);
+        const msgOk = !!(ML_NL_FRESCO && ML_NOLEIDAS), prgOk = !!(PREG_T && !PREG_ERR && !PREG_FALTA_APP);
+        const kM = new Set(sinAll.map(kConv)), kP = new Set(pregs.map(q => `${q.cuenta}|${q.id}`)), ab = String(ABIERTA || '');
+        const fuera = lista.filter(x => { const t = String(x.tag || ''), k = t.slice(2);
+            if (/^mensajes/.test(t)) return msgOk && (local || !kM.size);
+            if (/^preguntas/.test(t)) return prgOk && (local || !kP.size);
+            if (t.startsWith('m-')) return k === ab || (msgOk && !kM.has(k));
+            if (t.startsWith('p-')) return ab === 'preg|' + k.split('|')[1] || (prgOk && !kP.has(k));
+            return false; });
+        if (fuera.length) await PN.removeDeliveredNotifications({ notifications: fuera }).catch(() => {});
+        if (!local) return;
+        const hay = new Set(lista.filter(x => !fuera.includes(x)).map(x => String(x.tag || '')));
+        const ep = FCM_TK ? 'fcm:' + FCM_TK : '';
+        let n = 0;
+        if (msgOk) for (const c of sinAll) {
+            const k = kConv(c);
+            if (k === ab || hay.has('m-' + k) || n >= 15) continue;
+            n++;
+            await A.avisoLocal({ tag: 'm-' + k, titulo: `${c.cuenta} · ${c.nom || c.nick || 'venta ' + c.venta}`,
+                texto: c.manual ? '● Lo dejaste sin leer' + (c.ult && c.ult.texto ? ' · ' + c.ult.texto : '') : (c.ult && c.ult.texto) || 'Mensaje sin leer',
+                url: './?abrir=' + encodeURIComponent(k), acc: c.manual || !ep ? '' : 'leido', ks: k, ep, ic: 'ic_stat_mensajes' }).catch(() => {});
+        }
+        if (prgOk) for (const q of pregs) {
+            const k = `${q.cuenta}|${q.id}`;
+            if (ab === 'preg|' + q.id || hay.has('p-' + k) || n >= 15) continue;
+            n++;
+            await A.avisoLocal({ tag: 'p-' + k, titulo: `${q.cuenta} · ${(q.item && q.item.titulo) || 'Pregunta'}`, texto: q.texto || 'Pregunta sin responder',
+                url: './?preg=' + encodeURIComponent(k), ic: 'ic_stat_preguntas' }).catch(() => {});
+        }
     }, 1500);
 }
 async function ponerNumerito(n) {
@@ -2368,9 +2398,11 @@ function pintar() {
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
     const ocultas = k => { const c = convs.leer()[k]; return !!c && recTapa(c) && !esStar(c); };
-    ponerNumerito((ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
-    if (NATIVO) avLimpiarResueltos(ML_NL_FRESCO && ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : -1,
-        PREG_T && !PREG_ERR && !PREG_FALTA_APP ? PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length : -1);
+    // z70: el globito del ícono = lo mismo que adentro (sin leer, también las que dejaste "sin leer" a mano, + preguntas)
+    const sinAll = Object.values(convs.leer()).filter(c => !recTapa(c) && esSinLeer(c));
+    const pregsAll = PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000);
+    ponerNumerito(sinAll.length + pregsAll.length);
+    if (NATIVO) avLimpiarResueltos(sinAll, pregsAll);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
     $('nFil').textContent = nAct || '';
@@ -5424,7 +5456,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z69';
+const APP_VER = '2026-12-13z70';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5490,6 +5522,8 @@ function abrirAviso(url, deInicio) {
     let q; try { q = new URL(url || './', location.href).searchParams; } catch (e) { q = new URLSearchParams(); }
     const [cta, venta] = String(q.get('abrir') || '').split('|');
     if (!deInicio) { cargarMensajes(); if (claveStock()) cargarPreguntas(); }
+    const pg = String(q.get('preg') || '').split('|')[1];                // z70: aviso de UNA pregunta → se abre esa
+    if (/^\d{6,}$/.test(pg || '')) return abrirPregAviso(pg);
     if (cta && ctaDe(cta) && /^\d{6,}$/.test(venta || '')) {
         if (ABIERTA === `${cta}|${venta}`) return abrirConversacion(cta, venta, true);         // ya estaba abierta: se actualiza
         return abrirConversacion(cta, venta, false, !!ABIERTA);       // había otra abierta: se reemplaza (sin sumar otro "atrás")
@@ -5500,12 +5534,22 @@ function abrirAviso(url, deInicio) {
     else { ir('.sec[data-s="mensajes"]'); ir('.tab[data-t="sinleer"]'); }
     window.scrollTo(0, 0);
 }
+// espera (máx. 20 s) a que las preguntas estén cargadas; si ya no está (respondida), va a la sección Preguntas
+async function abrirPregAviso(id) {
+    const esta = () => PREG.some(x => String(x.id) === String(id));
+    if (!esta() && claveStock() && !PREG_CARGANDO) cargarPreguntas();
+    for (let i = 0; i < 67 && !esta(); i++) { await sleep(300); if (i === 20 && !PREG_CARGANDO && claveStock()) cargarPreguntas(); }
+    if (esta()) return ABIERTA === 'preg|' + id ? null : abrirPregunta(id);
+    if (ABIERTA) return;
+    const b = document.querySelector('.sec[data-s="preguntas"]'); if (b && !b.classList.contains('on')) b.click();
+    toast('Esa pregunta ya no está pendiente');
+}
 const CAT_LISTO = cargarCatalogo().catch(() => {});
 const conCatalogo = () => Promise.race([CAT_LISTO, sleep(5000)]);      // para abrir una charla con fotos y talles
 {
     const q = new URLSearchParams(location.search), v = (q.get('venta') || '').replace(/\D/g, '');
     if (v) { history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirDesdeLink(v, q.get('cuenta') || '')); }
-    else if (q.get('abrir') || q.get('s')) { const u = location.href; history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirAviso(u, true)); }
+    else if (q.get('abrir') || q.get('s') || q.get('preg')) { const u = location.href; history.replaceState(null, '', location.pathname); conCatalogo().then(() => abrirAviso(u, true)); }
 }
 (async () => {
     sembrarVistos();
