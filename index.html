@@ -406,6 +406,26 @@
         .hd-venta { border: 0; background: none; color: var(--muted-2); font-family: 'Space Mono', monospace; font-size: 10.5px; padding: 1px 0; }
         .hdr-btn.ic { width: 32px; height: 32px; border-radius: 10px; font-size: 15px; flex: none; text-decoration: none; }
         .hdr-btn.ic.amarillo { border-color: rgba(255,230,0,.5); }
+        /* z67: encabezado de la charla como app: ← · cuenta · nombre · 🔁 ↗ ⋯ */
+        .hd-atras { width: 34px; height: 34px; margin-left: -6px; border: 0; background: none; color: var(--text); display: grid; place-items: center; border-radius: 50%; flex: none; }
+        .hd-atras svg, .hd-mas svg { width: 22px; height: 22px; fill: currentColor; }
+        .hd-atras:active, .hd-mas:active { background: var(--surface-2); }
+        button.cta.hd-cta { width: 30px; height: 30px; border-radius: 9px; font-size: 14px; border: 0; }
+        button.hd-nom { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; }
+        .hd-nom small { color: var(--muted-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .hd-mas { width: 34px; height: 34px; border: 0; background: none; color: var(--text); display: grid; place-items: center; border-radius: 50%; flex: none; margin-right: -6px; }
+        .hd-menu { position: fixed; z-index: 380; top: calc(52px + env(safe-area-inset-top)); right: 10px; min-width: 230px; background: var(--surface-2); border: 1px solid var(--border-bright);
+            border-radius: 14px; box-shadow: 0 12px 34px rgba(0,0,0,.45); padding: 6px 0; animation: menuIn .14s ease-out; }
+        @keyframes menuIn { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+        .hd-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 16px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; }
+        .hd-menu button:active { background: var(--surface); }
+        .hd-menu button span { width: 22px; text-align: center; }
+        .det-fila { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--border); }
+        .det-fila:first-of-type { border-top: 0; }
+        .det-fila small { width: 74px; flex: none; color: var(--muted-2); font-size: 12px; }
+        .det-fila b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+        .det-fila b.mono { font-family: 'Space Mono', monospace; font-size: 13.5px; }
+        .det-fila button { flex: none; height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; }
         .sub-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted-2); margin-bottom: 8px; }
         .chip { font-family: 'Space Mono', monospace; font-size: 11px; font-weight: 700; color: var(--text); background: var(--surface-2);
             border: 1px solid var(--border-bright); border-radius: 8px; padding: 4px 7px; }
@@ -1242,12 +1262,14 @@ async function infoVenta(cuenta, venta) {
     const sid = (o0.shipping || {}).id;
     const ship = sid ? await mlGet(cta, `/api/shipments/${sid}`) : null;
     const res = { orders, ship, nick: (o0.buyer || {}).nickname || '', buyerId: String((o0.buyer || {}).id || ''),
-                  nombre: (o0.buyer || {}).first_name || '',
+                  nombre: nomCompleto(o0.buyer || {}),
                   fecha: o0.date_created || '', _shipT: Date.now() };
     INFO.set(k, res);
     return res;
 }
 const cuandoMsg = m => (m.message_date && (m.message_date.created || m.message_date.received)) || m.date_created || '';
+// z67: "Ana María Pérez" (nombre y apellido de la venta, como en el aviso); si ML no lo da, queda el usuario
+const nomCompleto = b => [b && b.first_name, b && b.last_name].filter(Boolean).join(' ').trim().toLowerCase().replace(/(^|[\s'-])\S/g, x => x.toUpperCase());
 async function mensajesDe(cuenta, venta, marcarLeido = false) {
     const cta = ctaDe(cuenta);
     const { user_id } = await getToken(cta);
@@ -1461,7 +1483,7 @@ let APP_ML = null;                 // estado de la app "Mikra Mensajes" (para re
 // Lo que se guarda de la venta para pintar la tarjeta sin volver a pedirla
 function resumenInfo(info) {
     const arts = articulosDe(info.orders);
-    return { nick: info.nick, img: (arts[0] || {}).img || '', fotos: arts.map(a => a.img).filter(Boolean).slice(0, 3),
+    return { nick: info.nick, nom: info.nombre || '', img: (arts[0] || {}).img || '', fotos: arts.map(a => a.img).filter(Boolean).slice(0, 3),
         resumen: arts.map(a => `${a.n} ${a.c} ${a.t}`.trim() + (a.q > 1 ? ` ×${a.q}` : '')).join(' · '),
         est: estadoEnvio(info.ship, info.orders[0]), tipo: tipoEnvio(info.ship), zona: zonaDe(info.ship),
         cancelada: !!info.orders.length && info.orders.every(o => o.status === 'cancelled'), sinImp: sinImprimir(info.ship) };
@@ -1533,7 +1555,7 @@ function aplicarSnap(x) {
     const cta = ctaDe(x.cuenta); if (!cta || !x.m || !x.i) return false;
     const k = `${x.cuenta}|${x.venta}`, msgs = x.m.msgs || [];
     const orders = x.i.orders || [], o0 = orders[0] || {}, b = o0.buyer || {};
-    const info = { orders, ship: x.i.ship || null, nick: b.nickname || '', buyerId: String(b.id || ''), nombre: b.first_name || '', fecha: o0.date_created || '' };
+    const info = { orders, ship: x.i.ship || null, nick: b.nickname || '', buyerId: String(b.id || ''), nombre: nomCompleto(b), fecha: o0.date_created || '' };
     const m = { cta, uid: String(x.m.uid), msgs, estado: x.m.estado || null, maxLargo: x.m.maxLargo || 350 };
     const iaKey = claveMsj(x.cuenta, x.venta, msgs);
     if (x.ia && x.ia.d && x.ia_k === iaKey && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null);
@@ -2302,8 +2324,8 @@ function abrirAjustes() {
 // ── Pintar ───────────────────────────────────────────────────────────────────
 function tarjeta(c, sinleer, star) {
     const rt = RT.get(kConv(c)) || {};
-    const nick = c.nick || `venta ${c.venta}`, ult = c.ult;
-    if (!pasaQF(nick, ult && ult.texto, ult && ult.mio, c.resumen, c.venta)) return '';
+    const nick = c.nom || c.nick || `venta ${c.venta}`, ult = c.ult;
+    if (!pasaQF(nick + ' ' + (c.nick || ''), ult && ult.texto, ult && ult.mio, c.resumen, c.venta)) return '';
     if (!pasaFiltros(c)) return '';
     const fotos = (c.fotos && c.fotos.length ? c.fotos : c.img ? [c.img] : []).map(u => `<img src="${esc(u)}" loading="lazy" alt="">`).join('');
     const tipo = c.tipo, est = c.est || {}, b = bloqueo(c.estado);
@@ -4094,15 +4116,15 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     if (!recargar && !sinPush) history.pushState({ conv: true }, '');        // recargar: no suma otro "atrás"
     const arch = esArchivada(convs.leer()[`${cuenta}|${venta}`] || {});
     const star = esStar(convs.leer()[`${cuenta}|${venta}`] || {});
-    const hd = nick => `<div class="sub-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
-        `<div class="hd-nom"><b>${esc(nick || 'Conversación')}</b><span><button class="hd-venta" data-copiar="${esc(venta)}" title="Copiar">#${esc(venta)}</button>` +
-        `<button class="hd-venta" data-recargar title="Actualizar">↻</button></span></div>` +
+    // z67: arriba solo ← · cuenta · NOMBRE de la compradora · 🔁 cambio · ↗ ML · ⋯ (lo demás). Tocar la M/C o el nombre =
+    // detalle (usuario, nº de venta y de envío para copiar)
+    const c0 = convs.leer()[`${cuenta}|${venta}`] || {};
+    const hd = (nom, sub) => `<div class="sub-hd"><button class="hd-atras" data-cerrar aria-label="Atrás"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>` +
+        `<button class="cta ${esc(cuenta)} hd-cta" data-detalle title="${esc(cuenta)} · detalle de la venta">${esc(String(cuenta).charAt(0))}</button>` +
+        `<button class="hd-nom" data-detalle><b>${esc(nom || c0.nom || c0.nick || 'Conversación')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>` +
         `<a class="hdr-btn ic amarillo" target="_blank" title="Cambiar" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁</a>` +
         `<a class="hdr-btn ic" target="_blank" title="Ver en Mercado Libre" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">↗</a>` +
-        `<button class="hdr-btn ic ${star ? 'star-on' : ''}" data-star title="${star ? 'Resuelto: sacarla de A seguir' : 'A seguir: anclarla arriba de todo'}">${star ? '⭐' : '☆'}</button>` +
-        `<button class="hdr-btn ic" data-noleido title="Dejar sin leer">●</button>` +
-        (arch ? `<button class="hdr-btn ic" data-desarch title="Desarchivar">↩</button>` : `<button class="hdr-btn ic" data-arch title="Archivar">🗑</button>`) +
-        `<button class="hdr-btn ic" data-cerrar title="Cerrar">✕</button></div>`;
+        `<button class="hd-mas" data-mas aria-label="Más opciones"><svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></button></div>`;
     si.innerHTML = hd('') + '<div class="cargando">Cargando…</div>';
     abrirSub();
     let info, r;
@@ -4178,7 +4200,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         if (!ok) escribir = escribir.replace('id="msgEnviar"', 'id="msgEnviar" disabled');
     }
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
-    si.innerHTML = hd(info.nick) + `<div class="cuerpo" id="cuerpo">` +
+    si.innerHTML = hd(info.nombre || info.nick, info.nombre && info.nick ? info.nick : '') + `<div class="cuerpo" id="cuerpo">` +
         compra + `<div id="stockBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}${(u => u && String((u.from || {}).user_id) === uid && !(u.message_date || {}).read ? btnLeido(LEIDO.has(`${cuenta}|${venta}`)) : '')(msgs[msgs.length - 1])}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
@@ -4251,6 +4273,21 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
 
     si.onclick = async e => {
         const t = e.target;
+        { const mn = si.querySelector('.hd-menu'); if (mn && !t.closest('[data-mas]')) mn.remove(); }     // z67: cualquier toque cierra el menú ⋯
+        if (t.closest('[data-mas]')) {
+            const ya = si.querySelector('.hd-menu'); if (ya) { ya.remove(); return; }
+            const cc = convs.leer()[`${cuenta}|${venta}`] || {}, st = esStar(cc), ar = esArchivada(cc);
+            const it = (attr, ic, tx) => `<button ${attr}><span>${ic}</span>${tx}</button>`;
+            si.insertAdjacentHTML('beforeend', `<div class="hd-menu">` +
+                it('data-star', st ? '✓' : '⭐', st ? 'Resuelto (sacar de A seguir)' : 'A seguir (anclar arriba)') +
+                it('data-noleido', '●', 'Dejar sin leer') +
+                (ar ? it('data-desarch', '↩', 'Desarchivar') : it('data-arch', '🗑', 'Archivar')) +
+                it('data-recargar', '↻', 'Actualizar') +
+                it(`data-copiar="${esc(venta)}"`, '📋', 'Copiar nº de venta') +
+                it('data-detalle', 'ⓘ', 'Detalle de la venta') + `</div>`);
+            return;
+        }
+        if (t.closest('[data-detalle]')) return verDetalleVenta(cuenta, venta, info);
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
         const cp = t.closest('[data-copiar]');
@@ -4260,8 +4297,6 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         if (t.closest('[data-star]')) {
             const on = !esStar(convs.leer()[`${cuenta}|${venta}`] || {});
             marcarStar(cuenta, venta, on ? Date.now() : 0);
-            const b = t.closest('[data-star]'); b.textContent = on ? '⭐' : '☆'; b.classList.toggle('star-on', on);
-            b.title = on ? 'Resuelto: sacarla de A seguir' : 'A seguir: anclarla arriba de todo';
             return toast(on ? '⭐ A seguir · queda arriba de todo hasta que toques ✓ Resuelto' : '✓ Resuelto · sale de A seguir');
         }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
@@ -5213,6 +5248,23 @@ function avisoMitad(md, k) {
         document.body.appendChild(o);
     });
 }
+// z67: detalle de la venta (tocar la M/C o el nombre): quién es, usuario, nº de venta y de envío para copiar
+function verDetalleVenta(cuenta, venta, info) {
+    info = info || {}; const c = convs.leer()[`${cuenta}|${venta}`] || {};
+    const sid = String((info.ship && info.ship.id) || '');
+    const fila = (et, val, cop, mono) => val ? `<div class="det-fila"><small>${et}</small><b class="${mono ? 'mono' : ''}">${esc(val)}</b>${cop ? `<button data-cp="${esc(val)}">📋 Copiar</button>` : ''}</div>` : '';
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}" style="width:26px;height:26px;font-size:13px">${esc(cuenta.charAt(0))}</span><b style="font-size:17px">${esc(cuenta)}</b></div>` +
+        fila('Nombre', info.nombre || c.nom || '') + fila('Usuario', info.nick || c.nick || '', true) + fila('Venta', venta, true, true) + fila('Envío', sid, true, true) +
+        (info.fecha ? fila('Compró', cuando(info.fecha)) : '') +
+        `<div class="conf-bt" style="margin-top:12px"><a class="editar" style="display:grid;place-items:center;text-decoration:none" target="_blank" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">↗ Ver en ML</a><button class="si" data-listo>Listo</button></div></div>`;
+    o.onclick = async e => {
+        const cp = e.target.closest('[data-cp]');
+        if (cp) { if (await copiar(cp.dataset.cp)) { toast('✓ Copiado'); cp.textContent = '✓ Copiado'; } return; }
+        if (e.target.closest('[data-listo]') || e.target === o) o.remove();
+    };
+    document.body.appendChild(o);
+}
 // Después de responder una charla que no pide nada para el paquete: ¿"Ignorar mensajes" para quien prepara?
 function preguntarNoImp(sinIA) {
     return new Promise(res => {
@@ -5370,7 +5422,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z66';
+const APP_VER = '2026-12-13z67';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
