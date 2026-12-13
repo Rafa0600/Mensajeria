@@ -46,7 +46,24 @@
         .ic-btn i:empty { display: none; }
         .ic-btn i.cq-n { background: #ff9100; }
         .qf-x { flex: none; width: 38px; height: 38px; border-radius: 10px; border: none; background: var(--surface-2); color: var(--muted-2); font-size: 15px; }
-        #ajustes { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; animation: ajEntra .26s cubic-bezier(.16,1,.3,1); }
+        html #ajSon { z-index: 410; }
+        .aj-flecha { flex: none; color: var(--muted); font-size: 22px; line-height: 1; margin-right: 2px; }
+        .aj-vol { display: flex; gap: 6px; }
+        .aj-vol button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 64px; padding: 8px 2px 8px;
+            border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--muted-2); font: inherit; font-size: 12.5px; font-weight: 600; }
+        .aj-vol .barras { display: flex; align-items: flex-end; gap: 3px; height: 20px; }
+        .aj-vol .barras i { width: 5px; border-radius: 2px; background: currentColor; opacity: .25; }
+        .aj-vol .barras i.si { opacity: 1; }
+        .aj-vol button.on { border-color: var(--yellow); color: var(--yellow); background: rgba(255,230,0,.08); }
+        .aj-nota { color: var(--muted-2); font-size: 13px; line-height: 1.4; }
+        .fil-g { padding: 10px 0 12px; border-top: 1px solid var(--border); }
+        .fil-g:first-child { border-top: none; padding-top: 0; }
+        .fil-g > span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted-2); font-weight: 700; margin-bottom: 8px; }
+        .fil-g .chips { margin: 0; gap: 6px; }
+        .hoja .fil-g .chipf { height: 34px; padding: 0 12px; font-size: 13.5px; }
+        .fil-hd-l { margin-left: auto; height: 32px; padding: 0 12px; border-radius: 16px; border: none; background: none; color: var(--yellow); font: inherit; font-weight: 700; font-size: 14px; }
+        .fil-hd-l:disabled { color: var(--muted); }
+        #ajustes, #ajSon { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; animation: ajEntra .26s cubic-bezier(.16,1,.3,1); }
         @keyframes ajEntra { from { transform: translateX(36px); opacity: 0; } }
         .aj-hd { display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; border-bottom: 1px solid var(--border); }
         .aj-hd b { font-size: 20px; font-weight: 800; letter-spacing: -.4px; }
@@ -1813,18 +1830,31 @@ const SONIDOS = [['celu', '📱 El del celu'], ['s_campanita', '🔔 Campanita']
     ['s_triplebip', '📟 Triple bip'], ['s_arpa', '🎵 Arpa'], ['s_xilofon', '🎶 Xilofón'], ['s_alerta', '🚨 Alerta'], ['s_moneda', '🪙 Moneda']];
 const SON_LS = 'mensajes_sonidos';
 const sonidos = () => { try { return { mensajes: 'celu', preguntas: 'celu', ...JSON.parse(localStorage.getItem(SON_LS) || '{}') }; } catch (e) { return { mensajes: 'celu', preguntas: 'celu' }; } };
-const canalDe = tipo => { const s = sonidos()[tipo]; return SONIDOS.some(x => x[0] === s) && s !== 'celu' ? `${tipo}_${s}` : tipo; };
+// z64: volumen propio por tipo. Android no deja ponerle volumen a un canal → la APK 1.7 trae cada sonido también más
+// bajo (s_arpa_50, _25, _12) y el canal usa ese archivo ("mensajes_s_arpa_25"). En la APK vieja no aparece.
+const VOLS = [['12', 'Muy bajo', 1], ['25', 'Bajo', 2], ['50', 'Medio', 3], ['100', 'Alto', 4]];
+const VOL_LS = 'mensajes_volumen';
+const volumenes = () => { try { return { mensajes: '100', preguntas: '100', ...JSON.parse(localStorage.getItem(VOL_LS) || '{}') }; } catch (e) { return { mensajes: '100', preguntas: '100' }; } };
+let VOL_OK = false, _volP = null;
+const volListo = () => _volP || (_volP = (async () => {
+    try { const A = CAP && CAP.Plugins && CAP.Plugins.Ajustes; if (NATIVO && A && A.tieneVolumen) VOL_OK = !!(await A.tieneVolumen()).si; } catch (e) {}
+})());
+const sufVol = tipo => { const v = volumenes()[tipo]; return VOL_OK && v !== '100' && VOLS.some(x => x[0] === v) ? '_' + v : ''; };
+const nomSonido = s => (SONIDOS.find(x => x[0] === s) || SONIDOS[0])[1].replace(/^\S+\s/, '');
+const canalDe = tipo => { const s = sonidos()[tipo]; return SONIDOS.some(x => x[0] === s) && s !== 'celu' ? `${tipo}_${s}${sufVol(tipo)}` : tipo; };
 const conSonidos = () => !!(NATIVO && CAP.Plugins.Ajustes && CAP.Plugins.Ajustes.sonar);
 async function crearCanal() {
+    await volListo();
     const son = conSonidos() ? sonidos() : { mensajes: 'celu', preguntas: 'celu' };
     await Promise.all(Object.entries(CANALES).map(([tipo, [name, description]]) => {
-        const s = son[tipo], propio = s !== 'celu' && SONIDOS.some(x => x[0] === s);
-        return PN.createChannel({ id: propio ? `${tipo}_${s}` : tipo, name: propio ? `${name} · ${SONIDOS.find(x => x[0] === s)[1].replace(/^\S+\s/, '')}` : name,
-            description, importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600', ...(propio ? { sound: s + '.wav' } : {}) }).catch(() => {});
+        const s = son[tipo], propio = conSonidos() && s !== 'celu' && SONIDOS.some(x => x[0] === s), v = sufVol(tipo);
+        return PN.createChannel({ id: propio ? canalDe(tipo) : tipo,
+            name: propio ? `${name} · ${nomSonido(s)}${v ? ' · ' + VOLS.find(x => '_' + x[0] === v)[1].toLowerCase() : ''}` : name,
+            description, importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600', ...(propio ? { sound: s + v + '.wav' } : {}) }).catch(() => {});
     }));
     // los canales de sonidos que ya no se usan se borran (si no, en Ajustes del celu quedan repetidos)
     if (conSonidos() && PN.listChannels) {
-        const vivos = new Set(Object.keys(CANALES).map(t => son[t] !== 'celu' ? `${t}_${son[t]}` : t));
+        const vivos = new Set(Object.keys(CANALES).map(t => son[t] !== 'celu' ? canalDe(t) : t));
         const l = await PN.listChannels().catch(() => null);
         for (const c of (l && l.channels) || []) if (/^(mensajes|preguntas)(_s_\w+)?$/.test(c.id) && !vivos.has(c.id)) await PN.deleteChannel({ id: c.id }).catch(() => {});
     }
@@ -1836,14 +1866,36 @@ async function avCanalesSync(endpoint) {
 }
 async function avElegirSonido(tipo, s, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
-    oirSonido(s);
+    oirSonido(s, volumenes()[tipo]);
     const son = sonidos(); if (son[tipo] === s) return;            // tocar el ya elegido = escucharlo de nuevo
     son[tipo] = s; try { localStorage.setItem(SON_LS, JSON.stringify(son)); } catch (e) {}
     redibujar();
+    await avAplicar(tipo, pinta);
+}
+async function avElegirVolumen(tipo, v, redibujar) {
+    const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
+    oirSonido(sonidos()[tipo], v);
+    const vol = volumenes(); if (vol[tipo] === v) return;
+    vol[tipo] = v; try { localStorage.setItem(VOL_LS, JSON.stringify(vol)); } catch (e) {}
+    redibujar();
+    await avAplicar(tipo, pinta);
+}
+// el mismo sonido y volumen para el otro tipo
+async function avCopiarSonido(de, redibujar) {
+    const a = de === 'mensajes' ? 'preguntas' : 'mensajes', son = sonidos(), vol = volumenes();
+    son[a] = son[de]; vol[a] = vol[de];
+    try { localStorage.setItem(SON_LS, JSON.stringify(son)); localStorage.setItem(VOL_LS, JSON.stringify(vol)); } catch (e) {}
+    redibujar();
+    await avAplicar(a, t => { AV_MSG = t; });
+    toast(`✓ ${a === 'mensajes' ? 'Mensajes' : 'Preguntas'} suena igual: ${nomSonido(son[a])}`);
+    redibujar();
+}
+async function avAplicar(tipo, pinta) {
     await crearCanal();
     const sub = avModo() !== 'off' ? await avSub() : null;
     if (sub) await avCanalesSync(sub.endpoint);
-    pinta(`🔊 ${tipo === 'mensajes' ? 'Mensajes' : 'Preguntas'}: ${SONIDOS.find(x => x[0] === s)[1]}.` + (sub ? ' Tocá ▶ Probar para oírlo como aviso.' : ''));
+    const s = sonidos()[tipo], v = sufVol(tipo);
+    pinta(`🔊 ${tipo === 'mensajes' ? 'Mensajes' : 'Preguntas'}: ${nomSonido(s)}${v ? ' · ' + VOLS.find(x => '_' + x[0] === v)[1].toLowerCase() : ''}.` + (sub ? ' Tocá ▶ Probar para oírlo como aviso.' : ''));
 }
 // 📱 pantalla de Android de ESE canal (vibración, sonido del celu…) con el plugin propio de la APK (Ajustes);
 // en la APK vieja (sin el plugin) explica dónde está
@@ -1906,9 +1958,9 @@ async function avProbarSonido(canal) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
     const sub = avModo() !== 'off' ? await avSub() : null;
     if (!sub) return pinta('Primero prendé los avisos (⚡ Al instante o cada X min).');
-    // con la app abierta en pantalla Android no muestra ni hace sonar el aviso → el worker lo manda a los 8 s
-    toast('▶ Salí de la app ahora (botón de inicio): en 8 segundos te llega el aviso de ' + canal + '.', 7000);
-    pinta('⏳ Salí de la app ahora: en 8 segundos te llega el aviso de ' + canal + '.');
+    // con la app abierta en pantalla Android no muestra ni hace sonar el aviso → el worker lo manda a los 4 s
+    toast('▶ Salí de la app ahora (botón de inicio): en 4 segundos te llega el aviso de ' + canal + '.', 4000);
+    pinta('⏳ Salí de la app ahora: en 4 segundos te llega el aviso de ' + canal + '.');
     const r = await histPost('/api/push/probar', { endpoint: sub.endpoint, app: 'mensajes', canal }).catch(() => null);
     pinta(r && r.ok ? `▶ Aviso de ${canal} mandado. Si no sonó: revisá que el celu no esté en silencio / No molestar, y el sonido en 🔊.` : '⚠️ No salió el aviso de prueba.');
 }
@@ -2044,19 +2096,26 @@ async function ponerNumerito(n) {
 function abrirFiltros() {
     const o = document.createElement('div');
     o.className = 'conf';
+    // z64: sin "Todas/Todos": cada chip se prende al tocarlo y se apaga al tocarlo de nuevo; Limpiar arriba borra todo
+    const GRUPOS = [['Respuesta', ['resp']], ['Envío', ['tipo']], ['Estado', ['est']], ['Más', ['rec', 'adj', 'camb']]];
+    const CORTO = { prep: '📦 Preparación', imp: '🔁 Cambio sin imprimir', adj1: '📷 Con fotos' };
     const dibujar = () => {
-        const ctas = [['', 'Todas'], ['Mikra', 'Mikra'], ['Chaya', 'Chaya']];
-        o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="flex:1;font-size:17px">Filtrar</b></div><div class="hoja-scroll">` +
-            Object.entries(SECCION === 'mensajes' ? FIL_OPS : {}).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
-                ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
-            `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
+        const msj = SECCION === 'mensajes';
+        const nAct = (msj ? Object.keys(FIL_OPS).filter(g => FIL[g]).length : 0) + (FILTRO ? 1 : 0);
+        const nVis = msj ? $('main').querySelectorAll('.conv').length : 0;
+        const chip = (g, v, t) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${CORTO[g + v] || CORTO[v] || t}</button>`;
+        o.innerHTML = `<div class="conf-in hoja"><div class="conf-hd"><b style="font-size:17px">Filtrar</b>` +
+            `<button class="fil-hd-l" data-limpiar ${nAct ? '' : 'disabled'}>Limpiar${nAct ? ` (${nAct})` : ''}</button></div><div class="hoja-scroll">` +
+            (msj ? GRUPOS.map(([tit, gs]) => `<div class="fil-g"><span>${tit}</span><div class="chips">` +
+                gs.map(g => FIL_OPS[g][1].filter(([v]) => v).map(([v, t]) => chip(g, v, t)).join('')).join('') + `</div></div>`).join('') : '') +
+            `<div class="fil-g"><span>Cuenta</span><div class="chips">` + ['Mikra', 'Chaya'].map(v => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${v}</button>`).join('') + `</div></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
-            `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
+            `</div><div class="conf-bt"><button class="si" data-listo>${msj && nAct ? `Ver ${nVis} conversaci${nVis === 1 ? 'ón' : 'ones'}` : 'Listo'}</button></div></div>`;
     };
     dibujar();
     o.onclick = e => {
         const ch = e.target.closest('[data-g]');
-        if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
+        if (ch) { const g = ch.dataset.g; FIL[g] = FIL[g] === ch.dataset.v ? '' : ch.dataset.v; guardarFil(); pintar(); dibujar(); return; }
         const am = e.target.closest('[data-avmodo]');
         if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
         const sn = e.target.closest('[data-son]');
@@ -2077,11 +2136,11 @@ function abrirFiltros() {
         const tm = e.target.closest('[data-tema]');
         if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
         const ct = e.target.closest('[data-cta]');
-        if (ct) { FILTRO = ct.dataset.cta; dibujar(); pintar(); return; }
+        if (ct) { FILTRO = FILTRO === ct.dataset.cta ? '' : ct.dataset.cta; pintar(); dibujar(); return; }
         if (e.target.closest('[data-cq]')) { o.remove(); return verCq(); }
         if (e.target.closest('[data-tuto]')) { o.remove(); return verTutorial(true); }
         if (e.target.closest('[data-respondidas]')) { o.remove(); return verRespondidas(); }
-        if (e.target.closest('[data-limpiar]')) { Object.keys(FIL_OPS).forEach(g => FIL[g] = ''); FILTRO = ''; guardarFil(); dibujar(); pintar(); return; }
+        if (e.target.closest('[data-limpiar]')) { Object.keys(FIL_OPS).forEach(g => FIL[g] = ''); FILTRO = ''; guardarFil(); pintar(); dibujar(); return; }
         if (e.target.closest('[data-listo]') || e.target === o) o.remove();
     };
     document.body.appendChild(o);
@@ -2091,11 +2150,52 @@ function abrirFiltros() {
 // Los sonidos se ESCUCHAN al tocarlos por el parlante (archivo publicado junto a la página), aunque el celu esté
 // en silencio para avisos; si no se puede, con el plugin de la APK.
 let SON_AUDIO = null;
-function oirSonido(s) {
+function oirSonido(s, vol = '100') {
     try { if (SON_AUDIO) { SON_AUDIO.pause(); SON_AUDIO = null; } } catch (e) {}
-    const nativo = () => { const A = CAP && CAP.Plugins && CAP.Plugins.Ajustes; if (A && A.sonar) A.sonar({ sonido: s }).catch(() => {}); };
+    const nativo = () => { const A = CAP && CAP.Plugins && CAP.Plugins.Ajustes; if (A && A.sonar) A.sonar({ sonido: VOL_OK && vol !== '100' && s !== 'celu' ? s + '_' + vol : s }).catch(() => {}); };
     if (!/^s_[a-z0-9]+$/.test(s)) return nativo();              // "El del celu": solo lo sabe Android
-    try { SON_AUDIO = new Audio('sonidos/' + s + '.wav'); SON_AUDIO.play().catch(nativo); } catch (e) { nativo(); }
+    try { SON_AUDIO = new Audio('sonidos/' + s + '.wav'); SON_AUDIO.volume = Math.min(1, (+vol || 100) / 100); SON_AUDIO.play().catch(nativo); } catch (e) { nativo(); }
+}
+// z64: pantalla de UN sonido (mensajes o preguntas): volumen arriba, la lista para escucharlos y elegir, probar
+let AJ_REDIBUJAR = null;
+function abrirSonidos(tipo) {
+    if ($('ajSon')) return;
+    const o = document.createElement('div'); o.id = 'ajSon';
+    const otro = tipo === 'mensajes' ? 'preguntas' : 'mensajes', nom = tipo === 'mensajes' ? 'mensajes' : 'preguntas';
+    const fila = (attrs, ic, tit, sub, der = '', cls = '') => `<button class="aj-fila ${cls}" ${attrs}><span class="aj-ic">${ic}</span>` +
+        `<span class="aj-tx"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ''}</span>${der}</button>`;
+    const dibujar = () => {
+        const sc = o.querySelector('.aj-body'), y = sc ? sc.scrollTop : 0, s = sonidos()[tipo], v = volumenes()[tipo];
+        o.innerHTML = `<div class="aj-hd"><button class="ic-btn" data-atras aria-label="Atrás"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><b>Sonido de ${nom}</b></div><div class="aj-body">` +
+            `<div class="aj-sec">Volumen</div><div class="aj-card aj-pad">` +
+            (s === 'celu' ? `<div class="aj-nota">📱 "El del celu" suena con el volumen de avisos del celu. Para elegir el volumen, elegí uno de los sonidos de abajo.</div>`
+                : !VOL_OK ? `<div class="aj-nota">Para elegir el volumen de cada aviso instalá la <b>APK 1.7</b> (o más nueva).</div>`
+                : `<div class="aj-vol">` + VOLS.map(([k, t, n]) => `<button class="${v === k ? 'on' : ''}" data-vol="${k}"><span class="barras">` +
+                    [1, 2, 3, 4].map(i => `<i class="${i <= n ? 'si' : ''}" style="height:${5 + i * 3.5}px"></i>`).join('') + `</span>${t}</button>`).join('') + `</div>` +
+                  `<div class="aj-nota" style="margin-top:10px">Solo baja este aviso. El volumen general de avisos sigue siendo el del celu.</div>`) +
+            `</div>` +
+            `<div class="aj-sec">Sonido <span>· tocá para escuchar</span></div><div class="aj-card">` +
+            SONIDOS.map(([k, t]) => fila(`data-son="${k}"`, t.split(' ')[0], t.replace(/^\S+\s/, ''), '',
+                `<span class="aj-play">▶</span><span class="aj-chk">${s === k ? '✓' : ''}</span>`, s === k ? 'on' : '')).join('') + `</div>` +
+            `<div class="aj-sec">Más</div><div class="aj-card">` +
+            fila(`data-probar="${tipo}"`, '▶', `Probar un aviso de ${tipo === 'mensajes' ? 'mensaje' : 'pregunta'}`, 'Tocá y salí de la app: llega en 4 segundos') +
+            fila('data-copiar', '⇄', `Usar el mismo para ${otro}`, `Ahora ${otro}: ${nomSonido(sonidos()[otro])}${sonidos()[otro] !== 'celu' && VOL_OK ? ' · ' + VOLS.find(x => x[0] === volumenes()[otro])[1].toLowerCase() : ''}`) +
+            `</div><div class="av-msg" id="avMsg" style="margin:12px 4px 0">${esc(AV_MSG)}</div></div>`;
+        const nb = o.querySelector('.aj-body'); if (nb) nb.scrollTop = y;
+    };
+    dibujar();
+    o.onclick = e => {
+        if (e.target.closest('[data-atras]')) return history.back();
+        const vb = e.target.closest('[data-vol]');
+        if (vb) { avElegirVolumen(tipo, vb.dataset.vol, dibujar); return; }
+        const sn = e.target.closest('[data-son]');
+        if (sn) { o.querySelectorAll('.sonando').forEach(x => x.classList.remove('sonando')); sn.classList.add('sonando'); avElegirSonido(tipo, sn.dataset.son, dibujar); return; }
+        const pr = e.target.closest('[data-probar]');
+        if (pr) { avProbarSonido(pr.dataset.probar); return; }
+        if (e.target.closest('[data-copiar]')) { avCopiarSonido(tipo, dibujar); return; }
+    };
+    document.body.appendChild(o);
+    history.pushState({ ajson: true }, '');
 }
 function abrirAjustes() {
     if ($('ajustes')) return;
@@ -2112,13 +2212,12 @@ function abrirAjustes() {
             [['m', '💬 Mensajes'], ['p', '❓ Preguntas']].map(([v, t]) => `<button class="chipf ${avTipos().includes(v) ? 'on' : ''}" data-avtipo="${v}">${t}</button>`).join('') + `</div></div>` +
             `<div class="aj-sec">🌙 No molestar de noche</div><div class="aj-card aj-pad"><div class="chips">` +
             AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div></div>` +
-            (conSonidos() ? Object.entries(CANALES).map(([tipo, [nom]]) => `<div class="aj-sec">🔊 Sonido de ${nom.replace(/^\S+\s/, '').toLowerCase()} <span>· tocá para escuchar</span></div><div class="aj-card">` +
-                SONIDOS.map(([v, t]) => fila(`data-son="${tipo}|${v}"`, t.split(' ')[0], t.replace(/^\S+\s/, ''), '',
-                    `<span class="aj-play">▶</span><span class="aj-chk">${son[tipo] === v ? '✓' : ''}</span>`, son[tipo] === v ? 'on' : '')).join('') + `</div>`).join('') : '') +
-            (NATIVO ? `<div class="aj-sec">▶ Probar cómo llega</div><div class="aj-card">` +
-                (conSonidos() ? '' : fila('data-sonido="mensajes"', '🔊', 'Sonido de mensajes', 'En los ajustes de Android') + fila('data-sonido="preguntas"', '🔊', 'Sonido de preguntas', 'En los ajustes de Android')) +
-                fila('data-probar="mensajes"', '💬', 'Probar un aviso de mensaje', 'Tocá y salí de la app: llega en 8 segundos') +
-                fila('data-probar="preguntas"', '❓', 'Probar un aviso de pregunta', 'Tocá y salí de la app: llega en 8 segundos') +
+            (NATIVO ? `<div class="aj-sec">🔊 Sonidos</div><div class="aj-card">` +
+                (conSonidos() ? Object.keys(CANALES).map(tipo => fila(`data-abrirson="${tipo}"`, tipo === 'mensajes' ? '💬' : '❓', `Sonido de ${tipo}`,
+                        nomSonido(son[tipo]) + (son[tipo] !== 'celu' && VOL_OK ? ' · volumen ' + VOLS.find(x => x[0] === volumenes()[tipo])[1].toLowerCase() : ''), '<span class="aj-flecha">›</span>')).join('')
+                    : fila('data-sonido="mensajes"', '🔊', 'Sonido de mensajes', 'En los ajustes de Android') + fila('data-sonido="preguntas"', '🔊', 'Sonido de preguntas', 'En los ajustes de Android')) +
+                fila('data-probar="mensajes"', '▶', 'Probar un aviso de mensaje', 'Tocá y salí de la app: llega en 4 segundos') +
+                fila('data-probar="preguntas"', '▶', 'Probar un aviso de pregunta', 'Tocá y salí de la app: llega en 4 segundos') +
                 fila('data-sistema', '📱', 'Avisos en los ajustes del celu', 'Sonido, emergente, pantalla bloqueada') + `</div>` : '') +
             `<div class="aj-sec">🎨 Apariencia</div><div class="aj-card">` +
             [['oscuro', '🌙', 'Modo nocturno'], ['claro', '☀️', 'Modo diurno']].map(([v, ic, t]) => fila(`data-tema="${v}"`, ic, t, '', `<span class="aj-chk">${temaActual() === v ? '✓' : ''}</span>`, temaActual() === v ? 'on' : '')).join('') + `</div>` +
@@ -2128,17 +2227,14 @@ function abrirAjustes() {
             `<div class="aj-ver">Mensajería · ${esc(APP_VER)}${NATIVO ? ' · APK' : ''}</div></div>`;
         const nb = o.querySelector('.aj-body'); if (nb) nb.scrollTop = y;
     };
-    dibujar();
+    dibujar(); AJ_REDIBUJAR = dibujar;
+    if (NATIVO) volListo().then(() => { if (o.isConnected) dibujar(); });
     o.onclick = e => {
         if (e.target.closest('[data-atras]')) return history.back();
         const am = e.target.closest('[data-avmodo]');
         if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
-        const sn = e.target.closest('[data-son]');
-        if (sn) {
-            const [tipo, v] = sn.dataset.son.split('|');
-            o.querySelectorAll('.sonando').forEach(x => x.classList.remove('sonando')); sn.classList.add('sonando');
-            avElegirSonido(tipo, v, dibujar); return;
-        }
+        const as = e.target.closest('[data-abrirson]');
+        if (as) { abrirSonidos(as.dataset.abrirson); return; }
         const so = e.target.closest('[data-sonido]');
         if (so) { avSonido(so.dataset.sonido); return; }
         const pr = e.target.closest('[data-probar]');
@@ -5119,6 +5215,7 @@ function abrirSub() { CIERRE_TOK++; $('sub').classList.remove('cierra'); $('sub'
 new MutationObserver(() => { const s = $('sub'); if (s.classList.contains('open') && !s.classList.contains('cierra')) document.body.style.overflow = 'hidden'; })
     .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('popstate', () => {
+    if ($('ajSon')) { $('ajSon').remove(); try { if (SON_AUDIO) SON_AUDIO.pause(); } catch (e) {} if ($('ajustes') && AJ_REDIBUJAR) AJ_REDIBUJAR(); return; }   // z64
     if ($('ajustes')) { $('ajustes').remove(); try { if (SON_AUDIO) SON_AUDIO.pause(); } catch (e) {} return; }      // z63
     // z52: con un cartel encima (cambio, confirmar, foto grande…), "atrás" cierra el cartel y la charla queda
     const fg = document.querySelector('.fg'), cf = [...document.querySelectorAll('.conf')].pop();
@@ -5208,7 +5305,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z63';
+const APP_VER = '2026-12-13z64';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
