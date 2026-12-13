@@ -1710,16 +1710,49 @@ async function fcmPermiso(pedir) {
     if (p.receive !== 'granted' && pedir) p = await PN.requestPermissions().catch(() => ({}));
     return p.receive === 'granted';
 }
-// el canal "mensajes" de Android: ahí el usuario elige sonido, vibración, etc. (se crea una vez; recrearlo no pisa lo elegido)
-const crearCanal = () => PN.createChannel({ id: 'mensajes', name: 'Mensajes y preguntas', description: 'Mensajes sin leer y preguntas nuevas de Mikra y Chaya',
-    importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {});
-// z56: 🔊 abre la pantalla de Android de ESE canal (sonido, vibración…) con el plugin propio de la APK (Ajustes);
+// z56: dos canales de Android, "mensajes" y "preguntas": cada uno con SU sonido/vibración (los elige el usuario en la
+// pantalla del canal). Se crean una vez; volver a crearlos solo actualiza el nombre, no pisa lo que se eligió.
+const CANALES = { mensajes: ['💬 Mensajes', 'Mensajes sin leer de Mikra y Chaya'], preguntas: ['❓ Preguntas', 'Preguntas nuevas de Mikra y Chaya'] };
+const crearCanal = () => Promise.all(Object.entries(CANALES).map(([id, [name, description]]) => PN.createChannel({ id, name, description,
+    importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {})));
+// 🔊 abre la pantalla de Android de ESE canal (sonido, vibración…) con el plugin propio de la APK (Ajustes);
 // en la APK vieja (sin el plugin) explica dónde está
-async function avSonido() {
+async function avSonido(canal) {
     await crearCanal();
     const A = CAP.Plugins.Ajustes;
-    if (A && A.abrirCanal) { try { await A.abrirCanal({ canal: 'mensajes' }); return; } catch (e) {} }
-    toast('🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "Mensajes y preguntas" → Sonido', 10000);
+    if (A && A.abrirCanal) { try { await A.abrirCanal({ canal }); return; } catch (e) {} }
+    toast(`🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "${CANALES[canal][0]}" → Sonido`, 10000);
+}
+// De qué avisar ('mp' los dos · 'm' solo mensajes · 'p' solo preguntas) y "no molestar" de noche ('22-08' o ''):
+// por equipo, se guardan acá y en mikra-historial (el que decide si manda)
+const AV_TIPOS_LS = 'mensajes_avisos_tipos', AV_SIL_LS = 'mensajes_avisos_silencio';
+const avTipos = () => { try { return localStorage.getItem(AV_TIPOS_LS) || 'mp'; } catch (e) { return 'mp'; } };
+const avSilencio = () => { try { return localStorage.getItem(AV_SIL_LS) || ''; } catch (e) { return ''; } };
+const AV_SILENCIOS = [['', 'Nunca'], ['22-08', '22 a 8 h'], ['23-08', '23 a 8 h'], ['00-08', '0 a 8 h']];
+async function avPreferencias(cambio, redibujar) {
+    const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
+    const antes = { tipos: avTipos(), silencio: avSilencio() };
+    try {
+        if (cambio.tipos != null) localStorage.setItem(AV_TIPOS_LS, cambio.tipos);
+        if (cambio.silencio != null) localStorage.setItem(AV_SIL_LS, cambio.silencio);
+        const sub = avModo() !== 'off' ? await avSub() : null;
+        if (sub) { const r = await histPost('/api/push/preferencias', { endpoint: sub.endpoint, ...cambio }); if (!r.ok) throw new Error(r.error || 'no se pudo guardar'); }
+        const t = avTipos(), s = avSilencio();
+        pinta(cambio.silencio != null ? (s ? `🌙 De ${s.slice(0, 2)} a ${s.slice(3)} h no te aviso; a la mañana te llega todo junto.` : '🌙 Te aviso a cualquier hora.')
+            : `✓ Te aviso de ${t === 'mp' ? 'mensajes y preguntas' : t === 'm' ? 'mensajes (preguntas no)' : 'preguntas (mensajes no)'}.`);
+    } catch (e) {
+        localStorage.setItem(AV_TIPOS_LS, antes.tipos); localStorage.setItem(AV_SIL_LS, antes.silencio);
+        pinta('⚠️ ' + (e.message || e));
+    }
+    redibujar();
+}
+async function avProbarSonido(canal) {
+    const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
+    const sub = avModo() !== 'off' ? await avSub() : null;
+    if (!sub) return pinta('Primero prendé los avisos (⚡ Al instante o cada X min).');
+    pinta('Mandando el aviso de prueba…');
+    const r = await histPost('/api/push/probar', { endpoint: sub.endpoint, app: 'mensajes', canal }).catch(() => null);
+    pinta(r && r.ok ? `▶ Te mandé un aviso de ${canal}: así va a sonar.` : '⚠️ No salió el aviso de prueba.');
 }
 let _fcmP = null;
 function fcmToken() {           // registra en Firebase → token de este celu (Android lo puede renovar: se pide al abrir)
@@ -1772,13 +1805,13 @@ async function avCambiar(modo, redibujar) {
                 redibujar(); return;
             }
             pinta('Pidiendo permiso…');
-            if (!(await fcmPermiso(true))) throw new Error('No se dio el permiso de avisos: habilitalo en Ajustes → Apps → Mensajes APK → Notificaciones.');
+            if (!(await fcmPermiso(true))) throw new Error('No se dio el permiso de avisos: habilitalo en Ajustes → Apps → Mensajería → Notificaciones.');
             pinta('Anotando este celu en Firebase…');
             const tk = await fcmToken();
             if (!tk) throw new Error('Firebase no dio el número de este celu.');
             FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {}
             const j = fcmSub(tk).toJSON();
-            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo, nombre: avNombre() });
+            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo, nombre: avNombre(), tipos: avTipos(), silencio: avSilencio() });
             if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
             localStorage.setItem(AV_LS, modo);
             const c = await histPost('/api/push/probar', { endpoint: j.endpoint, app: 'mensajes', modo }).catch(() => null);
@@ -1804,7 +1837,7 @@ async function avCambiar(modo, redibujar) {
         if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uDec(VAPID_PUBLIC) });
         const j = sub.toJSON();
         pinta('Anotando este equipo…');
-        const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, app: 'mensajes', modo, nombre: avNombre() });
+        const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, app: 'mensajes', modo, nombre: avNombre(), tipos: avTipos(), silencio: avSilencio() });
         if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
         localStorage.setItem(AV_LS, modo);
         const c = await histPost('/api/push/probar', { endpoint: j.endpoint, app: 'mensajes', modo }).catch(() => null);
@@ -1820,7 +1853,7 @@ async function avRevisar() {
         const tk = await fcmToken().catch(() => '');
         if (tk && tk !== FCM_TK) {
             const viejo = FCM_TK, j = fcmSub(tk).toJSON();
-            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo: avModo(), nombre: avNombre() }).catch(() => null);
+            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo: avModo(), nombre: avNombre(), tipos: avTipos(), silencio: avSilencio() }).catch(() => null);
             if (r && r.ok) { FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {} if (viejo) histPost('/api/push/borrar', { endpoint: 'fcm:' + viejo }).catch(() => {}); }
         }
         return;
@@ -1863,7 +1896,13 @@ function abrirFiltros() {
             `<h6>🔔 Avisos en este equipo</h6><div class="chips">` +
             AV_MODOS.map(([v, t]) => `<button class="chipf ${avModo() === v ? 'on' : ''}" data-avmodo="${v}">${t}</button>`).join('') + `</div>` +
             `<div class="av-msg" id="avMsg">${esc(AV_MSG)}</div>` +
-            (NATIVO ? `<div class="bt-extra" style="margin-bottom:8px"><button data-sonido>🔊 Elegir el sonido del aviso</button></div>` : '') +
+            `<h6>¿De qué avisar?</h6><div class="chips">` +
+            [['m', '💬 Mensajes'], ['p', '❓ Preguntas']].map(([v, t]) => `<button class="chipf ${avTipos().includes(v) ? 'on' : ''}" data-avtipo="${v}">${t}</button>`).join('') + `</div>` +
+            `<h6>🌙 No molestar de noche</h6><div class="chips">` +
+            AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div>` +
+            (NATIVO ? `<h6>🔊 Sonido de cada aviso</h6>` +
+                `<div class="bt-extra" style="margin-bottom:6px"><button data-sonido="mensajes">🔊 Mensajes</button><button data-sonido="preguntas">🔊 Preguntas</button></div>` +
+                `<div class="bt-extra" style="margin-bottom:8px"><button data-probar="mensajes">▶ Probar mensaje</button><button data-probar="preguntas">▶ Probar pregunta</button></div>` : '') +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
@@ -1874,7 +1913,19 @@ function abrirFiltros() {
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
         const am = e.target.closest('[data-avmodo]');
         if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
-        if (e.target.closest('[data-sonido]')) { avSonido(); return; }
+        const so = e.target.closest('[data-sonido]');
+        if (so) { avSonido(so.dataset.sonido); return; }
+        const pr = e.target.closest('[data-probar]');
+        if (pr) { avProbarSonido(pr.dataset.probar); return; }
+        const tp = e.target.closest('[data-avtipo]');
+        if (tp) {
+            const v = tp.dataset.avtipo, t = avTipos();
+            const nuevo = t.includes(v) ? t.replace(v, '') : (v === 'm' ? 'm' + t : t + 'p');
+            if (!nuevo) { AV_MSG = 'Dejá al menos uno prendido. Para no recibir nada, elegí 🔕 Apagado.'; dibujar(); return; }
+            avPreferencias({ tipos: nuevo === 'pm' ? 'mp' : nuevo }, dibujar); return;
+        }
+        const sl = e.target.closest('[data-avsil]');
+        if (sl) { avPreferencias({ silencio: sl.dataset.avsil }, dibujar); return; }
         const tm = e.target.closest('[data-tema]');
         if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
         const ct = e.target.closest('[data-cta]');
@@ -4882,7 +4933,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z56';
+const APP_VER = '2026-12-13z57';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -4991,6 +5042,7 @@ if (NATIVO) {
     PN.addListener('pushNotificationReceived', () => { try { cargarMensajes(false); pregDeFondo(); } catch (er) {} });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') PN.removeAllDeliveredNotifications().catch(() => {}); });
     PN.removeAllDeliveredNotifications().catch(() => {});
+    crearCanal();          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso
 }
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
 function limpiarAvisos() {
