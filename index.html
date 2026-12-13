@@ -32,6 +32,43 @@
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border); padding: calc(10px + env(safe-area-inset-top)) 12px 0; }
         .hdr-top, .filtros, .tabs { max-width: 680px; margin-left: auto; margin-right: auto; }
+        .hdr { transition: transform .25s ease; }
+        .hdr.esc { transform: translateY(-100%); }
+        .hdr .hdr-top { min-height: 44px; margin-bottom: 4px; gap: 2px; }
+        .hdr #hdrTit { font-size: 22px; font-weight: 800; letter-spacing: -.5px; flex: 1; }
+        .ic-btn { position: relative; width: 42px; height: 42px; border: none; background: none; color: var(--text); border-radius: 50%;
+            display: grid; place-items: center; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .ic-btn:active { background: var(--surface-2); }
+        .ic-btn svg { width: 24px; height: 24px; fill: currentColor; }
+        .ic-btn.on { color: var(--yellow); }
+        .ic-btn i { position: absolute; top: 3px; right: 0; font-style: normal; font-family: 'Space Mono', monospace; font-size: 10px; font-weight: 700;
+            background: var(--yellow); color: #000; border-radius: 9px; padding: 0 5px; line-height: 16px; }
+        .ic-btn i:empty { display: none; }
+        .ic-btn i.cq-n { background: #ff9100; }
+        .qf-x { flex: none; width: 38px; height: 38px; border-radius: 10px; border: none; background: var(--surface-2); color: var(--muted-2); font-size: 15px; }
+        #ajustes { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; animation: ajEntra .26s cubic-bezier(.16,1,.3,1); }
+        @keyframes ajEntra { from { transform: translateX(36px); opacity: 0; } }
+        .aj-hd { display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; border-bottom: 1px solid var(--border); }
+        .aj-hd b { font-size: 20px; font-weight: 800; letter-spacing: -.4px; }
+        .aj-body { flex: 1; overflow-y: auto; width: 100%; max-width: 680px; margin: 0 auto; padding: 4px 14px calc(28px + env(safe-area-inset-bottom)); }
+        .aj-sec { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--muted-2); margin: 20px 4px 8px; }
+        .aj-sec span { text-transform: none; font-weight: 400; letter-spacing: 0; }
+        .aj-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+        .aj-pad { padding: 12px; } .aj-pad .chips { margin: 0; } .aj-pad .av-msg { margin: 10px 2px 0; }
+        .aj-pad .chipf { height: 36px; padding: 0 14px; font-size: 14px; }
+        .aj-fila { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 10px 14px; background: none; border: none;
+            border-top: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .aj-fila:first-child { border-top: none; }
+        .aj-fila:active { background: var(--surface-2); }
+        .aj-ic { width: 28px; text-align: center; font-size: 19px; flex: none; }
+        .aj-tx { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+        .aj-tx b { font-weight: 600; font-size: 15px; }
+        .aj-tx small { color: var(--muted-2); font-size: 12.5px; margin-top: 2px; }
+        .aj-fila.on .aj-tx b { color: var(--yellow); }
+        .aj-chk { flex: none; width: 22px; text-align: center; color: var(--yellow); font-weight: 800; font-size: 18px; }
+        .aj-fila .aj-play { flex: none; color: var(--muted-2); font-size: 13px; }
+        .aj-fila.sonando .aj-play { color: var(--yellow); }
+        .aj-ver { text-align: center; color: var(--muted); font-size: 12px; margin: 24px 0 4px; }
         #avBan { max-width: 680px; margin: 8px auto 8px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px;
             background: rgba(255,77,94,.14); border: 1px solid var(--red); font-size: 13.5px; }
         #avBan span { flex: 1; } #avBan button { border: none; border-radius: 10px; height: 34px; padding: 0 12px; font: inherit; font-weight: 700; cursor: pointer; }
@@ -122,16 +159,21 @@
         .fil.on.Mikra { background: var(--mikra); border-color: var(--mikra); color: #fff; }
         .fil.on.Chaya { background: var(--chaya); border-color: var(--chaya); color: #fff; }
         /* Mensajes / Preguntas: barra fija abajo, como las apps */
-        .secc { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; gap: 8px; justify-content: center;
-            padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: rgba(8,8,16,.96);
+        /* z63: barra de abajo como las apps (pestañas con ícono, no botones) */
+        .secc { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: flex; justify-content: center;
+            padding: 0 0 env(safe-area-inset-bottom); background: rgba(8,8,16,.97);
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--border); }
-        .secc .sec { max-width: 330px; }
-        .sec { flex: 1; height: 48px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2);
-            color: var(--muted-2); font-weight: 700; font-size: 14.5px; position: relative; }
-        .sec.on { background: var(--surface-3); color: var(--text); border-color: var(--yellow); }
-        .sec i { font-style: normal; font-family: 'Space Mono', monospace; font-size: 11px; background: var(--red); color: #fff;
-            border-radius: 20px; padding: 1px 6px; margin-left: 5px; }
+        .sec { flex: 1; max-width: 340px; height: 62px; border: none; background: none; color: var(--muted-2); font: inherit; font-size: 12.5px;
+            font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; position: relative;
+            cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .sec .sec-ic { position: relative; display: grid; place-items: center; width: 62px; height: 30px; border-radius: 16px; transition: background .2s, color .2s; }
+        .sec svg { width: 23px; height: 23px; fill: currentColor; }
+        .sec.on { color: var(--text); }
+        .sec.on .sec-ic { background: rgba(255,230,0,.16); color: var(--yellow); }
+        .sec i { position: absolute; top: -4px; left: 36px; font-style: normal; font-family: 'Space Mono', monospace; font-size: 10.5px; background: var(--red); color: #fff;
+            border-radius: 20px; padding: 0 5px; line-height: 17px; min-width: 17px; text-align: center; }
         .sec i:empty { display: none; }
+        html.claro .sec.on .sec-ic { background: rgba(201,164,0,.16); }
         .tabs { display: flex; gap: 4px; }
         .tabs.oculto { display: none; }
         .hdr.sin-tabs { padding-bottom: 10px; }
@@ -743,8 +785,14 @@
 <body>
 <header class="hdr">
     <div id="ptr"><span id="btnRef">↻</span></div>
-    <div class="qf" id="qfBox"><input id="qf" type="search" placeholder="🔎 Buscar nombre, venta o artículo" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <button class="btn-fil" id="btnFil">⚙ Filtrar<i id="nFil"></i><i id="nCq" class="cq-n"></i></button></div>
+    <div class="hdr-top">
+        <h1 id="hdrTit">Mensajes</h1>
+        <button class="ic-btn" id="btnBus" aria-label="Buscar"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
+        <button class="ic-btn" id="btnFil" aria-label="Filtrar"><svg viewBox="0 0 24 24"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg><i id="nFil"></i></button>
+        <button class="ic-btn" id="btnAj" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg><i id="nCq" class="cq-n"></i></button>
+    </div>
+    <div class="qf oculto" id="qfBox"><input id="qf" type="search" placeholder="Buscar nombre, venta o artículo" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="qf-x" id="qfX" aria-label="Cerrar búsqueda">✕</button></div>
     <nav class="tabs" id="tabs">
         <button class="tab on" data-t="sinleer">Sin leer<i id="nSin"></i></button>
         <button class="tab" data-t="recientes">Recientes</button>
@@ -752,8 +800,8 @@
 </header>
 <main id="main"></main>
 <nav class="secc">
-    <button class="sec on" data-s="mensajes">💬 Mensajes<i id="nSecMsg"></i></button>
-    <button class="sec" data-s="preguntas">❓ Preguntas<i id="nSecPreg"></i></button>
+    <button class="sec on" data-s="mensajes"><span class="sec-ic"><svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"/></svg><i id="nSecMsg"></i></span><span>Mensajes</span></button>
+    <button class="sec" data-s="preguntas"><span class="sec-ic"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg><i id="nSecPreg"></i></span><span>Preguntas</span></button>
 </nav>
 <div class="sub" id="sub"><div class="sub-in" id="subIn"></div></div>
 
@@ -1788,7 +1836,7 @@ async function avCanalesSync(endpoint) {
 }
 async function avElegirSonido(tipo, s, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
-    CAP.Plugins.Ajustes.sonar({ sonido: s }).catch(() => {});
+    oirSonido(s);
     const son = sonidos(); if (son[tipo] === s) return;            // tocar el ya elegido = escucharlo de nuevo
     son[tipo] = s; try { localStorage.setItem(SON_LS, JSON.stringify(son)); } catch (e) {}
     redibujar();
@@ -2002,21 +2050,6 @@ function abrirFiltros() {
             Object.entries(SECCION === 'mensajes' ? FIL_OPS : {}).map(([g, [tit, ops]]) => `<h6>${tit}</h6><div class="chips">` +
                 ops.map(([v, t]) => `<button class="chipf ${FIL[g] === v ? 'on' : ''}" data-g="${g}" data-v="${v}">${t}</button>`).join('') + `</div>`).join('') +
             `<h6>Cuenta</h6><div class="chips">` + ctas.map(([v, t]) => `<button class="chipf ${FILTRO === v ? 'on' : ''}" data-cta="${v}">${t}</button>`).join('') + `</div>` +
-            `<h6>Ajustes · Apariencia</h6><div class="chips">` +
-            [['oscuro', '🌙 Modo nocturno'], ['claro', '☀️ Modo diurno']].map(([v, t]) => `<button class="chipf ${temaActual() === v ? 'on' : ''}" data-tema="${v}">${t}</button>`).join('') + `</div>` +
-            `<h6>🔔 Avisos en este equipo</h6><div class="chips">` +
-            AV_MODOS.map(([v, t]) => `<button class="chipf ${avModo() === v ? 'on' : ''}" data-avmodo="${v}">${t}</button>`).join('') + `</div>` +
-            `<div class="av-msg" id="avMsg">${esc(AV_MSG)}</div>` +
-            `<h6>¿De qué avisar?</h6><div class="chips">` +
-            [['m', '💬 Mensajes'], ['p', '❓ Preguntas']].map(([v, t]) => `<button class="chipf ${avTipos().includes(v) ? 'on' : ''}" data-avtipo="${v}">${t}</button>`).join('') + `</div>` +
-            `<h6>🌙 No molestar de noche</h6><div class="chips">` +
-            AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div>` +
-            (conSonidos() ? Object.entries(CANALES).map(([tipo, [nom]]) => `<h6>🔊 Sonido de ${nom.replace(/^\S+\s/, '').toLowerCase()} <span style="font-weight:400;text-transform:none">(tocá para escuchar)</span></h6><div class="chips">` +
-                SONIDOS.map(([v, t]) => `<button class="chipf ${sonidos()[tipo] === v ? 'on' : ''}" data-son="${tipo}|${v}">${t}</button>`).join('') + `</div>`).join('') : '') +
-            (NATIVO ? (conSonidos() ? `<h6>▶ Probar cómo llega el aviso</h6>` : `<h6>🔊 Sonido de cada aviso</h6><div class="av-msg">Para elegir entre varios sonidos escuchándolos, instalá la APK 1.5.</div>` +
-                `<div class="bt-extra" style="margin-bottom:6px"><button data-sonido="mensajes">🔊 Mensajes</button><button data-sonido="preguntas">🔊 Preguntas</button></div>`) +
-                `<div class="bt-extra" style="margin-bottom:8px"><button data-probar="mensajes">▶ Probar mensaje</button><button data-probar="preguntas">▶ Probar pregunta</button></div>` : '') +
-            `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
     };
@@ -2052,6 +2085,81 @@ function abrirFiltros() {
         if (e.target.closest('[data-listo]') || e.target === o) o.remove();
     };
     document.body.appendChild(o);
+}
+
+// ── ⚙ Ajustes (z63): pantalla aparte, como las apps: avisos, sonidos, probar, apariencia, ayuda ──────────
+// Los sonidos se ESCUCHAN al tocarlos por el parlante (archivo publicado junto a la página), aunque el celu esté
+// en silencio para avisos; si no se puede, con el plugin de la APK.
+let SON_AUDIO = null;
+function oirSonido(s) {
+    try { if (SON_AUDIO) { SON_AUDIO.pause(); SON_AUDIO = null; } } catch (e) {}
+    const nativo = () => { const A = CAP && CAP.Plugins && CAP.Plugins.Ajustes; if (A && A.sonar) A.sonar({ sonido: s }).catch(() => {}); };
+    if (!/^s_[a-z0-9]+$/.test(s)) return nativo();              // "El del celu": solo lo sabe Android
+    try { SON_AUDIO = new Audio('sonidos/' + s + '.wav'); SON_AUDIO.play().catch(nativo); } catch (e) { nativo(); }
+}
+function abrirAjustes() {
+    if ($('ajustes')) return;
+    const o = document.createElement('div'); o.id = 'ajustes';
+    const fila = (attrs, ic, tit, sub, der = '', cls = '') => `<button class="aj-fila ${cls}" ${attrs}><span class="aj-ic">${ic}</span>` +
+        `<span class="aj-tx"><b>${tit}</b>${sub ? `<small>${sub}</small>` : ''}</span>${der}</button>`;
+    const dibujar = () => {
+        const sc = o.querySelector('.aj-body'), y = sc ? sc.scrollTop : 0, son = sonidos(), ncq = $('nCq').textContent;
+        o.innerHTML = `<div class="aj-hd"><button class="ic-btn" data-atras aria-label="Atrás"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><b>Ajustes</b></div><div class="aj-body">` +
+            `<div class="aj-sec">🔔 Avisos en este equipo</div><div class="aj-card aj-pad"><div class="chips">` +
+            AV_MODOS.map(([v, t]) => `<button class="chipf ${avModo() === v ? 'on' : ''}" data-avmodo="${v}">${t}</button>`).join('') + `</div>` +
+            `<div class="av-msg" id="avMsg">${esc(AV_MSG)}</div></div>` +
+            `<div class="aj-sec">¿De qué avisar?</div><div class="aj-card aj-pad"><div class="chips">` +
+            [['m', '💬 Mensajes'], ['p', '❓ Preguntas']].map(([v, t]) => `<button class="chipf ${avTipos().includes(v) ? 'on' : ''}" data-avtipo="${v}">${t}</button>`).join('') + `</div></div>` +
+            `<div class="aj-sec">🌙 No molestar de noche</div><div class="aj-card aj-pad"><div class="chips">` +
+            AV_SILENCIOS.map(([v, t]) => `<button class="chipf ${avSilencio() === v ? 'on' : ''}" data-avsil="${v}">${t}</button>`).join('') + `</div></div>` +
+            (conSonidos() ? Object.entries(CANALES).map(([tipo, [nom]]) => `<div class="aj-sec">🔊 Sonido de ${nom.replace(/^\S+\s/, '').toLowerCase()} <span>· tocá para escuchar</span></div><div class="aj-card">` +
+                SONIDOS.map(([v, t]) => fila(`data-son="${tipo}|${v}"`, t.split(' ')[0], t.replace(/^\S+\s/, ''), '',
+                    `<span class="aj-play">▶</span><span class="aj-chk">${son[tipo] === v ? '✓' : ''}</span>`, son[tipo] === v ? 'on' : '')).join('') + `</div>`).join('') : '') +
+            (NATIVO ? `<div class="aj-sec">▶ Probar cómo llega</div><div class="aj-card">` +
+                (conSonidos() ? '' : fila('data-sonido="mensajes"', '🔊', 'Sonido de mensajes', 'En los ajustes de Android') + fila('data-sonido="preguntas"', '🔊', 'Sonido de preguntas', 'En los ajustes de Android')) +
+                fila('data-probar="mensajes"', '💬', 'Probar un aviso de mensaje', 'Tocá y salí de la app: llega en 8 segundos') +
+                fila('data-probar="preguntas"', '❓', 'Probar un aviso de pregunta', 'Tocá y salí de la app: llega en 8 segundos') +
+                fila('data-sistema', '📱', 'Avisos en los ajustes del celu', 'Sonido, emergente, pantalla bloqueada') + `</div>` : '') +
+            `<div class="aj-sec">🎨 Apariencia</div><div class="aj-card">` +
+            [['oscuro', '🌙', 'Modo nocturno'], ['claro', '☀️', 'Modo diurno']].map(([v, ic, t]) => fila(`data-tema="${v}"`, ic, t, '', `<span class="aj-chk">${temaActual() === v ? '✓' : ''}</span>`, temaActual() === v ? 'on' : '')).join('') + `</div>` +
+            `<div class="aj-sec">Ayuda</div><div class="aj-card">` +
+            fila('data-cq', '🛠', 'Instrucciones para la IA', ncq ? `${ncq} en curso` : 'Las reglas que le enseñaste') +
+            fila('data-tuto', '❔', 'Tutorial', 'Cómo se usa la app') + `</div>` +
+            `<div class="aj-ver">Mensajería · ${esc(APP_VER)}${NATIVO ? ' · APK' : ''}</div></div>`;
+        const nb = o.querySelector('.aj-body'); if (nb) nb.scrollTop = y;
+    };
+    dibujar();
+    o.onclick = e => {
+        if (e.target.closest('[data-atras]')) return history.back();
+        const am = e.target.closest('[data-avmodo]');
+        if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
+        const sn = e.target.closest('[data-son]');
+        if (sn) {
+            const [tipo, v] = sn.dataset.son.split('|');
+            o.querySelectorAll('.sonando').forEach(x => x.classList.remove('sonando')); sn.classList.add('sonando');
+            avElegirSonido(tipo, v, dibujar); return;
+        }
+        const so = e.target.closest('[data-sonido]');
+        if (so) { avSonido(so.dataset.sonido); return; }
+        const pr = e.target.closest('[data-probar]');
+        if (pr) { avProbarSonido(pr.dataset.probar); return; }
+        if (e.target.closest('[data-sistema]')) { avSonido('mensajes'); return; }
+        const tp = e.target.closest('[data-avtipo]');
+        if (tp) {
+            const v = tp.dataset.avtipo, t = avTipos();
+            const nuevo = t.includes(v) ? t.replace(v, '') : (v === 'm' ? 'm' + t : t + 'p');
+            if (!nuevo) { AV_MSG = 'Dejá al menos uno prendido. Para no recibir nada, elegí 🔕 Apagado.'; dibujar(); return; }
+            avPreferencias({ tipos: nuevo === 'pm' ? 'mp' : nuevo }, dibujar); return;
+        }
+        const sl = e.target.closest('[data-avsil]');
+        if (sl) { avPreferencias({ silencio: sl.dataset.avsil }, dibujar); return; }
+        const tm = e.target.closest('[data-tema]');
+        if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
+        if (e.target.closest('[data-cq]')) { history.back(); return setTimeout(verCq, 60); }
+        if (e.target.closest('[data-tuto]')) { history.back(); return setTimeout(() => verTutorial(true), 60); }
+    };
+    document.body.appendChild(o);
+    history.pushState({ aj: true }, '');
 }
 
 // ── Pintar ───────────────────────────────────────────────────────────────────
@@ -2105,6 +2213,7 @@ function pintar() {
     $('nFil').textContent = nAct || '';
     $('btnFil').classList.toggle('on', !!nAct);
     $('tabs').classList.toggle('oculto', SECCION !== 'mensajes');
+    $('hdrTit').textContent = SECCION === 'preguntas' ? 'Preguntas' : 'Mensajes';
     document.querySelector('.hdr').classList.toggle('sin-tabs', SECCION !== 'mensajes');
     if (SECCION === 'preguntas') return pintarPreguntas();
     let html = '';
@@ -5010,6 +5119,7 @@ function abrirSub() { CIERRE_TOK++; $('sub').classList.remove('cierra'); $('sub'
 new MutationObserver(() => { const s = $('sub'); if (s.classList.contains('open') && !s.classList.contains('cierra')) document.body.style.overflow = 'hidden'; })
     .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('popstate', () => {
+    if ($('ajustes')) { $('ajustes').remove(); try { if (SON_AUDIO) SON_AUDIO.pause(); } catch (e) {} return; }      // z63
     // z52: con un cartel encima (cambio, confirmar, foto grande…), "atrás" cierra el cartel y la charla queda
     const fg = document.querySelector('.fg'), cf = [...document.querySelectorAll('.conf')].pop();
     if ((fg || cf) && $('sub').classList.contains('open')) {
@@ -5040,6 +5150,25 @@ $('main').addEventListener('click', e => {
     else abrirConversacion(c.dataset.cuenta, c.dataset.venta);
 });
 $('qf').addEventListener('input', e => { QF = sinAcento(e.target.value.trim()); pintar(); });
+// z63: arriba solo el título y los íconos; la búsqueda aparece con 🔍
+function verBusqueda(si) {
+    $('qfBox').classList.toggle('oculto', !si); $('btnBus').classList.toggle('on', si);
+    if (si) { document.querySelector('.hdr').classList.remove('esc'); setTimeout(() => $('qf').focus(), 30); }
+    else if (QF || $('qf').value) { $('qf').value = ''; QF = ''; pintar(); }
+}
+$('btnBus').onclick = () => verBusqueda($('qfBox').classList.contains('oculto'));
+$('qfX').onclick = () => verBusqueda(false);
+$('btnAj').onclick = abrirAjustes;
+{
+    let yAnt = window.scrollY;
+    window.addEventListener('scroll', () => {
+        const y = window.scrollY, h = document.querySelector('.hdr');
+        if (y < 90 || document.activeElement === $('qf')) h.classList.remove('esc');
+        else if (y > yAnt + 8) h.classList.add('esc');            // bajando: se esconde
+        else if (y < yAnt - 8) h.classList.remove('esc');         // subiendo: vuelve
+        if (Math.abs(y - yAnt) > 8 || y < 90) yAnt = y;
+    }, { passive: true });
+}
 document.querySelectorAll('.sec').forEach(b => b.onclick = () => {
     SECCION = b.dataset.s;
     document.querySelectorAll('.sec').forEach(x => x.classList.toggle('on', x === b));
@@ -5079,7 +5208,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z62';
+const APP_VER = '2026-12-13z63';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
