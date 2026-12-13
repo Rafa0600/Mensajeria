@@ -32,6 +32,10 @@
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border); padding: calc(10px + env(safe-area-inset-top)) 12px 0; }
         .hdr-top, .filtros, .tabs { max-width: 680px; margin-left: auto; margin-right: auto; }
+        #avBan { max-width: 680px; margin: 8px auto 8px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px;
+            background: rgba(255,77,94,.14); border: 1px solid var(--red); font-size: 13.5px; }
+        #avBan span { flex: 1; } #avBan button { border: none; border-radius: 10px; height: 34px; padding: 0 12px; font: inherit; font-weight: 700; cursor: pointer; }
+        #avBan [data-arr] { background: var(--yellow); color: #000; } #avBan [data-x] { background: transparent; color: var(--muted-2); padding: 0 6px; }
         .hdr-top { display: flex; align-items: center; gap: 10px; }
         .hdr h1 { font-size: 19px; font-weight: 700; letter-spacing: -.4px; flex: 1; }
         .hdr h1 span { color: var(--yellow); }
@@ -721,8 +725,11 @@
         .ia-opc:nth-child(2) { animation-delay: .07s; } .ia-opc:nth-child(3) { animation-delay: .14s; } .ia-opc:nth-child(4) { animation-delay: .21s; }
     </style>
     <script>try { if (localStorage.getItem('mensajes_tema') === 'claro') document.documentElement.classList.add('claro'); } catch (e) {}
-    // z61: sin la clave (la del stock) no se entra a la app: ni mensajes ni preguntas, nada
-    try { if (!localStorage.getItem('mikra_clave_stock')) document.documentElement.classList.add('sin-clave'); } catch (e) { document.documentElement.classList.add('sin-clave'); }</script>
+    // z61: sin la clave (la del stock) no se entra a la app: ni mensajes ni preguntas, nada.
+    // z62: y tiene que estar COMPROBADA con el servidor (no alcanza con que haya algo guardado: puede ser una vieja)
+    function firmaClave(v) { let h = 2166136261; for (const ch of String(v)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return 'f' + h.toString(36) + String(v).length; }
+    try { const c = localStorage.getItem('mikra_clave_stock'); if (!c || localStorage.getItem('mensajes_clave_ok') !== firmaClave(c)) document.documentElement.classList.add('sin-clave'); }
+    catch (e) { document.documentElement.classList.add('sin-clave'); }</script>
     <style>
         html.sin-clave body > *:not(#puerta) { display: none !important; }
         #puerta { position: fixed; inset: 0; z-index: 9999; background: var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -760,19 +767,20 @@ if (document.documentElement.classList.contains('sin-clave')) {
         `<div class="busq"><input type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Clave"><button>Entrar</button></div></form>`;
     document.body.appendChild(d);
     const f = d.querySelector('form'), inp = d.querySelector('input'), ay = d.querySelector('.p-ay'), bt = d.querySelector('button');
-    setTimeout(() => inp.focus(), 80);
-    f.onsubmit = async e => {
-        e.preventDefault();
-        const v = inp.value.trim(); if (!v) return;
-        bt.disabled = true; ay.className = 'p-ay'; ay.textContent = 'Comprobando…';
+    const probar = async (v, guardada) => {
+        bt.disabled = true; ay.className = 'p-ay'; ay.textContent = guardada ? 'Comprobando la clave guardada…' : 'Comprobando…';
         try {
             const r = await fetch('https://ecomm-token-proxy.rafaelassir.workers.dev/ml-archivados', { headers: { 'X-Clave': v }, cache: 'no-store' });
-            if (r.ok) { localStorage.setItem('mikra_clave_stock', v); location.reload(); return; }
-            ay.className = 'p-ay mal'; ay.textContent = r.status === 401 ? '❌ Clave incorrecta' : '⚠ No se pudo comprobar (' + r.status + '), probá de nuevo';
-            if (r.status === 401) { inp.value = ''; inp.focus(); }
+            if (r.ok) { localStorage.setItem('mikra_clave_stock', v); localStorage.setItem('mensajes_clave_ok', firmaClave(v)); location.reload(); return; }
+            if (r.status === 401) { if (guardada) localStorage.removeItem('mikra_clave_stock'); inp.value = ''; }
+            ay.className = 'p-ay' + (guardada && r.status === 401 ? '' : ' mal');
+            ay.textContent = r.status === 401 ? (guardada ? 'Poné la clave para entrar (la misma del stock).' : '❌ Clave incorrecta') : '⚠ No se pudo comprobar (' + r.status + '), probá de nuevo';
         } catch (er) { ay.className = 'p-ay mal'; ay.textContent = '📵 Sin conexión, probá de nuevo'; }
-        bt.disabled = false;
+        bt.disabled = false; inp.focus();
     };
+    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) probar(v, false); };
+    let g = ''; try { g = localStorage.getItem('mikra_clave_stock') || ''; } catch (e) {}
+    if (g) probar(g, true); else setTimeout(() => inp.focus(), 80);       // había una guardada sin comprobar: se prueba sola
 }
 </script>
 <script>
@@ -1797,6 +1805,32 @@ async function avSonido(tipo) {
     if (A && A.abrirCanal) { try { await A.abrirCanal({ canal: canalDe(tipo) }); return; } catch (e) {} }
     toast(`🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "${CANALES[tipo][0]}" → Sonido`, 10000);
 }
+// z62: ¿los avisos llegan sin sonido? Algunos celus (Xiaomi, etc.) les apagan el sonido a las apps que no son de
+// Play Store, y eso la app no lo puede cambiar sola: se avisa arriba con un botón que lleva directo a esa pantalla.
+const BAN_LS = 'mensajes_ban_sonido';
+async function avSinSonido() {
+    if (!NATIVO || avModo() === 'off' || !PN.listChannels) return [];
+    const l = await PN.listChannels().catch(() => null), cs = (l && l.channels) || [];
+    const perm = PN.checkPermissions ? await PN.checkPermissions().catch(() => null) : null;
+    const tipos = avTipos(), mal = [];
+    for (const t of Object.keys(CANALES)) {
+        if (!tipos.includes(t[0])) continue;
+        const c = cs.find(x => x.id === canalDe(t));
+        if ((perm && perm.receive !== 'granted') || (c && (Number(c.importance) < 3 || !c.sound || c.sound === 'null'))) mal.push(t);
+    }
+    return mal;
+}
+async function avBanner() {
+    let b = $('avBan');
+    const mal = await avSinSonido().catch(() => []);
+    let oc = 0; try { oc = +localStorage.getItem(BAN_LS) || 0; } catch (e) {}
+    if (!mal.length || Date.now() - oc < 3 * 864e5) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'avBan'; document.querySelector('.hdr').appendChild(b); }
+    const que = mal.length === 2 ? 'mensajes y preguntas' : mal[0];
+    b.innerHTML = `<span>🔕 Los avisos de ${que} llegan <b>sin sonido</b></span><button data-arr>🔧 Arreglar</button><button data-x title="Ocultar 3 días">✕</button>`;
+    b.querySelector('[data-arr]').onclick = () => { toast('Activá "Sonido" (y "Emergente" si aparece) y volvé a la app', 6000); avSonido(mal[0]); };
+    b.querySelector('[data-x]').onclick = () => { try { localStorage.setItem(BAN_LS, Date.now()); } catch (e) {} b.remove(); };
+}
 // De qué avisar ('mp' los dos · 'm' solo mensajes · 'p' solo preguntas) y "no molestar" de noche ('22-08' o ''):
 // por equipo, se guardan acá y en mikra-historial (el que decide si manda)
 const AV_TIPOS_LS = 'mensajes_avisos_tipos', AV_SIL_LS = 'mensajes_avisos_silencio';
@@ -2135,7 +2169,7 @@ async function buscar(raw) {
 
 // ── Mandar (app "Mikra Mensajes" en el worker, con la clave del stock) ────────
 const claveStock = () => { try { return localStorage.getItem(CLAVE_STOCK_LS) || ''; } catch (e) { return ''; } };
-const guardarClaveStock = v => { try { v ? localStorage.setItem(CLAVE_STOCK_LS, v) : localStorage.removeItem(CLAVE_STOCK_LS); } catch (e) {} };
+const guardarClaveStock = v => { try { v ? localStorage.setItem(CLAVE_STOCK_LS, v) : (localStorage.removeItem(CLAVE_STOCK_LS), localStorage.removeItem('mensajes_clave_ok')); } catch (e) {} };
 let CLAVE_PEND = null;      // z52: un solo cartel de clave aunque la pidan dos cosas a la vez
 function pedirClaveStock(mal) {
     if (CLAVE_PEND) return CLAVE_PEND;
@@ -2161,6 +2195,7 @@ async function fetchConClave(url, opts = {}, ms = 30000) {
     for (let i = 0; i < 4; i++) {
         if (!claveStock()) { if (!(await pedirClaveStock(i > 0))) throw new Error('Sin clave: no se mandó nada'); }
         const r = await fetchT(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Clave': claveStock() } }, ms);
+        if (r.ok) try { localStorage.setItem('mensajes_clave_ok', firmaClave(claveStock())); } catch (e) {}
         if (r.status !== 401) return r;
         guardarClaveStock('');
         if (!(await pedirClaveStock(true))) { location.reload(); throw new Error('Sin clave: no se mandó nada'); }
@@ -5044,7 +5079,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z61';
+const APP_VER = '2026-12-13z62';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5151,9 +5186,9 @@ if (NATIVO) {
     });
     // llegó un aviso con la app abierta (Android no lo muestra): se trae lo nuevo y sale el cartelito de abajo
     PN.addListener('pushNotificationReceived', () => { try { cargarMensajes(false); pregDeFondo(); } catch (er) {} });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') PN.removeAllDeliveredNotifications().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { PN.removeAllDeliveredNotifications().catch(() => {}); avBanner(); } });
     PN.removeAllDeliveredNotifications().catch(() => {});
-    crearCanal();          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso
+    crearCanal().then(avBanner);          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso · z62: ¿suenan?
 }
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
 function limpiarAvisos() {
