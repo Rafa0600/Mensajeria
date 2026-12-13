@@ -1911,7 +1911,9 @@ async function crearCanal() {
 // avisarle a mikra-historial a qué canal (= sonido) mandar cada tipo en este celu
 async function avCanalesSync(endpoint) {
     if (!conSonidos() || !endpoint) return;
-    await histPost('/api/push/preferencias', { endpoint, canales: { mensajes: canalDe('mensajes'), preguntas: canalDe('preguntas'), leido: canalDe('leido') } }).catch(() => null);
+    // z68: APK 1.9+ arma los avisos con botones (✓ Marcar leído / 🙈 Ignorar) → la nube se los manda como datos
+    const A = CAP.Plugins.Ajustes, acc = !!(A && A.tieneAcciones);
+    await histPost('/api/push/preferencias', { endpoint, acc: acc ? 1 : 0, canales: { mensajes: canalDe('mensajes'), preguntas: canalDe('preguntas'), leido: canalDe('leido') } }).catch(() => null);
 }
 async function avElegirSonido(tipo, s, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
@@ -5422,7 +5424,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z67';
+const APP_VER = '2026-12-13z68';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5541,9 +5543,9 @@ if (NATIVO) {
         if (APPP.minimizeApp) APPP.minimizeApp().catch(() => APPP.exitApp()); else APPP.exitApp();
     });
     crearCanal().then(avBanner).then(async () => {          // z66: una vez, decirle a la nube el canal (sonido) de "leyó tu mensaje"
-        if (localStorage.getItem('mensajes_leido_sync')) return;
+        if (localStorage.getItem('mensajes_sync_z68') === String(!!(CAP.Plugins.Ajustes && CAP.Plugins.Ajustes.tieneAcciones))) return;
         const s = avModo() !== 'off' ? await avSub() : null;
-        if (s) { await avCanalesSync(s.endpoint); localStorage.setItem('mensajes_leido_sync', '1'); }
+        if (s) { await avCanalesSync(s.endpoint); localStorage.setItem('mensajes_sync_z68', String(!!(CAP.Plugins.Ajustes && CAP.Plugins.Ajustes.tieneAcciones))); }
     }).catch(() => {});          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso · z62: ¿suenan?
 }
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
