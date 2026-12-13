@@ -1698,7 +1698,36 @@ const AV_MODOS = [['off', '🔕 Apagado'], ['al', '⚡ Al instante'], ['10', 'Ca
 const AV_LS = 'mensajes_avisos_modo';
 let AV_MSG = '';
 const avModo = () => { try { return localStorage.getItem(AV_LS) || 'off'; } catch (e) { return 'off'; } };
-const avSoportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+// z55: adentro de la APK (Capacitor) los avisos van por Firebase (Android) en vez de los de Chrome. El equipo se anota
+// en el mismo lugar con endpoint "fcm:<token>": modo, prueba y borrar andan igual. Fuera de la APK no cambia nada.
+const CAP = window.Capacitor;
+const NATIVO = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform() && CAP.Plugins && CAP.Plugins.PushNotifications);
+const PN = NATIVO ? CAP.Plugins.PushNotifications : null;
+const FCM_LS = 'mensajes_fcm_token';
+let FCM_TK = (() => { try { return localStorage.getItem(FCM_LS) || ''; } catch (e) { return ''; } })();
+async function fcmPermiso(pedir) {
+    let p = await PN.checkPermissions().catch(() => ({}));
+    if (p.receive !== 'granted' && pedir) p = await PN.requestPermissions().catch(() => ({}));
+    return p.receive === 'granted';
+}
+let _fcmP = null;
+function fcmToken() {           // registra en Firebase → token de este celu (Android lo puede renovar: se pide al abrir)
+    if (_fcmP) return _fcmP;
+    _fcmP = new Promise((res, rej) => {
+        let l1, l2;
+        const fin = (f, v) => { clearTimeout(t); try { l1 && l1.remove(); l2 && l2.remove(); } catch (e) {} _fcmP = null; f(v); };
+        const t = setTimeout(() => fin(rej, new Error('Firebase no contestó: cerrá la app, abrila y probá de nuevo.')), 25000);
+        l1 = PN.addListener('registration', d => fin(res, d && d.value));
+        l2 = PN.addListener('registrationError', e => fin(rej, new Error('No se pudo anotar en Firebase: ' + ((e && e.error) || 'error'))));
+        PN.createChannel({ id: 'mensajes', name: 'Mensajes y preguntas', description: 'Mensajes sin leer y preguntas nuevas de Mikra y Chaya',
+            importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {})
+            .then(() => PN.register()).catch(e => fin(rej, new Error('No se pudo anotar en Firebase: ' + ((e && e.message) || e))));
+    });
+    return _fcmP;
+}
+const fcmSub = tk => ({ endpoint: 'fcm:' + tk, toJSON: () => ({ endpoint: 'fcm:' + tk, keys: { p256dh: 'fcm', auth: 'fcm' } }),
+    unsubscribe: async () => { await PN.unregister().catch(() => {}); FCM_TK = ''; try { localStorage.removeItem(FCM_LS); } catch (e) {} } });
+const avSoportado = () => NATIVO || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext);
 const b64uDec = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), ch => ch.charCodeAt(0)); };
 async function histPost(path, body) {
     const clave = (() => { try { return localStorage.getItem('clave_hist') || ''; } catch (e) { return ''; } })() || claveStock();
@@ -1710,10 +1739,11 @@ async function histPost(path, body) {
 }
 async function avReg() { return Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 5000))]); }
 async function avSub() {
+    if (NATIVO) return FCM_TK && await fcmPermiso(false) ? fcmSub(FCM_TK) : null;
     if (!avSoportado() || Notification.permission !== 'granted') return null;
     try { const reg = await avReg(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
 }
-const avNombre = () => { const u = navigator.userAgent; return `Mensajes · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}`; };
+const avNombre = () => { const u = navigator.userAgent; return NATIVO ? 'Mensajes · APK' : `Mensajes · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}`; };
 async function avCambiar(modo, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
     const antes = avModo();
@@ -1724,6 +1754,28 @@ async function avCambiar(modo, redibujar) {
             localStorage.setItem(AV_LS, 'off'); pinta('Avisos apagados en este equipo.'); redibujar(); return;
         }
         if (!avSoportado()) throw new Error('Acá no se pueden recibir avisos: abrí la app instalada.');
+        if (NATIVO) {                                       // z55: APK → Firebase
+            const sub = await avSub();
+            if (sub && antes !== 'off') {
+                const r = await histPost('/api/push/modo', { endpoint: sub.endpoint, modo });
+                if (!r.ok) throw new Error(r.error || 'no se pudo cambiar');
+                localStorage.setItem(AV_LS, modo); pinta(modo === 'al' ? '✓ Te aviso al toque cuando escriban o pregunten.' : `✓ Te junto lo nuevo y aviso cada ${modo} minutos.`);
+                redibujar(); return;
+            }
+            pinta('Pidiendo permiso…');
+            if (!(await fcmPermiso(true))) throw new Error('No se dio el permiso de avisos: habilitalo en Ajustes → Apps → Mensajes APK → Notificaciones.');
+            pinta('Anotando este celu en Firebase…');
+            const tk = await fcmToken();
+            if (!tk) throw new Error('Firebase no dio el número de este celu.');
+            FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {}
+            const j = fcmSub(tk).toJSON();
+            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo, nombre: avNombre() });
+            if (!r.ok) throw new Error(r.error || 'no se pudo anotar');
+            localStorage.setItem(AV_LS, modo);
+            const c = await histPost('/api/push/probar', { endpoint: j.endpoint, app: 'mensajes', modo }).catch(() => null);
+            pinta(c && c.ok ? '✓ Activados: te mandé un aviso de prueba.' : '✓ Activados (el aviso de prueba no salió: si no llegan, apagá y prendé).');
+            redibujar(); return;
+        }
         if (Notification.permission === 'denied') throw new Error('Los avisos están bloqueados para esta app: habilitalos en el candadito de la barra (PC) o en Ajustes → Apps → Notificaciones (celu).');
         let sub = await avSub();
         if (sub && antes !== 'off') {                       // ya anotado: solo cambia el modo
@@ -1754,6 +1806,16 @@ async function avCambiar(modo, redibujar) {
 // Si el permiso se quitó o la suscripción se perdió, que no diga "activado" de mentira
 async function avRevisar() {
     if (avModo() === 'off') return;
+    if (NATIVO) {                   // z55: APK: si Android renovó el número del celu en Firebase, se re-anota (mismo modo)
+        if (!(await fcmPermiso(false))) { localStorage.setItem(AV_LS, 'off'); AV_MSG = 'Los avisos se desactivaron (permiso quitado): volvé a elegir un modo.'; return; }
+        const tk = await fcmToken().catch(() => '');
+        if (tk && tk !== FCM_TK) {
+            const viejo = FCM_TK, j = fcmSub(tk).toJSON();
+            const r = await histPost('/api/push/suscribir', { endpoint: j.endpoint, keys: j.keys, fcm: tk, app: 'mensajes', modo: avModo(), nombre: avNombre() }).catch(() => null);
+            if (r && r.ok) { FCM_TK = tk; try { localStorage.setItem(FCM_LS, tk); } catch (e) {} if (viejo) histPost('/api/push/borrar', { endpoint: 'fcm:' + viejo }).catch(() => {}); }
+        }
+        return;
+    }
     const sub = await avSub();
     if (!sub) { localStorage.setItem(AV_LS, 'off'); AV_MSG = 'Los avisos se desactivaron en este equipo (permiso quitado): volvé a elegir un modo.'; }
 }
@@ -4809,7 +4871,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-12z54';
+const APP_VER = '2026-12-12z55';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -4907,6 +4969,18 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'aviso-tocado') { try { abrirAviso(e.data.url); } catch (er) {} } });
 }
 avRevisar().catch(() => {});
+// z55: APK — tocaste un aviso de Firebase (con la app cerrada también: Android lo guarda hasta que la app escucha)
+if (NATIVO) {
+    PN.addListener('pushNotificationActionPerformed', a => {
+        const u = a && a.notification && a.notification.data && a.notification.data.url;
+        ULT_AVISO = Date.now();
+        conCatalogo().then(() => { try { abrirAviso(u || './'); } catch (er) {} });
+    });
+    // llegó un aviso con la app abierta (Android no lo muestra): se trae lo nuevo y sale el cartelito de abajo
+    PN.addListener('pushNotificationReceived', () => { try { cargarMensajes(false); pregDeFondo(); } catch (er) {} });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') PN.removeAllDeliveredNotifications().catch(() => {}); });
+    PN.removeAllDeliveredNotifications().catch(() => {});
+}
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
 function limpiarAvisos() {
     if (!('serviceWorker' in navigator)) return;
