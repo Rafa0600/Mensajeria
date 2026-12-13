@@ -1710,6 +1710,17 @@ async function fcmPermiso(pedir) {
     if (p.receive !== 'granted' && pedir) p = await PN.requestPermissions().catch(() => ({}));
     return p.receive === 'granted';
 }
+// el canal "mensajes" de Android: ahí el usuario elige sonido, vibración, etc. (se crea una vez; recrearlo no pisa lo elegido)
+const crearCanal = () => PN.createChannel({ id: 'mensajes', name: 'Mensajes y preguntas', description: 'Mensajes sin leer y preguntas nuevas de Mikra y Chaya',
+    importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {});
+// z56: 🔊 abre la pantalla de Android de ESE canal (sonido, vibración…) con el plugin propio de la APK (Ajustes);
+// en la APK vieja (sin el plugin) explica dónde está
+async function avSonido() {
+    await crearCanal();
+    const A = CAP.Plugins.Ajustes;
+    if (A && A.abrirCanal) { try { await A.abrirCanal({ canal: 'mensajes' }); return; } catch (e) {} }
+    toast('🔊 Ajustes del celu → Apps → Mensajería → Notificaciones → "Mensajes y preguntas" → Sonido', 10000);
+}
 let _fcmP = null;
 function fcmToken() {           // registra en Firebase → token de este celu (Android lo puede renovar: se pide al abrir)
     if (_fcmP) return _fcmP;
@@ -1719,9 +1730,7 @@ function fcmToken() {           // registra en Firebase → token de este celu (
         const t = setTimeout(() => fin(rej, new Error('Firebase no contestó: cerrá la app, abrila y probá de nuevo.')), 25000);
         l1 = PN.addListener('registration', d => fin(res, d && d.value));
         l2 = PN.addListener('registrationError', e => fin(rej, new Error('No se pudo anotar en Firebase: ' + ((e && e.error) || 'error'))));
-        PN.createChannel({ id: 'mensajes', name: 'Mensajes y preguntas', description: 'Mensajes sin leer y preguntas nuevas de Mikra y Chaya',
-            importance: 5, visibility: 1, vibration: true, lights: true, lightColor: '#FFE600' }).catch(() => {})
-            .then(() => PN.register()).catch(e => fin(rej, new Error('No se pudo anotar en Firebase: ' + ((e && e.message) || e))));
+        crearCanal().then(() => PN.register()).catch(e => fin(rej, new Error('No se pudo anotar en Firebase: ' + ((e && e.message) || e))));
     });
     return _fcmP;
 }
@@ -1743,7 +1752,7 @@ async function avSub() {
     if (!avSoportado() || Notification.permission !== 'granted') return null;
     try { const reg = await avReg(); return reg ? await reg.pushManager.getSubscription() : null; } catch (e) { return null; }
 }
-const avNombre = () => { const u = navigator.userAgent; return NATIVO ? 'Mensajes · APK' : `Mensajes · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}`; };
+const avNombre = () => { const u = navigator.userAgent; return NATIVO ? 'Mensajería · APK' : `Mensajes · ${/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone' : 'PC'}`; };
 async function avCambiar(modo, redibujar) {
     const pinta = t => { AV_MSG = t; const m = $('avMsg'); if (m) m.textContent = t; };
     const antes = avModo();
@@ -1854,6 +1863,7 @@ function abrirFiltros() {
             `<h6>🔔 Avisos en este equipo</h6><div class="chips">` +
             AV_MODOS.map(([v, t]) => `<button class="chipf ${avModo() === v ? 'on' : ''}" data-avmodo="${v}">${t}</button>`).join('') + `</div>` +
             `<div class="av-msg" id="avMsg">${esc(AV_MSG)}</div>` +
+            (NATIVO ? `<div class="bt-extra" style="margin-bottom:8px"><button data-sonido>🔊 Elegir el sonido del aviso</button></div>` : '') +
             `<div class="bt-extra"><button data-cq>🛠 Instrucciones${$('nCq').textContent ? ` (${$('nCq').textContent})` : ''}</button><button data-tuto>❔ Tutorial</button></div>` +
             (SECCION === 'preguntas' ? `<div class="bt-extra" style="margin-top:8px"><button data-respondidas>💬 Últimas respuestas a preguntas</button></div>` : '') +
             `</div><div class="conf-bt"><button class="editar" data-limpiar>Limpiar</button><button class="si" data-listo>Listo</button></div></div>`;
@@ -1864,6 +1874,7 @@ function abrirFiltros() {
         if (ch) { FIL[ch.dataset.g] = ch.dataset.v; guardarFil(); dibujar(); pintar(); return; }
         const am = e.target.closest('[data-avmodo]');
         if (am) { avCambiar(am.dataset.avmodo, dibujar); return; }
+        if (e.target.closest('[data-sonido]')) { avSonido(); return; }
         const tm = e.target.closest('[data-tema]');
         if (tm) { ponerTema(tm.dataset.tema); dibujar(); return; }
         const ct = e.target.closest('[data-cta]');
@@ -4871,7 +4882,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-12z55';
+const APP_VER = '2026-12-13z56';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
