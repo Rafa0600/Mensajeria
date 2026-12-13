@@ -3318,11 +3318,41 @@ function chequeoStock(texto, caso) {
         const g = grillaDe(n), todo = nombrados(g, texto).ts;
         frases.forEach(f => {
             if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos/.test(sinAcento(f))) return;
-            const x = nombrados(g, f), ts = x.ts.length ? x.ts : todo;
-            x.cs.forEach(c => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
+            paresColorTalle(g, f, todo).forEach(([c, ts]) => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
         });
     });
     return [...vistos].filter(k => !hay.has(k));
+}
+// z55: qué talles van con cada color DENTRO de la frase. "Hay Celeste en 100 o 90, y Verde Militar en 90" →
+// Celeste: 100, 90 · Verde Militar: 90 (antes juntaba todo con todo y avisaba "Verde Militar 100 no hay").
+// Se arman grupos en el orden del texto: "color(es) + sus talles" o "talle(s) + sus colores" ("En 2XL hay Rojo y Azul").
+function paresColorTalle(g, f, todo) {
+    const x = nombrados(g, f);
+    if (!x.cs.length) return [];
+    if (!x.ts.length) return x.cs.map(c => [c, todo]);
+    const tx = nrmPal(f), tok = [];
+    const todas = (p, k, v) => { for (let i = tx.indexOf(p); i >= 0; i = tx.indexOf(p, i + 1)) tok.push({ i, k, v }); };
+    let resto = tx;                                  // el nombre más largo gana, igual que nombrados()
+    [...x.cs].sort((a, b) => nrmPal(b).length - nrmPal(a).length).forEach(c => {
+        const p = nrmPal(c);
+        for (let i = resto.indexOf(p); i >= 0; i = resto.indexOf(p, i + 1)) tok.push({ i, k: 'c', v: c });
+        resto = resto.split(p).join(' '.repeat(p.length));
+    });
+    x.ts.forEach(t => { todas(nrmPal(t), 't', t); Object.entries(TALLE_ALIAS).forEach(([a, tt]) => { if (String(t).toUpperCase() === tt) todas(' ' + a + ' ', 't', t); }); });
+    tok.sort((a, b) => a.i - b.i);
+    const grupos = []; let gr = null;
+    tok.forEach(o => {
+        // empieza otro grupo cuando vuelve a aparecer lo que abrió el grupo después de lo otro
+        if (!gr || (o.k === gr.abre && gr.cerro)) grupos.push(gr = { abre: o.k, cerro: false, cs: [], ts: [] });
+        else if (o.k !== gr.abre) gr.cerro = true;
+        (o.k === 'c' ? gr.cs : gr.ts).push(o.v);
+    });
+    const out = new Map();
+    grupos.forEach((gp, i) => {
+        const ts = gp.ts.length ? gp.ts : x.ts;      // color suelto sin talle al lado → los de la frase (como antes)
+        gp.cs.forEach(c => out.set(c, [...new Set([...(out.get(c) || []), ...ts])]));
+    });
+    return [...out];
 }
 // ══ z46: mantener apretada una respuesta → sacar colores (los que quedan pocos y no querés ofrecer) ══
 const rxNombre = s => String(s).trim().split(/\s+/).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -4976,7 +5006,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z59';
+const APP_VER = '2026-12-13z60';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
