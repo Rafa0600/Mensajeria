@@ -109,6 +109,8 @@
         .dir-bt button { flex: 1; height: 42px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; font-size: 13.5px; }
         .dir-bt [data-dirflex] { color: #4caf50; border-color: rgba(76,175,80,.45); }
         .dir-bt .btn2 { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 42px; text-decoration: none; }
+        .pub-pk { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; color: #fff; background: #2563eb;
+            border-radius: 6px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
         .pub-tit { font-size: 11px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--muted-2); margin: 2px 2px 8px; }
         .fil { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--muted-2); font-weight: 700; font-size: 13px; }
@@ -2191,6 +2193,8 @@ const histParaIA = d => d ? {
     compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, hace: haceDias(c.fecha), estado: c.estado, reclamo: c.reclamo, articulos: artsTexto(c) })),
 } : {};
 async function sugerirIA(datos, nota) {
+    // z54: si en lo escrito hay un link de ML, se le explica a la IA qué publicación es (pack x3, combo…)
+    nota = await notaConLinks(nota, datos && datos.cuenta).catch(() => nota);
     // la IA piensa antes de escribir: 20–50 s (antes se cortaba a los 30 s y daba error)
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-sugerir`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...datos, nota: nota || '' }) }, 160000);
@@ -2629,6 +2633,56 @@ function skusDeNombre(q) {
     Object.entries(CAT.packs).forEach(([pk, comps]) => { if ((comps || []).some(c => ok.has(String(c)))) ok.add(pk); });
     return [...ok].slice(0, 3000);
 }
+// z54: todo lo relacionado con unos SKU: TODOS los SKU de esos artículos (todos los colores y talles), los packs y
+// combos que los usan (tabla de packs del catálogo, la misma de las ventas) y los artículos "… X2 / X3" del mismo nombre.
+// Si los SKU son de un pack, se abre el pack: aparecen las prendas sueltas y los otros packs
+const PACK_SUF = /^\s*-?\s*(?:pack\s*)?x\s?[2-9]\b/;
+function skusRelacionados(skus) {
+    const base = new Set((skus || []).map(String));
+    if (!CAT) return { base, todos: [...base] };
+    const tit = new Set();
+    base.forEach(sk => {
+        const comps = (CAT.packs[sk] || []).map(String);
+        (comps.length ? comps : [sk]).forEach(c => { const e = CAT.bySku[c]; if (e && e.titulo) tit.add(e.titulo); });
+    });
+    const titN = [...tit].map(sinAc), todos = new Set(base);
+    Object.values(CAT.bySku).forEach(e => {
+        if (!e.titulo) return;
+        if (tit.has(e.titulo)) return todos.add(e.sku);
+        const n = sinAc(e.titulo);
+        if (titN.some(t => n.startsWith(t) && PACK_SUF.test(n.slice(t.length)))) todos.add(e.sku);
+    });
+    const sueltos = new Set([...todos].filter(s => !CAT.packs[s]));
+    Object.entries(CAT.packs).forEach(([pk, comps]) => { if ((comps || []).some(c => sueltos.has(String(c)))) todos.add(pk); });
+    return { base, todos: [...todos].slice(0, 3000) };
+}
+// "Pack x3" / "Pack x2" / "Combo" (prendas distintas) de una familia de publicaciones, por la tabla de packs
+function packEtiqueta(skus) {
+    if (!CAT) return '';
+    for (const s of skus || []) {
+        const comps = (CAT.packs[s] || []).map(String);
+        if (!comps.length) continue;
+        const tits = [...new Set(comps.map(c => (CAT.bySku[c] || {}).titulo || '').filter(Boolean))];
+        if (tits.length > 1) return 'Combo';
+        const e = CAT.bySku[s];
+        const n = comps.length > 1 ? comps.length : parseX(e ? `${e.titulo} ${e.color}` : '');
+        return n > 1 ? `Pack x${n}` : 'Pack';
+    }
+    return '';
+}
+// una FAMILIA por grupo (ML separa cada variante en otra publicación): la que se manda es la más vendida con stock
+function familias(items) {
+    const grupos = new Map();
+    items.forEach(it => { const k = it.family_id || it.id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); });
+    return [...grupos.values()].map(g => {
+        const rep = [...g].sort((a, b) => ((b.status === 'active' && b.available_quantity > 0) - (a.status === 'active' && a.available_quantity > 0)) || (b.sold_quantity - a.sold_quantity))[0];
+        return { g, rep, art: articuloDe(g) || rep.family_name || rep.title, skus: [...new Set(g.flatMap(x => x._skus || []))],
+            stock: g.reduce((n, x) => n + (x.status === 'active' ? x.available_quantity || 0 : 0), 0),
+            vend: g.reduce((n, x) => n + (x.sold_quantity || 0), 0), activa: g.some(x => x.status === 'active') };
+    }).sort((a, b) => (b.activa - a.activa) || (b.vend - a.vend));
+}
+// lo que se eligió en 🔗 (o se buscó por el MLA del link): para que ✨ sepa QUÉ link le estás mandando
+const LINK_INFO = new Map();        // MLA → { it, g }
 function elegirPublicacion(cuenta, base) {
     if (!CAT) cargarCatalogo().catch(() => {});
     return new Promise(res => {
@@ -2640,22 +2694,18 @@ function elegirPublicacion(cuenta, base) {
             `<div class="pub-lista" id="pubLista"><div class="cargando">Buscando…</div></div></div>`;
         const lista = o.querySelector('#pubLista'), inp = o.querySelector('#pubQ');
         const fin = v => { o.remove(); res(v); };
+        const FAM = new Map();          // id que se manda → su familia (para LINK_INFO)
+        const anotar = fs => fs.forEach(f => FAM.set(String(f.rep.id), f));
         let n = 0;
-        // una fila por FAMILIA (ML separa cada variante en otra publicación): arriba el nombre de MI artículo
-        // (catálogo), abajo el título de la publicación; se manda la más vendida con stock de esa familia
-        // y las familias del MISMO artículo van juntas: una fila, las otras publicaciones detrás de "＋N"
+        const precio = f => `<span class="pz" data-pz="${esc(f.rep.id)}">${precioHTML(PRECIO_FINAL.get(f.rep.id), f.rep.price)}</span> · ${f.stock > 0 ? `stock ${f.stock}` : '<span style="color:var(--red)">sin stock</span>'}${!f.activa ? ' · pausada' : ''}`;
+        // buscando: arriba el nombre de MI artículo (catálogo), abajo el título de la publicación; las familias
+        // del MISMO artículo van juntas: una fila, las otras publicaciones detrás de "＋N"
         const pintarL = (items, ayuda, q) => {
-            const grupos = new Map();
-            items.forEach(it => { const k = it.family_id || it.id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(it); });
-            let fams = [...grupos.values()].map(g => {
-                const rep = [...g].sort((a, b) => ((b.status === 'active' && b.available_quantity > 0) - (a.status === 'active' && a.available_quantity > 0)) || (b.sold_quantity - a.sold_quantity))[0];
-                return { rep, art: articuloDe(g) || rep.family_name || rep.title, stock: g.reduce((n, x) => n + (x.status === 'active' ? x.available_quantity || 0 : 0), 0),
-                    vend: g.reduce((n, x) => n + (x.sold_quantity || 0), 0), activa: g.some(x => x.status === 'active') };
-            }).sort((a, b) => (b.activa - a.activa) || (b.vend - a.vend));
+            let fams = familias(items);
             if (q) { const f = fams.filter(x => nombreCoincide(x.art, q)); if (f.length) fams = f; }   // fuera combos de otros artículos
+            anotar(fams);
             const arts = new Map();
             fams.forEach(f => { if (!arts.has(f.art)) arts.set(f.art, []); arts.get(f.art).push(f); });
-            const precio = f => `<span class="pz" data-pz="${esc(f.rep.id)}">${precioHTML(PRECIO_FINAL.get(f.rep.id), f.rep.price)}</span> · ${f.stock > 0 ? `stock ${f.stock}` : '<span style="color:var(--red)">sin stock</span>'}${!f.activa ? ' · pausada' : ''}`;
             lista.innerHTML = (ayuda ? `<div class="pub-tit">${esc(ayuda)}</div>` : '') + (arts.size ? [...arts].slice(0, 40).map(([art, [f, ...otras]], k) =>
                 `<div class="pub-grp"><button class="pub-it" data-id="${esc(f.rep.id)}">${f.rep.thumbnail ? `<img src="${esc(f.rep.thumbnail)}" loading="lazy" alt="">` : ''}<span class="pt"><b>${esc(art)}</b>` +
                 `<small class="pub-t">${esc(f.rep.title)}</small><small>${precio(f)}</small></span>` +
@@ -2665,33 +2715,109 @@ function elegirPublicacion(cuenta, base) {
                 : '<div class="vacio" style="padding:18px 8px">No encontré publicaciones.</div>');
             llenarPrecios(lista, cuenta);
         };
-        const traer = async (url, opts, ayuda, siVacio, q) => {
+        // z54: al abrir: ESTA publicación (o lo que compró), abajo los PACKS y combos que la usan y las OTRAS
+        // publicaciones del mismo artículo, cada una en su fila para mandarla con un toque
+        const pintarRel = (items, base, ayuda) => {
+            const fams = familias(items), sec = { base: [], pack: [], otra: [] };
+            fams.forEach(f => sec[f.skus.some(s => base.has(String(s))) ? 'base' : (CAT && f.skus.some(s => CAT.packs[s])) ? 'pack' : 'otra'].push(f));
+            const orden = x => { const m = packEtiqueta(x.skus).match(/x(\d)/); return m ? +m[1] : 9; };
+            sec.pack.sort((a, b) => (b.activa - a.activa) || orden(a) - orden(b) || (b.vend - a.vend));
+            const fila = f => { const pk = packEtiqueta(f.skus);
+                return `<button class="pub-it" data-id="${esc(f.rep.id)}">${f.rep.thumbnail ? `<img src="${esc(f.rep.thumbnail)}" loading="lazy" alt="">` : ''}` +
+                    `<span class="pt"><b>${pk ? `<span class="pub-pk">${esc(pk)}</span>` : ''}${esc(f.art)}</b>` +
+                    `<small class="pub-t">${esc(f.rep.family_name || f.rep.title)}</small><small>${precio(f)}</small></span></button>`; };
+            const bloque = (tit, fs) => fs.length ? `<div class="pub-tit">${esc(tit)}</div>` + fs.slice(0, 20).map(fila).join('') : '';
+            anotar(fams);
+            lista.innerHTML = (bloque(ayuda || 'Esta publicación', sec.base) + bloque('Packs y combos', sec.pack) +
+                bloque('Otras publicaciones del artículo', sec.otra)) || '<div class="vacio" style="padding:18px 8px">No encontré publicaciones.</div>';
+            llenarPrecios(lista, cuenta);
+        };
+        const traer = async (url, opts, pintar, siVacio) => {
             const yo = ++n; lista.innerHTML = '<div class="cargando">Buscando…</div>';
             try {
                 const d = await fetchT(url, opts, 15000).then(r => r.json());
                 if (yo !== n) return;
                 if (!((d && d.items) || []).length && siVacio) return siVacio();
-                pintarL((d && d.items) || [], ayuda, q);
+                pintar((d && d.items) || []);
             } catch (e) { if (yo === n) lista.innerHTML = '<div class="error">😕 No pude buscar. Probá de nuevo.</div>'; }
         };
-        const porSkus = (skus, ayuda, siVacio, q) => traer(`${PUBS_URL}/por-skus`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta, skus }) }, ayuda, siVacio, q);
-        const buscarTitulo = q => traer(`${PUBS_URL}/buscar?cuenta=${cuenta}&q=${encodeURIComponent(q)}&lim=150`, {});
+        const postSkus = skus => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta, skus }) });
+        const porSkus = (skus, ayuda, siVacio, q) => traer(`${PUBS_URL}/por-skus`, postSkus(skus), its => pintarL(its, ayuda, q), siVacio);
+        const buscarTitulo = q => traer(`${PUBS_URL}/buscar?cuenta=${cuenta}&q=${encodeURIComponent(q)}&lim=150`, {}, its => pintarL(its));
         // primero por MIS nombres de artículo (catálogo: "top l" → Top Lycra…); si no hay, por título de ML
         const buscarQ = q => { const sk = /^\s*MLA/i.test(q) ? [] : skusDeNombre(q); return sk.length ? porSkus(sk, '', () => buscarTitulo(q), q) : buscarTitulo(q); };
-        const inicial = () => (base.skus || []).length ? porSkus(base.skus, base.ayuda)
-            : base.q ? buscarQ(base.q) : (lista.innerHTML = '');
+        const inicial = async () => {
+            if (!(base.skus || []).length) return base.q ? buscarQ(base.q) : (lista.innerHTML = '');
+            const yo = n;
+            if (!CAT) await Promise.race([cargarCatalogo().catch(() => {}), sleep(4000)]);
+            if (yo !== n) return;              // ya escribió algo en el buscador
+            const rel = skusRelacionados(base.skus);
+            return traer(`${PUBS_URL}/por-skus`, postSkus(rel.todos), its => pintarRel(its, rel.base, base.ayuda));
+        };
         let tm = null;
         inp.oninput = () => { clearTimeout(tm); const q = inp.value.trim(); tm = setTimeout(() => q.length >= 2 ? buscarQ(q) : inicial(), 300); };
         o.onclick = e => {
             const mas = e.target.closest('[data-mas]');
             if (mas) { const d = o.querySelector('#pubOt' + mas.dataset.mas); d.hidden = !d.hidden; mas.classList.toggle('on', !d.hidden); return; }
             const it = e.target.closest('[data-id]');
-            if (it) return fin(linkPub(it.dataset.id));
+            if (it) { const f = FAM.get(it.dataset.id); if (f) LINK_INFO.set(String(f.rep.id), { it: f.rep, g: f.g }); return fin(linkPub(it.dataset.id)); }
             if (e.target.closest('[data-x]') || e.target === o) fin('');
         };
         document.body.appendChild(o);
         inicial();
     });
+}
+// ✨ con un link de ML en la caja: se averigua QUÉ publicación es (índice de publicaciones + tabla de packs) y se le
+// explica a la IA, así contesta "Sí, tenemos el pack x3, te dejo el link…" en vez de preguntar talle o color
+const mlaDe = u => { const m = String(u || '').match(/MLA-?(\d{6,})/i); return m ? 'MLA' + m[1] : ''; };
+async function infoLink(id, cuenta) {
+    if (LINK_INFO.has(id)) return LINK_INFO.get(id);
+    const ctas = [...new Set([cuenta, ...CUENTAS.map(c => c.nombre)].filter(Boolean))];
+    for (const c of ctas) {
+        const d = await fetchT(`${PUBS_URL}/buscar?cuenta=${encodeURIComponent(c)}&q=${id}&lim=5`, {}, 6000).then(r => r.json()).catch(() => null);
+        const its = (d && d.items) || [], it = its.find(x => x.id === id);
+        if (it) { const v = { it, g: its.filter(x => (x.family_id || x.id) === (it.family_id || it.id)) }; LINK_INFO.set(id, v); return v; }
+    }
+    return null;
+}
+function descLink(v, nivel) {          // nivel 0 = todo · 1 = sin talles · 2 = solo qué es
+    const { it, g } = v, skus = it._skus || [];
+    const nombre = String(it.family_name || it.title || '').replace(/\s+/g, ' ').trim();
+    let que = '';
+    if (CAT) {
+        const pk = skus.find(s => CAT.packs[s]);
+        if (pk) {
+            const es = CAT.packs[pk].map(c => CAT.bySku[String(c)]).filter(Boolean), tits = [...new Set(es.map(e => e.titulo))];
+            const et = packEtiqueta([pk]);
+            que = tits.length > 1 ? `combo de ${tits.join(' + ')}` : `${et ? et.toLowerCase() : 'pack'} de ${tits[0] || 'la prenda'}`;
+        } else if (CAT.bySku[skus[0]]) que = CAT.bySku[skus[0]].titulo;
+    }
+    // talles con stock en toda la familia (en la publicación se elige el talle)
+    if (nivel >= 2) return que || `«${nombre.slice(0, 40)}»`;
+    const tl = nivel ? [] : [...new Set((g || [it]).filter(x => x.status === 'active' && x.available_quantity > 0)
+        .flatMap(x => (x._skus || []).map(s => CAT && CAT.bySku[s] ? String(CAT.bySku[s].talle || '').trim() : '')).filter(Boolean))]
+        .sort((a, b) => talleOrden(a) - talleOrden(b));
+    return `«${nombre}»` + (que ? ` (${que})` : '') + (tl.length ? `, talles con stock: ${tl.join(', ')}` : '');
+}
+async function notaConLinks(nota, cuenta) {
+    nota = String(nota || '');
+    const links = [...new Set(nota.match(/https?:\/\/[^\s<>"']+/g) || [])].filter(mlaDe).slice(0, 3);
+    if (!links.length) return nota;
+    const cta = (CUENTAS.find(c => c.nombre.toLowerCase() === String(cuenta || '').toLowerCase()) || {}).nombre;
+    if (!CAT) await Promise.race([cargarCatalogo().catch(() => {}), sleep(3000)]);
+    const infos = await Promise.all(links.map(u => Promise.race([infoLink(mlaDe(u), cta).catch(() => null), sleep(7000).then(() => null)])));
+    if (!infos.some(Boolean)) return nota;
+    const soloLinks = !links.reduce((t, u) => t.split(u).join(' '), nota).replace(/[\s.,;:!¡¿?-]+/g, '');
+    const varios = links.length > 1;
+    const arma = nivel => {
+        const ds = links.map((u, k) => (varios ? `${k + 1}) ` : '') + (infos[k] ? descLink(infos[k], nivel) : 'otra publicación'));
+        return `\n(${varios ? 'Esos links son publicaciones nuestras, en orden: ' + ds.join('; ') : 'Ese link es nuestra publicación ' + ds[0]}. ` +
+            `Es para que sepas qué le mando; no hace falta repetirlo todo.)` +
+            (soloLinks ? `\nRespondele que sí, que ${varios ? 'los' : 'lo'} tenemos, y pasale ${varios ? 'los links' : 'el link'} tal cual. No le preguntes talle ni color: lo elige en la publicación.` : '');
+    };
+    // el worker corta lo del vendedor a 500 letras: que no se pierda el link
+    for (const nivel of [0, 1, 2]) { const x = arma(nivel); if (nota.length + x.length <= 495) return nota + x; }
+    return nota;
 }
 function autoAlto(t) { t.style.height = 'auto'; t.style.height = Math.min(160, Math.max(40, t.scrollHeight + 2)) + 'px'; if (t.id === 'msgTxt') refrescarAcc(); }
 // lo escrito es tuyo (no una sugerencia tocada) → aparecen ✨ y 🛠
@@ -4683,7 +4809,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-11z53';
+const APP_VER = '2026-12-12z54';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
