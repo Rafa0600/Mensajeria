@@ -1713,6 +1713,7 @@ async function cargarMensajes_(completo) {
         const deCtaMala = k => !okCtas.includes(k.split('|')[0]);
         if (ML_NOLEIDAS || !ERRORES.length) {
             ML_NOLEIDAS = new Set([...(ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(deCtaMala) : []), ...enML.keys()]);
+            if (!ERRORES.length) ML_NL_FRESCO = Date.now();
             okCtas.forEach(n => { ML_NL_T[n] = tPedido; });
             guardarNoLeidas();
         }
@@ -2083,6 +2084,19 @@ var ML_NL_T = (() => { try { return JSON.parse(localStorage.getItem('mensajes_ml
 function nlVieja(c) { const t = (ML_NL_T || {})[c.cuenta]; return !!t && tCliente(c) > t + 20000; }     // (declarada así: esSinLeer está más arriba)
 // Solo se toca el ícono si el número CAMBIA: en Windows, borrar el numerito hace que Chrome ponga la foto del perfil.
 // El último número puesto se anota en caches ('mm-badge'), donde también lo anota el sw.js al llegar un aviso.
+var ML_NL_FRESCO = 0;       // z65: la lista de sin leer se leyó de ML en esta apertura (no la guardada)
+// z65 APK: los avisos ya NO se borran al abrir la app (y tocarlos no los borra: "sticky"); quedan con el numerito
+// en el ícono mientras haya algo pendiente. Se sacan solos cuando no queda nada sin leer / sin responder de ese tipo.
+let _avLimp = null;
+function avLimpiarResueltos(nm, np) {
+    if (!NATIVO || !PN.getDeliveredNotifications) return;
+    clearTimeout(_avLimp);
+    _avLimp = setTimeout(async () => {
+        const l = await PN.getDeliveredNotifications().catch(() => null);
+        const fuera = ((l && l.notifications) || []).filter(x => /^prueba-/.test(x.tag || '') || (x.tag === 'mensajes' && nm === 0) || (x.tag === 'preguntas' && np === 0));
+        if (fuera.length) PN.removeDeliveredNotifications({ notifications: fuera }).catch(() => {});
+    }, 1500);
+}
 async function ponerNumerito(n) {
     if (!navigator.setAppBadge || !window.caches) return;
     try {
@@ -2304,6 +2318,8 @@ function pintar() {
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
     const ocultas = k => { const c = convs.leer()[k]; return !!c && recTapa(c) && !esStar(c); };
     ponerNumerito((ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : 0) + PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length);
+    if (NATIVO) avLimpiarResueltos(ML_NL_FRESCO && ML_NOLEIDAS ? [...ML_NOLEIDAS].filter(k => !ocultas(k)).length : -1,
+        PREG_T && !PREG_ERR && !PREG_FALTA_APP ? PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length : -1);
     const activos = Object.keys(FIL_OPS).filter(g => FIL[g]);
     const nAct = (SECCION === 'mensajes' ? activos.length : 0) + (FILTRO ? 1 : 0);
     $('nFil').textContent = nAct || '';
@@ -4223,8 +4239,19 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('[data-marcarresp]')) {
-            const c = convs.leer()[`${cuenta}|${venta}`] || {};
-            marcarResp(cuenta, venta, tCliente(c) || Date.now()); toast('✓ Marcada como respondida · vuelve si te escribe de nuevo'); return history.back();
+            const c = convs.leer()[`${cuenta}|${venta}`] || {}, k = `${cuenta}|${venta}`;
+            marcarResp(cuenta, venta, tCliente(c) || Date.now());
+            // z65: etiqueta SIN imprimir → ¿"Ignorar mensajes" para quien prepara? Usa lo que ya dijo la IA (no la vuelve
+            // a llamar): si dijo que la charla importa o es un cambio, no pregunta
+            const dIA = IA_ACT && IA_ACT.txt === txt && IA_ACT.d ? IA_ACT.d : null;
+            const yaNi = niDe(cuenta, venta) > 0 && ultCliMsgs(msgs, uid) <= niDe(cuenta, venta);
+            if (sinImprimir(info.ship) && !yaNi && claveStock() && !(dIA && (dIA.sin_importancia === false || dIA.es_cambio === true))
+                && await preguntarNoImp(!dIA)) {
+                marcarNoImp(cuenta, venta, Date.now()).then(() => toast('✓ Respondida · 🙈 quien prepara no tiene que leer los mensajes'))
+                    .catch(er => toast('✓ Respondida, pero no se pudo marcar "ignorar": ' + er.message, 6000));
+            } else toast('✓ Marcada como respondida · vuelve si te escribe de nuevo');
+            if (ABIERTA === k && $('sub').classList.contains('open')) history.back();
+            return;
         }
         if (t.closest('[data-noimp], [data-desnoimp]')) {
             const b = t.closest('#noimpBtn'), poner = !!t.closest('[data-noimp]');
@@ -5149,11 +5176,11 @@ function avisoMitad(md, k) {
     });
 }
 // Después de responder una charla que no pide nada para el paquete: ¿"Ignorar mensajes" para quien prepara?
-function preguntarNoImp() {
+function preguntarNoImp(sinIA) {
     return new Promise(res => {
         const o = document.createElement('div'); o.className = 'conf';
         o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>🙈 ¿Mensajes sin importancia?</b></div>` +
-            `<div class="conf-pie" style="font-size:14px;margin:6px 0 12px">La charla no pide nada para el paquete. ¿La marco para que quien prepara <b>no tenga que leer los mensajes</b>? (si vuelve a escribir, se avisa de nuevo)</div>` +
+            `<div class="conf-pie" style="font-size:14px;margin:6px 0 12px">${sinIA ? 'La etiqueta todavía no está impresa.' : 'La charla no pide nada para el paquete.'} ¿La marco para que quien prepara <b>no tenga que leer los mensajes</b>? (si vuelve a escribir, se avisa de nuevo)</div>` +
             `<div class="conf-bt"><button class="editar" data-no>No</button><button class="si" data-si>🙈 Sí, ignorar</button></div></div>`;
         o.onclick = e => {
             if (e.target.closest('[data-si]')) { o.remove(); return res(true); }
@@ -5305,7 +5332,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z64';
+const APP_VER = '2026-12-13z65';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5412,8 +5439,17 @@ if (NATIVO) {
     });
     // llegó un aviso con la app abierta (Android no lo muestra): se trae lo nuevo y sale el cartelito de abajo
     PN.addListener('pushNotificationReceived', () => { try { cargarMensajes(false); pregDeFondo(); } catch (er) {} });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { PN.removeAllDeliveredNotifications().catch(() => {}); avBanner(); } });
-    PN.removeAllDeliveredNotifications().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') avBanner(); });   // z65: los avisos quedan (ver avLimpiarResueltos)
+    // z65: botón ATRÁS de Android (APK 1.8+): cierra lo que esté abierto (charla, ajustes, cartel); en la lista, sale como "inicio"
+    const APPP = CAP.Plugins.App;
+    if (APPP && APPP.addListener) APPP.addListener('backButton', ev => {
+        const sub = $('sub').classList.contains('open'), cf = [...document.querySelectorAll('.conf')].pop();
+        if (cf && !sub) {           // cartel/hoja suelta (Filtrar…) → se cierra
+            const x = cf.querySelector('[data-listo], [data-x], [data-no]'); if (x) x.click(); if (cf.isConnected) cf.remove(); return;
+        }
+        if (ev && ev.canGoBack) return history.back();
+        if (APPP.minimizeApp) APPP.minimizeApp().catch(() => APPP.exitApp()); else APPP.exitApp();
+    });
     crearCanal().then(avBanner);          // z56: que existan los dos canales (mensajes / preguntas) antes del primer aviso · z62: ¿suenan?
 }
 // al abrir/volver a la app: se borran los avisos ya mostrados (si no, Windows deja el numerito del aviso)
