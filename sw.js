@@ -1,7 +1,7 @@
 // Mikra Mensajes — service worker (para instalarla como app)
 // La página SIEMPRE se baja de internet (así nunca queda una versión vieja);
 // la copia guardada se usa solo si no hay conexión. ML y la nube (workers.dev) no se tocan.
-const CACHE = 'mikra-mensajes-v5';
+const CACHE = 'mikra-mensajes-v5';   // z71: navegación con tope de 6 s
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -48,14 +48,22 @@ self.addEventListener('notificationclick', event => {
   }));
 });
 
+// z71: si internet está trabado (el pedido no contesta ni falla) la app quedaba en NEGRO sin fin. Ahora, al abrir la
+// app (navegación), si en 6 s no llegó la página se muestra la copia guardada; la de internet se guarda igual cuando llega.
+const guardada = (req, url) => caches.match(req).then(r => r || caches.match(url.origin + url.pathname)).then(r => r || caches.match('./index.html'));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  e.respondWith(
-    fetch(e.request, { cache: 'no-store' }).then(r => {
-      // z52: se guarda SIN el ?v=… (antes cada control de versión guardaba otra copia entera de la página, sin fin)
-      if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(url.search ? url.origin + url.pathname : e.request, copia)); }
-      return r;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match(url.origin + url.pathname)).then(r => r || caches.match('./index.html')))
-  );
+  const red = fetch(e.request, { cache: 'no-store' }).then(r => {
+    // z52: se guarda SIN el ?v=… (antes cada control de versión guardaba otra copia entera de la página, sin fin)
+    if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(url.search ? url.origin + url.pathname : e.request, copia)); }
+    return r;
+  });
+  if (e.request.mode !== 'navigate') { e.respondWith(red.catch(() => guardada(e.request, url))); return; }
+  e.respondWith(new Promise(res => {
+    let listo = false;
+    const dar = r => { if (!listo && r) { listo = true; res(r); } };
+    red.then(dar, () => guardada(e.request, url).then(r => dar(r || Response.error())));
+    setTimeout(() => guardada(e.request, url).then(dar), 6000);
+  }));
 });

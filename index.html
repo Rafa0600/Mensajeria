@@ -812,7 +812,24 @@
     // z62: y tiene que estar COMPROBADA con el servidor (no alcanza con que haya algo guardado: puede ser una vieja)
     function firmaClave(v) { let h = 2166136261; for (const ch of String(v)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return 'f' + h.toString(36) + String(v).length; }
     try { const c = localStorage.getItem('mikra_clave_stock'); if (!c || localStorage.getItem('mensajes_clave_ok') !== firmaClave(c)) document.documentElement.classList.add('sin-clave'); }
-    catch (e) { document.documentElement.classList.add('sin-clave'); }</script>
+    catch (e) { document.documentElement.classList.add('sin-clave'); }
+    // z71: errores de la página anotados (los últimos 5) → se mandan a la nube con el diag de la APK
+    window.addEventListener('error', e => { try { const a = JSON.parse(localStorage.getItem('mm_errs') || '[]'); a.push(new Date().toLocaleString('es-AR') + ' ' + String(e.message || e.type) + ' @' + (e.lineno || '')); localStorage.setItem('mm_errs', JSON.stringify(a.slice(-5))); } catch (er) {} });
+    // z71: APK 1.11+ — la página avisa que cargó (si no, a los 12 s sale el cartel Reintentar / Reiniciar en vez de la pantalla negra)
+    function avListo() {
+        try {
+            const C = window.Capacitor, A = C && C.Plugins && C.Plugins.Ajustes;
+            if (!A || !A.listo || !(C.isNativePlatform && C.isNativePlatform())) return;
+            A.listo().then(r => {
+                let errs = ''; try { errs = JSON.parse(localStorage.getItem('mm_errs') || '[]').join('\n'); } catch (e) {}
+                const d = ((r && r.diag) || '') + (errs ? 'errores JS:\n' + errs : '');
+                if (!d) return;
+                fetch('https://mikra-historial.rafaelassir.workers.dev/api/diag', { method: 'POST', headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ app: 'mensajes', txt: d, ms: r && r.ms, ua: navigator.userAgent }) })
+                    .then(x => { if (x.ok) localStorage.removeItem('mm_errs'); }).catch(() => {});
+            }).catch(() => {});
+        } catch (e) {}
+    }</script>
     <style>
         html.sin-clave body > *:not(#puerta) { display: none !important; }
         #puerta { position: fixed; inset: 0; z-index: 9999; background: var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -870,6 +887,7 @@ if (document.documentElement.classList.contains('sin-clave')) {
     f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) probar(v, false); };
     let g = ''; try { g = localStorage.getItem('mikra_clave_stock') || ''; } catch (e) {}
     if (g) probar(g, true); else setTimeout(() => inp.focus(), 80);       // había una guardada sin comprobar: se prueba sola
+    avListo();
 }
 </script>
 <script>
@@ -5456,7 +5474,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z70';
+const APP_VER = '2026-12-13z71';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -5554,6 +5572,7 @@ const conCatalogo = () => Promise.race([CAT_LISTO, sleep(5000)]);      // para a
 (async () => {
     sembrarVistos();
     pintar();
+    setTimeout(avListo, 0);       // z71: el vigía de la APK se apaga recién cuando la lista ya se dibujó
     bajarArchivados();
     estadoAppML();
     await conCatalogo();          // z52: como mucho 5 s (la primera vez el catálogo puede tardar 30 s)
