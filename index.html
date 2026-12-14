@@ -814,7 +814,7 @@
     try { const c = localStorage.getItem('mikra_clave_stock'); if (!c || localStorage.getItem('mensajes_clave_ok') !== firmaClave(c)) document.documentElement.classList.add('sin-clave'); }
     catch (e) { document.documentElement.classList.add('sin-clave'); }
     // z71: errores de la página anotados (los últimos 5) → se mandan a la nube con el diag de la APK
-    window.addEventListener('error', e => { try { const a = JSON.parse(localStorage.getItem('mm_errs') || '[]'); a.push(new Date().toLocaleString('es-AR') + ' ' + String(e.message || e.type) + ' @' + (e.lineno || '')); localStorage.setItem('mm_errs', JSON.stringify(a.slice(-5))); } catch (er) {} });
+    window.addEventListener('error', e => { try { if (/falta la clave/.test(String(e.message))) return; const a = JSON.parse(localStorage.getItem('mm_errs') || '[]'); a.push(new Date().toLocaleString('es-AR') + ' ' + String(e.message || e.type) + ' @' + (e.lineno || '')); localStorage.setItem('mm_errs', JSON.stringify(a.slice(-5))); } catch (er) {} });
     // z71: APK 1.11+ — la página avisa que cargó (si no, a los 12 s sale el cartel Reintentar / Reiniciar en vez de la pantalla negra)
     function avListo() {
         try {
