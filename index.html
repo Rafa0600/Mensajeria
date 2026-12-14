@@ -4821,6 +4821,20 @@ function articulosAludidos(opc, txs) {
     const max = Math.max(...score);
     return max > 0 && score.filter(x => x === max).length === 1 ? [ns[score.indexOf(max)]] : [];
 }
+// z72: "cambiar EL FUCSIA por rosa claro" / "el gris x azul" / "rosa claro en vez del fucsia": se cambia ESE color
+// (el que nombra ANTES del "por") y el resto queda como está. Antes "fucsia" contaba como color que pidió QUEDARSE
+// y cambiaba la otra prenda (ORSA296006: compró Fucsia S + Gris Jaspeado S → se cambió la Gris por Rosa Claro).
+// tx ya normalizado (nrmPal) · tiene = colores que compró de ese artículo · devuelve {colorQueDeja: colorNuevo}
+function paresPorColor(g, tx, tiene) {
+    const r = {}, w = c => nrmPal(c).trim().replace(/ /g, ' +');
+    g.colores.forEach(A => { if (!tiene.has(A)) return; g.colores.forEach(B => {
+        if (A === B) return;
+        const ok = new RegExp(' ' + w(A) + ' (?:[a-z0-9]+ ){0,4}(?:por|x|a) (?:[a-z0-9]+ ){0,2}' + w(B) + ' ').test(tx)
+            || new RegExp(' ' + w(B) + ' (?:[a-z0-9]+ ){0,3}en (?:vez|lugar) (?:de |del )?(?:[a-z0-9]+ ){0,2}' + w(A) + ' ').test(tx);
+        if (ok && (!r[A] || w(B).length > w(r[A]).length)) r[A] = B;     // "rosa claro" gana sobre "rosa"
+    }); });
+    return r;
+}
 function sugerirLlevas(opc, textos) {
     const out = {}, txs = (textos || []).filter(t => String(t || '').trim());
     const pal = t => nrmPal(t).trim().split(' ');
@@ -4835,6 +4849,12 @@ function sugerirLlevas(opc, textos) {
         if (!ts.length) ts = nombrados(g, txs.join(' . ')).ts;
         const num = e => { if (!e) return -1; const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
         const talleDe = a => { const tsI = ts.filter(t => t !== a.t); return tsI.length === 1 ? tsI[0] : a.t; };
+        // z72: el mensaje que decide dice "X por Y" → cambia la de color X (no la otra)
+        const pares = tx ? paresPorColor(g, nrmPal(tx), new Set(idx.map(i => opc[i].c))) : {};
+        if (Object.keys(pares).length) {
+            idx.forEach(i => { const B = pares[opc[i].c], e = B && g.celda(B, talleDe(opc[i])); if (e && e.sku !== opc[i].sku) out[i] = e.sku; });
+            return;
+        }
         // bolsa de colores pedidos, con cantidad si la dijo ("2 negras" = 2 veces Negro)
         const bolsa = [];
         cs.forEach(c => { const q = cantColor(c, pal(tx)) || 1; for (let i = 0; i < q; i++) bolsa.push(c); });
@@ -4954,12 +4974,7 @@ function sugerirSobrePrevio(opc, items, textos) {
         for (let j = txs.length - 1; j >= 0; j--) {
             const tx = nrmPal(txs[j]);
             for (const n of new Set(virt.map(v => v.n))) {
-                const g = grillaDe(n), r = {};
-                g.colores.forEach(A => g.colores.forEach(B => {
-                    if (A === B || !virt.some(v => v.n === n && v.c === A)) return;
-                    const re = new RegExp(nrmPal(A).trim().replace(/ /g, ' +') + ' (?:[a-z0-9]+ ){0,4}(?:por|x|a) (?:[a-z0-9]+ ){0,2}' + nrmPal(B).trim().replace(/ /g, ' +') + ' ');
-                    if (re.test(tx)) r[A] = B;
-                }));
+                const g = grillaDe(n), r = paresPorColor(g, tx, new Set(virt.filter(v => v.n === n).map(v => v.c)));
                 if (Object.keys(r).length) {
                     const ts = nombrados(g, txs[j]).ts, o = {};
                     virt.forEach((v, i) => { if (v.n !== n || !r[v.c]) return;
@@ -5474,7 +5489,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-13z71';
+const APP_VER = '2026-12-14z72';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
