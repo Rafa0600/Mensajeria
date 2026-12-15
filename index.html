@@ -3396,6 +3396,26 @@ function camInsertar(txt, frase) {
     txt.dispatchEvent(new Event('input')); autoAlto(txt);
 }
 let CAM_IA = '';                      // pregunta para la que tocaste "🤖 Respuesta con esto" (la IA recibe van_a_ingresar)
+// ¿Pregunta por algo que no hay? Color nombrado sin stock (en el talle que nombra, o en ninguno) o talle nombrado sin stock
+function camHaceFalta(lp) {
+    if (!lp) return false;
+    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const tls = lp.tls.map(String);
+    const st = (c, t) => lp.celdas.filter(e => (c == null || e.color === c) && (t == null || String(e.talle) === t)).reduce((s, e) => s + Math.max(0, num(e)), 0);
+    if (lp.cols.length) return lp.cols.some(c => tls.length ? tls.some(t => st(c, t) <= 0) : st(c, null) <= 0);
+    return tls.some(t => st(null, t) <= 0);
+}
+// Lo que se le pide a la IA. Para preguntas la PC arma el caso ella sola y solo le llega la indicación (✍️),
+// por eso "van a ingresar" va como indicación (máx. 500 letras en el worker).
+function camNota(c) {
+    const { x, tls, dias } = c;
+    const nu = x.viene.filter(v => v.nuevo).map(v => v.txt), re = x.viene.filter(v => !v.nuevo).map(v => v.txt);
+    let s = `Decile que eso no hay ahora, pero que en aproximadamente ${dias} días ${tls.length ? `en talle ${listaY(tls)} ` : ''}van a ingresar` +
+        (nu.length ? ` en los colores ${listaY(nu)}` : '') + (re.length ? `${nu.length ? ', y se reponen' : ' (se reponen)'} ${listaY(re)}` : '') +
+        '. Nombrá como "van a ingresar" SOLO esos (ni otros colores ni fecha exacta). Si querés, nombrá también lo que hay disponible.';
+    if (s.length > 490) s = s.replace(/, y se reponen [^.]*/, '').replace(/ \(se reponen\) [^.]*/, '');
+    return s.slice(0, 490);
+}
 async function pintarCamino(q, arts) {
     const box = $('camBox'); if (!box) return;
     const id = 'preg|' + q.id;
@@ -3403,7 +3423,9 @@ async function pintarCamino(q, arts) {
     let rows; try { rows = await enCamino(); } catch (e) { return; }
     if (ABIERTA !== id || !box.isConnected) return;
     const titulos = [...new Set(arts.map(a => a.n))];
-    const lp = loPreguntado(q, arts) || { tls: [], cols: [] };
+    const lp = loPreguntado(q, arts);
+    // z75: solo si pregunta por algo que NO hay (color sin stock, o talle sin stock). "¿Qué colores tenés?" no.
+    if (!camHaceFalta(lp)) { box.innerHTML = ''; return; }
     const tls = lp.tls.map(String), cols = lp.cols;
     const cfg = camCfg(), x = camCalc(rows, titulos, tls, cols, cfg);
     if (!x.cortes.length) { box.innerHTML = ''; return; }
@@ -3428,7 +3450,7 @@ async function pintarCamino(q, arts) {
         if (t.matches('[data-camdisp]')) { box.dataset.disp = t.checked ? '1' : ''; return pintarCamino(q, arts); }
         const txt = $('msgTxt');
         if (t.closest('[data-camtxt]') && txt) { const f = camFrase(box._cam.x, box._cam.tls, box._cam.dias, box._cam.conDisp); if (f) { camInsertar(txt, f); toast('🚚 Agregado al mensaje · revisalo'); } return; }
-        if (t.closest('[data-camia]') && txt) { CAM_IA = String(q.id); correrIA(() => casoPregunta(q), txt); $('iaOut') && $('iaOut').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+        if (t.closest('[data-camia]') && txt) { CAM_IA = String(q.id); correrIA(() => casoPregunta(q), txt, undefined, camNota(box._cam)); $('iaOut') && $('iaOut').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
     };
 }
 // Lo que recibe la IA (solo si tocaste "🤖 Respuesta con esto" en esa pregunta)
@@ -4217,10 +4239,11 @@ function sacarColores({ texto, caso, k, nOpc, alUsar, alCombinar }) {
 let CONV_ABIERTA = null;            // { cuenta, venta } de la conversación abierta
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
-async function correrIA(datosFn, txt, key) {
+async function correrIA(datosFn, txt, key, notaFija) {
     // key = sugerencia preparada (al abrir); sin key = el botón 🤖: pide una nueva
+    // notaFija (z75): indicación armada por la app (🚚 Respuesta con esto) — no toca lo que escribiste en la caja
     const out = $('iaOut'), b = $('iaBtn');
-    const nota = tomarNota(txt);
+    const nota = notaFija || tomarNota(txt);
     const j = key && !nota ? iaPara(key, datosFn) : null;
     if (nota) IA_NOTA = nota;
     // z52: la clave de ESTA charla se toma ahora (antes se leía al terminar, 20-50 s después: si ya estabas en otra
@@ -5908,7 +5931,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z74';
+const APP_VER = '2026-12-15z75';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
