@@ -251,6 +251,7 @@
         .mt .tk { margin: 0 0 0 4px; }
         .cv-pie { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
         .cv-pie img { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; background: #fff; flex: none; }
+        .cat-n { color: var(--text); font-weight: 700; } .cat-p { color: var(--blue); font-weight: 600; }
         .cv-pie .tx { font-size: 12px; color: var(--muted-2); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .resp { font-size: 10.5px; font-weight: 700; color: var(--green); flex: none; }
         .postergado { font-size: 11px; font-weight: 800; color: var(--orange); background: color-mix(in srgb, var(--orange) 16%, transparent); border: 1.5px solid var(--orange); padding: 1px 7px; border-radius: 6px; flex: none; }
@@ -2218,7 +2219,7 @@ function avLimpiarResueltos(sinAll, pregs) {
             const k = `${q.cuenta}|${q.id}`;
             if (ab === 'preg|' + q.id || hay.has('p-' + k) || n >= 15) continue;
             n++;
-            await A.avisoLocal({ tag: 'p-' + k, titulo: `${q.cuenta} · ${(q.item && q.item.titulo) || 'Pregunta'}`, texto: q.texto || 'Pregunta sin responder',
+            await A.avisoLocal({ tag: 'p-' + k, titulo: `${q.cuenta} · ${nombreCat(q.item) || (q.item && q.item.titulo) || 'Pregunta'}`, texto: q.texto || 'Pregunta sin responder',
                 url: './?preg=' + encodeURIComponent(k), ic: 'ic_stat_preguntas' }).catch(() => {});
         }
     }, 1500);
@@ -2628,6 +2629,40 @@ async function cargarPreguntas_() {
     const limite = Date.now() - PREG_DIAS * 86400000;
     void limite;     // las preguntas las prepara la nube (cron del worker), no el celu
 }
+// ══ z77: en PREGUNTAS el nombre del artículo como en el catálogo (Cloudflare) en vez del título largo de ML
+// ("Pollera Barbie Evase" y no "Falda Larga Acampanada Evase Fiesta… Azul Marino Xl") + lo que pregunta (color / talle).
+// item_id → nombre queda guardado para "Últimas respuestas" (ahí ML no manda los SKU).
+const ITEM_CAT_LS = 'mensajes_item_cat_v1';
+const ITEM_CAT = (() => { try { return JSON.parse(localStorage.getItem(ITEM_CAT_LS) || '{}'); } catch (e) { return {}; } })();
+let ITEM_CAT_T = 0;
+function nombreCat(it) {
+    if (!it) return '';
+    const id = String(it.id || it.item_id || '');
+    if (CAT && (it.skus || []).length) {
+        const ns = [...new Set(artsDePub(it).map(a => a.n))].filter(Boolean);
+        if (ns.length) {
+            const n = ns.length > 2 ? `${ns.slice(0, 2).join(' + ')} +${ns.length - 2}` : ns.join(' + ');
+            if (id && ITEM_CAT[id] !== n) {
+                ITEM_CAT[id] = n; clearTimeout(ITEM_CAT_T);
+                ITEM_CAT_T = setTimeout(() => { try { const ks = Object.keys(ITEM_CAT); ks.slice(0, Math.max(0, ks.length - 600)).forEach(k => delete ITEM_CAT[k]);
+                    localStorage.setItem(ITEM_CAT_LS, JSON.stringify(ITEM_CAT)); } catch (e) {} }, 500);
+            }
+            return n;
+        }
+    }
+    return (id && ITEM_CAT[id]) || '';
+}
+function pidePor(q) {                 // "Negro · talle XL" (lo que nombra la pregunta)
+    try {
+        if (!CAT || !q || !q.item) return '';
+        const lp = loPreguntado(q, artsDePub(q.item));
+        return lp ? [...lp.cols, ...lp.tls.map(t => 'talle ' + t)].slice(0, 4).join(' · ') : '';
+    } catch (e) { return ''; }
+}
+function tituloPregHTML(it, q) {
+    const n = nombreCat(it), p = q ? pidePor(q) : '';
+    return (n ? `<b class="cat-n">${esc(n)}</b>` : esc(it.titulo || it.id || it.item_id || '')) + (p ? ` <span class="cat-p">· pregunta por ${esc(p)}</span>` : '');
+}
 // 💬 Últimas respuestas a preguntas: pregunta, respuesta y cuánto se tardó. De a 2 días ("Cargar más" suma 2).
 function demora(ms) {
     const m = Math.max(0, Math.round(ms / 60000));
@@ -2682,7 +2717,7 @@ function verRespondidas() {
         const desde = Date.now() - RESP.dias * 86400000;
         const toks = sinAc(inp.value).split(/\s+/).filter(Boolean);
         const todasV = RESP.lista.filter(q => (!FILTRO || q.cuenta === FILTRO) && new Date(q.fecha).getTime() >= desde);
-        const vs = toks.length ? todasV.filter(q => { const t = sinAc(`${q.texto} ${q.respuesta} ${q.nick} ${q.titulo}`); return toks.every(w => t.includes(w)); }) : todasV;
+        const vs = toks.length ? todasV.filter(q => { const t = sinAc(`${q.texto} ${q.respuesta} ${q.nick} ${q.titulo} ${nombreCat({ id: q.item_id })}`); return toks.every(w => t.includes(w)); }) : todasV;
         const ds = vs.filter(q => q.fecha_resp).map(q => new Date(q.fecha_resp) - new Date(q.fecha));
         const prom = ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : 0;
         const med = ds.length ? [...ds].sort((a, b) => a - b)[Math.floor(ds.length / 2)] : 0;
@@ -2695,7 +2730,7 @@ function verRespondidas() {
                     `<span class="cv-nick">${esc(q.nick || 'Usuario')}</span><span class="cv-hora">${esc(cuando(q.fecha))}</span>` +
                     (ms != null ? `<span class="resp-dem ${cls(ms)}">⏱ ${demora(ms)}</span>` : '') + `</div>` +
                     `<div class="resp-q">${marcar(q.texto, toks)}</div><div class="resp-a">${marcar(q.respuesta, toks)}</div>` +
-                    `<div class="cv-pie">${q.foto ? `<img src="${esc(q.foto)}" loading="lazy" alt="">` : ''}<span class="tx">${esc(q.titulo || q.item_id)}</span></div></div>`; }).join('') +
+                    `<div class="cv-pie">${q.foto ? `<img src="${esc(q.foto)}" loading="lazy" alt="">` : ''}<span class="tx" title="${esc(q.titulo || '')}">${nombreCat({ id: q.item_id }) ? `<b class="cat-n">${esc(nombreCat({ id: q.item_id }))}</b>` : esc(q.titulo || q.item_id)}</span></div></div>`; }).join('') +
             (cargando ? '<div class="cargando">Buscando…</div>'
                 : !vs.length ? `<div class="vacio">${toks.length ? 'Nada con esa búsqueda.' : 'No hay respuestas en estos días.'}</div>` : '') +
             (!cargando && CUENTAS.some(c => !RESP.fin[c.nombre]) ? `<button class="btn2" data-mas style="width:100%;height:42px;margin:6px 0 14px">Cargar 2 días más</button>` : '');
@@ -2722,12 +2757,12 @@ function pintarPreguntas() {
     const l = VER_VIEJAS ? todas : todas.filter(q => new Date(q.fecha).getTime() >= limite);
     if (!l.length) html += PREG_CARGANDO && !PREG_T ? '<div class="cargando">Buscando preguntas sin responder…</div>'
         : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.<br><button class="btn2" data-respondidas style="margin-top:14px;height:40px;padding:0 16px">💬 Ver últimas respuestas</button></div>');
-    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo)).map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
+    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo, nombreCat(q.item))).map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
         `<div class="cv-top"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
         `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span>` +
         `<span class="cv-hora">${esc(cuando(q.fecha))}<small class="cv-hace" data-hace="${esc(q.fecha)}"> · ${esc(hace(q.fecha))}</small></span></div>` +
         `<div class="cv-msg">${esc(q.texto)}</div>` +
-        `<div class="cv-pie">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span class="tx">${esc(q.item.titulo || q.item.id)}</span>` +
+        `<div class="cv-pie">${q.item.foto ? `<img src="${esc(q.item.foto)}" loading="lazy" alt="">` : ''}<span class="tx" title="${esc(q.item.titulo || '')}">${tituloPregHTML(q.item, q)}</span>` +
         (iaCache.get('preg|' + q.id) ? `<span class="ia-lista">✨ lista</span>` : '') + `</div></div>`).join('');
     if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
         ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
@@ -4432,7 +4467,7 @@ async function abrirPregunta(id) {
         `<b>${esc(q.usuario.nick || 'Pregunta')}</b><button class="hdr-btn" data-cerrar>✕</button></div>` +
         `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
-        `<span style="-webkit-line-clamp:3"><b style="color:var(--text)">${esc(it.titulo || it.id)}</b>${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
+        `<span style="-webkit-line-clamp:3" title="${esc(it.titulo || '')}"><b style="color:var(--text)">${esc(nombreCat(it) || it.titulo || it.id)}</b>${pidePor(q) ? ` <span class="cat-p">· pregunta por ${esc(pidePor(q))}</span>` : ''}${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
         `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">${it.flex ? '<span class="tipo flex">🏍 FLEX</span>' : ''}` +
         (it.logistica === 'cross_docking' ? '<span class="tipo correo">🚚 COLECTA</span>' : (it.logistica || !it.flex) ? '<span class="tipo correo">📮 CORREO</span>' : '') +
         (zonaUsuario(q.usuario) ? `<span class="zona">📍 ${esc(zonaUsuario(q.usuario))}</span>` : '') +
@@ -5928,7 +5963,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z76';
+const APP_VER = '2026-12-15z77';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -6017,6 +6052,7 @@ async function abrirPregAviso(id) {
     toast('Esa pregunta ya no está pendiente');
 }
 const CAT_LISTO = cargarCatalogo().catch(() => {});
+CAT_LISTO.then(() => { try { if (SECCION === 'preguntas' && !ABIERTA) pintar(); } catch (e) {} });     // z77: nombres del catálogo en la lista
 const conCatalogo = () => Promise.race([CAT_LISTO, sleep(5000)]);      // para abrir una charla con fotos y talles
 {
     const q = new URLSearchParams(location.search), v = (q.get('venta') || '').replace(/\D/g, '');
