@@ -685,6 +685,20 @@
         .preg-stock table.st td { min-width: 52px; height: 36px; font-size: 16px; border-radius: 9px; }
         .preg-stock table.st td.nube { opacity: .6; }
         .preg-stock .ps-pie { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
+        /* z74: 🚚 Van a ingresar (cortes en el taller) */
+        .cam { margin: 6px 0 4px; background: color-mix(in srgb, var(--blue) 8%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--blue) 45%, transparent); border-radius: 12px; padding: 8px 10px; font-size: 13.5px; line-height: 1.4; }
+        .cam h6 { display: flex; align-items: center; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--blue); margin: 0 0 6px; font-weight: 800; }
+        .cam-d { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--text); font-weight: 600; }
+        .cam-d button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font-size: 17px; font-weight: 800; }
+        .cam-d b { font-family: 'Space Mono', monospace; font-size: 16px; min-width: 22px; text-align: center; }
+        .cam-cs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+        .cam-c { height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 600; text-decoration: line-through; }
+        .cam-c.on { background: color-mix(in srgb, var(--blue) 18%, var(--surface)); border-color: var(--blue); color: var(--text); text-decoration: none; }
+        .cam-c.viejo { border-style: dashed; }
+        .cam-v { margin: 3px 0; } .cam-v b { color: var(--green); }
+        .cam-y, .cam-no { margin: 3px 0; font-size: 12.5px; color: var(--muted); } .cam-no { color: var(--orange); }
+        .cam-chk { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 13px; }
+        .cam-bt { display: flex; gap: 6px; margin-top: 6px; } .cam-bt .btn2 { flex: 1; height: 40px; }
         .ia-lista { font-size: 11px; font-weight: 700; color: var(--yellow); white-space: nowrap; }
         .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
@@ -3313,6 +3327,118 @@ function pintarLoPreguntado(q, arts) {
     if (h && hayNube) h += `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>`;
     box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real de lo que pregunta</h6>${h}</div>` : '';
 }
+// ══ z74: 🚚 VAN A INGRESAR — cortes que están en el taller (los mismos del "🚚 En camino" de Análisis de Ventas) ══
+// Para decir "Negro no hay, pero en aprox. 10 días van a ingresar en estos colores". Elegís qué cortes cuentan y
+// los días. NO se nombra lo que ya hay: sin talle, el color que ya tiene stock en todos los talles que trae el corte;
+// con talle, el color que ya hay en ese talle.
+const ENCAMINO_URL = 'https://ventas-analisis.rafaelassir.workers.dev/encamino';
+const ENCAMINO_VIEJO = 60;            // días: un corte sin "Llegó" de hace más arranca apagado (igual que el dashboard)
+const CAM_LS = 'mensajes_encamino_v1';
+let ENCAMINO = null;
+async function enCamino() {
+    if (ENCAMINO && Date.now() - ENCAMINO.t < 10 * 60000) return ENCAMINO.rows;
+    const d = await fetchT(ENCAMINO_URL, { cache: 'no-store' }, 15000).then(r => r.json());
+    ENCAMINO = { t: Date.now(), rows: (d && d.rows) || [] };
+    return ENCAMINO.rows;
+}
+function camCfg() {
+    let c = {}; try { c = JSON.parse(localStorage.getItem(CAM_LS) || '{}'); } catch (e) {}
+    return { dias: c.dias > 0 ? c.dias : 10, cortes: c.cortes || {} };       // cortes: {"443": true|false} lo que tocaste
+}
+function camGuardar(c) { try { localStorage.setItem(CAM_LS, JSON.stringify(c)); } catch (e) {} }
+const camEdad = f => Math.max(0, Math.round((Date.now() - new Date(String(f).slice(0, 10) + 'T12:00')) / 86400000));
+const camOn = (cfg, k) => k.corte in cfg.cortes ? !!cfg.cortes[k.corte] : !k.viejo;
+const listaY = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : (a[0] || '');
+// rows del /encamino → qué viene, qué ya hay y qué pidió que no viene. tls/cols = lo que nombra la pregunta.
+function camCalc(rows, titulos, tls, cols, cfg) {
+    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const mios = rows.filter(r => titulos.includes(r.titulo) && Number(r.u) > 0);
+    const cortes = [...new Map(mios.map(r => [String(r.corte), null])).keys()].map(corte => {
+        const rs = mios.filter(r => String(r.corte) === corte), fecha = rs.map(r => r.fecha).sort()[0];
+        return { corte, fecha, u: rs.reduce((s, r) => s + Number(r.u || 0), 0), edad: camEdad(fecha), viejo: camEdad(fecha) > ENCAMINO_VIEJO };
+    }).sort((a, b) => a.edad - b.edad);
+    const activos = new Set(cortes.filter(k => camOn(cfg, k)).map(k => k.corte));
+    const stockDe = r => { const e = (CAT && CAT.bySku[r.sku]) || grillaDe(r.titulo).celda(r.color, r.talle); return e ? num(e) : 0; };
+    const porColor = new Map();          // color → Map(talle → hay stock ahora)
+    mios.filter(r => activos.has(String(r.corte)) && (!tls.length || tls.includes(String(r.talle)))).forEach(r => {
+        const m = porColor.get(r.color) || new Map(); porColor.set(r.color, m);
+        m.set(String(r.talle), (m.get(String(r.talle)) || 0) + stockDe(r));
+    });
+    const viene = [], yaHay = [];
+    [...porColor].forEach(([c, m]) => {
+        const faltan = [...m].filter(([, s]) => s <= 0).map(([t]) => t).sort((a, b) => talleOrden(a) - talleOrden(b));
+        if (!faltan.length) return yaHay.push(c);
+        // sin talle: si ese color ya tiene stock en algún talle, se aclara cuáles vienen ("Rojo (S y M)")
+        const algo = !tls.length && titulos.some(n => { const g = grillaDe(n); return g.talles.some(t => { const e = g.celda(c, t); return e && num(e) > 0; }); });
+        // nuevo = hoy no hay ese color en ningún talle · repone = ya hay algunos talles y vienen los que faltan
+        viene.push({ c, nuevo: !algo, txt: algo ? `${c} (${listaY(faltan)})` : c, pidio: cols.includes(c) });
+    });
+    viene.sort((a, b) => (b.pidio - a.pidio) || (b.nuevo - a.nuevo) || a.c.localeCompare(b.c, 'es'));
+    const disp = [...new Set(titulos.flatMap(n => { const g = grillaDe(n);
+        return g.colores.filter(c => (tls.length ? tls : g.talles).some(t => { const e = g.celda(c, String(t)) || g.celda(c, t); return e && num(e) > 0; })); }))];
+    const noViene = cols.filter(c => !porColor.has(c) && !disp.includes(c));
+    return { cortes, activos, viene, yaHay, disp, noViene };
+}
+// La frase para el mensaje
+function camFrase(x, tls, dias, conDisp) {
+    const pre = tls.length ? `En talle ${listaY(tls)}` : '';
+    const nu = x.viene.filter(v => v.nuevo).map(v => v.txt), re = x.viene.filter(v => !v.nuevo).map(v => v.txt);
+    const d = conDisp && x.disp.length ? `${pre ? pre + ' tenemos' : 'Tenemos'} disponibles ${listaY(x.disp)}. ` : '';
+    if (!nu.length && !re.length) return d.trim();
+    const ini = `${d ? 'Y en' : pre ? pre + ', en' : 'En'} aproximadamente ${dias} días`;
+    if (!nu.length) return d + `${ini} se reponen ${listaY(re)}.`;
+    return d + `${ini} van a ingresar ${nu.length > 1 ? 'en los colores' : 'en'} ${listaY(nu)}.` + (re.length ? ` También se reponen ${listaY(re)}.` : '');
+}
+// Mete la frase antes del saludo de cierre ("Cualquier consulta…", "Esperamos su compra", "Saludos") si lo hay
+function camInsertar(txt, frase) {
+    const v = txt.value, m = v.match(/\s*(cualquier consulta|esperamos su compra|saludos)/i);
+    txt.value = !v.trim() ? frase : m ? v.slice(0, m.index).replace(/\s*$/, '') + ' ' + frase + ' ' + v.slice(m.index).replace(/^\s*/, '') : v.trim() + ' ' + frase;
+    txt.dispatchEvent(new Event('input')); autoAlto(txt);
+}
+let CAM_IA = '';                      // pregunta para la que tocaste "🤖 Respuesta con esto" (la IA recibe van_a_ingresar)
+async function pintarCamino(q, arts) {
+    const box = $('camBox'); if (!box) return;
+    const id = 'preg|' + q.id;
+    if (!HABLA_STOCK.test(q.texto || '')) { box.innerHTML = ''; return; }
+    let rows; try { rows = await enCamino(); } catch (e) { return; }
+    if (ABIERTA !== id || !box.isConnected) return;
+    const titulos = [...new Set(arts.map(a => a.n))];
+    const lp = loPreguntado(q, arts) || { tls: [], cols: [] };
+    const tls = lp.tls.map(String), cols = lp.cols;
+    const cfg = camCfg(), x = camCalc(rows, titulos, tls, cols, cfg);
+    if (!x.cortes.length) { box.innerHTML = ''; return; }
+    const conDisp = !!box.dataset.disp;
+    box.innerHTML = `<div class="cam"><h6>🚚 Van a ingresar<span class="cam-d">en aprox. <button data-camd="-1">−</button><b>${cfg.dias}</b><button data-camd="1">+</button> días</span></h6>` +
+        `<div class="cam-cs">${x.cortes.map(k => `<button class="cam-c ${x.activos.has(k.corte) ? 'on' : ''} ${k.viejo ? 'viejo' : ''}" data-camc="${esc(k.corte)}" ` +
+            `title="${k.viejo ? 'Hace más de ' + ENCAMINO_VIEJO + ' días en el taller: arranca apagado' : 'Tocá para sacarlo o ponerlo'}">${x.activos.has(k.corte) ? '✓ ' : ''}#${esc(k.corte)} · hace ${k.edad} d · ${k.u} u</button>`).join('')}</div>` +
+        (x.noViene.length ? `<div class="cam-no">${esc(listaY(x.noViene))}: no viene en ${x.activos.size === 1 ? 'ese corte' : 'estos cortes'}</div>` : '') +
+        `<div class="cam-v">${tls.length ? `En talle <b style="color:var(--text)">${esc(listaY(tls))}</b> ` : ''}${x.viene.length
+            ? [x.viene.some(v => v.nuevo) ? `van a ingresar: <b>${esc(x.viene.filter(v => v.nuevo).map(v => v.txt).join(', '))}</b>` : '',
+               x.viene.some(v => !v.nuevo) ? `se reponen: <b>${esc(x.viene.filter(v => !v.nuevo).map(v => v.txt).join(', '))}</b>` : ''].filter(Boolean).join('<br>') : x.activos.size ? 'no ingresa nada que no haya ya.' : '— ningún corte elegido —'}</div>` +
+        (x.yaHay.length ? `<div class="cam-y">Ya hay (no se nombra): ${esc(x.yaHay.join(', '))}</div>` : '') +
+        (x.viene.length ? `<label class="cam-chk"><input type="checkbox" data-camdisp ${conDisp ? 'checked' : ''}> Nombrar también lo disponible${x.disp.length ? ` (${esc(x.disp.slice(0, 6).join(', '))}${x.disp.length > 6 ? '…' : ''})` : ''}</label>` +
+            `<div class="cam-bt"><button class="btn2" data-camtxt>✍️ Sumar al mensaje</button><button class="btn2 ia-btn" data-camia>🤖 Respuesta con esto</button></div>` : '') + `</div>`;
+    box._cam = { x, tls, dias: cfg.dias, conDisp };
+    box.onclick = e => {
+        const t = e.target, c = camCfg();
+        const d = t.closest('[data-camd]');
+        if (d) { c.dias = Math.max(1, Math.min(60, c.dias + Number(d.dataset.camd))); camGuardar(c); return pintarCamino(q, arts); }
+        const k = t.closest('[data-camc]');
+        if (k) { const kk = box._cam.x.cortes.find(z => z.corte === k.dataset.camc); c.cortes[k.dataset.camc] = !camOn(c, kk); camGuardar(c); return pintarCamino(q, arts); }
+        if (t.matches('[data-camdisp]')) { box.dataset.disp = t.checked ? '1' : ''; return pintarCamino(q, arts); }
+        const txt = $('msgTxt');
+        if (t.closest('[data-camtxt]') && txt) { const f = camFrase(box._cam.x, box._cam.tls, box._cam.dias, box._cam.conDisp); if (f) { camInsertar(txt, f); toast('🚚 Agregado al mensaje · revisalo'); } return; }
+        if (t.closest('[data-camia]') && txt) { CAM_IA = String(q.id); correrIA(() => casoPregunta(q), txt); $('iaOut') && $('iaOut').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    };
+}
+// Lo que recibe la IA (solo si tocaste "🤖 Respuesta con esto" en esa pregunta)
+function camIA(q) {
+    const b = $('camBox');
+    if (CAM_IA !== String(q.id) || !b || !b._cam || !b._cam.x.viene.length) return {};
+    const { x, tls, dias } = b._cam;
+    return { van_a_ingresar: { en_aproximadamente_dias: dias, ...(tls.length ? { en_talle: tls.join(', ') } : {}), colores_nuevos: x.viene.filter(v => v.nuevo).map(v => v.txt), se_reponen_talles: x.viene.filter(v => !v.nuevo).map(v => v.txt),
+        instruccion: `Lo que pide no hay ahora. Decile lo que hay (si algo sirve) y que en aproximadamente ${dias} días van a ingresar ESTOS colores${tls.length ? ' en ese talle' : ''} (solo estos; no prometas fecha exacta ni otros colores).` } };
+}
 // Artículos RELACIONADOS (mismo nombre de base: "Biker Dama C/Bolsillos" ↔ "… Chaya") con sus talles con stock y,
 // si la pregunta nombra un talle, QUÉ COLORES hay en ese talle (igual que el programa de la PC)
 function relacionadosDe(porTit, propios, texto, num, orden) {
@@ -3355,7 +3481,7 @@ async function casoPregunta(q) {
             envio: (it.flex ? 'Flex (moto, en el día o al siguiente) y ' : '') + (it.logistica === 'cross_docking' ? 'colecta de Mercado Libre' : 'correo') },
         // stock real de cada prenda (si la publicación es un pack, de cada artículo del pack, TODOS sus colores)
         stock_por_articulo: sp ? sp.stock : { [it.titulo || 'publicación']: por },
-        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx) };
+        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx), ...camIA(q) };
 }
 function relPreg(it, texto) {
     try {
@@ -3993,7 +4119,7 @@ function chequeoStock(texto, caso) {
     [...new Set(tits)].forEach(n => {
         const g = grillaDe(n), todo = nombrados(g, texto).ts;
         frases.forEach(f => {
-            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos/.test(sinAcento(f))) return;
+            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos|van a (ingresar|entrar|llegar)|por (ingresar|entrar)|ingresan|ingresaria|proxim\w* (dias|semana)/.test(sinAcento(f))) return;
             paresColorTalle(g, f, todo).forEach(([c, ts]) => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
         });
     });
@@ -4296,7 +4422,7 @@ async function abrirPregunta(id) {
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') +
         `<button class="btn2 amarillo" data-stock style="flex:1">📦 Ver stock real</button></div></div><div id="stockBox"></div>` +
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
-        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div>` +
+        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div><div id="camBox"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
         `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Escribí una respuesta…');
     abrirSub();
@@ -4311,16 +4437,16 @@ async function abrirPregunta(id) {
         if (!CAT) await cargarCatalogo().catch(() => {});
         const arts = artsDePub(it);
         if (!arts.length || ABIERTA !== 'preg|' + id) return;
-        pintarLoPreguntado(q, arts);
+        pintarLoPreguntado(q, arts); pintarCamino(q, arts);
         const lp = loPreguntado(q, arts);
         if (lp) {
             const skus = lp.celdas.filter(e => (lp.cols.includes(e.color) || lp.parecidos.some(p => p.sim.includes(e.color)) || !lp.cols.length) &&
                 (!lp.tls.length || lp.tls.includes(String(e.talle)))).map(e => e.sku).slice(0, 40);
             let i = 0;
             await Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) await ecomVivo(skus[i++]); }));
-            if (ABIERTA === 'preg|' + id) pintarLoPreguntado(q, arts);
+            if (ABIERTA === 'preg|' + id) { pintarLoPreguntado(q, arts); pintarCamino(q, arts); }
         }
-        precargarStock(arts);
+        precargarStock(arts).then(() => { if (ABIERTA === 'preg|' + id) pintarCamino(q, arts); });
     })();
     if (claveStock()) correrIA(() => casoPregunta(q), txt, IA_KEY_ABIERTA);       // arranca sola (o ya estaba lista)
     $('subIn').onclick = async e => {
@@ -5782,7 +5908,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-14z73';
+const APP_VER = '2026-12-15z74';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
