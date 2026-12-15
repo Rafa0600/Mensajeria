@@ -3368,12 +3368,13 @@ function camCalc(rows, titulos, tls, cols, cfg) {
     [...porColor].forEach(([c, m]) => {
         const faltan = [...m].filter(([, s]) => s <= 0).map(([t]) => t).sort((a, b) => talleOrden(a) - talleOrden(b));
         if (!faltan.length) return yaHay.push(c);
-        // sin talle: si ese color ya tiene stock en algún talle, se aclara cuáles vienen ("Rojo (S y M)")
+        // z76: sin talle, un color que ya tiene stock en algún talle NO se nombra (es "disponible"): solo los que hoy no hay
+        // (antes iba "se reponen Azul Marino (S, M y 2XL)…": demasiada información)
         const algo = !tls.length && titulos.some(n => { const g = grillaDe(n); return g.talles.some(t => { const e = g.celda(c, t); return e && num(e) > 0; }); });
-        // nuevo = hoy no hay ese color en ningún talle · repone = ya hay algunos talles y vienen los que faltan
-        viene.push({ c, nuevo: !algo, txt: algo ? `${c} (${listaY(faltan)})` : c, pidio: cols.includes(c) });
+        if (algo) return yaHay.push(c);
+        viene.push({ c, nuevo: true, txt: c, pidio: cols.includes(c) });
     });
-    viene.sort((a, b) => (b.pidio - a.pidio) || (b.nuevo - a.nuevo) || a.c.localeCompare(b.c, 'es'));
+    viene.sort((a, b) => (b.pidio - a.pidio) || a.c.localeCompare(b.c, 'es'));
     const disp = [...new Set(titulos.flatMap(n => { const g = grillaDe(n);
         return g.colores.filter(c => (tls.length ? tls : g.talles).some(t => { const e = g.celda(c, String(t)) || g.celda(c, t); return e && num(e) > 0; })); }))];
     const noViene = cols.filter(c => !porColor.has(c) && !disp.includes(c));
@@ -3382,12 +3383,10 @@ function camCalc(rows, titulos, tls, cols, cfg) {
 // La frase para el mensaje
 function camFrase(x, tls, dias, conDisp) {
     const pre = tls.length ? `En talle ${listaY(tls)}` : '';
-    const nu = x.viene.filter(v => v.nuevo).map(v => v.txt), re = x.viene.filter(v => !v.nuevo).map(v => v.txt);
+    const nu = x.viene.map(v => v.txt);
     const d = conDisp && x.disp.length ? `${pre ? pre + ' tenemos' : 'Tenemos'} disponibles ${listaY(x.disp)}. ` : '';
-    if (!nu.length && !re.length) return d.trim();
-    const ini = `${d ? 'Y en' : pre ? pre + ', en' : 'En'} aproximadamente ${dias} días`;
-    if (!nu.length) return d + `${ini} se reponen ${listaY(re)}.`;
-    return d + `${ini} van a ingresar ${nu.length > 1 ? 'en los colores' : 'en'} ${listaY(nu)}.` + (re.length ? ` También se reponen ${listaY(re)}.` : '');
+    if (!nu.length) return d.trim();
+    return d + `${d ? 'Y en' : pre ? pre + ', en' : 'En'} aproximadamente ${dias} días van a ingresar ${nu.length > 1 ? 'en los colores' : 'en'} ${listaY(nu)}.`;
 }
 // Mete la frase antes del saludo de cierre ("Cualquier consulta…", "Esperamos su compra", "Saludos") si lo hay
 function camInsertar(txt, frase) {
@@ -3409,12 +3408,10 @@ function camHaceFalta(lp) {
 // por eso "van a ingresar" va como indicación (máx. 500 letras en el worker).
 function camNota(c) {
     const { x, tls, dias } = c;
-    const nu = x.viene.filter(v => v.nuevo).map(v => v.txt), re = x.viene.filter(v => !v.nuevo).map(v => v.txt);
-    let s = `Decile que eso no hay ahora, pero que en aproximadamente ${dias} días ${tls.length ? `en talle ${listaY(tls)} ` : ''}van a ingresar` +
-        (nu.length ? ` en los colores ${listaY(nu)}` : '') + (re.length ? `${nu.length ? ', y se reponen' : ' (se reponen)'} ${listaY(re)}` : '') +
-        '. Nombrá como "van a ingresar" SOLO esos (ni otros colores ni fecha exacta). Si querés, nombrá también lo que hay disponible.';
-    if (s.length > 490) s = s.replace(/, y se reponen [^.]*/, '').replace(/ \(se reponen\) [^.]*/, '');
-    return s.slice(0, 490);
+    const nu = x.viene.map(v => v.txt);
+    return (`Decile que eso no hay ahora, pero que en aproximadamente ${dias} días ${tls.length ? `en talle ${listaY(tls)} ` : ''}van a ingresar ` +
+        `${nu.length > 1 ? 'los colores' : 'el color'} ${listaY(nu)}. Frase corta: solo esos colores, sin detallar talles por color ni "se reponen", sin fecha exacta. ` +
+        'Si querés, nombrá también los colores que hay disponibles.').slice(0, 490);
 }
 async function pintarCamino(q, arts) {
     const box = $('camBox'); if (!box) return;
@@ -3435,8 +3432,7 @@ async function pintarCamino(q, arts) {
             `title="${k.viejo ? 'Hace más de ' + ENCAMINO_VIEJO + ' días en el taller: arranca apagado' : 'Tocá para sacarlo o ponerlo'}">${x.activos.has(k.corte) ? '✓ ' : ''}#${esc(k.corte)} · hace ${k.edad} d · ${k.u} u</button>`).join('')}</div>` +
         (x.noViene.length ? `<div class="cam-no">${esc(listaY(x.noViene))}: no viene en ${x.activos.size === 1 ? 'ese corte' : 'estos cortes'}</div>` : '') +
         `<div class="cam-v">${tls.length ? `En talle <b style="color:var(--text)">${esc(listaY(tls))}</b> ` : ''}${x.viene.length
-            ? [x.viene.some(v => v.nuevo) ? `van a ingresar: <b>${esc(x.viene.filter(v => v.nuevo).map(v => v.txt).join(', '))}</b>` : '',
-               x.viene.some(v => !v.nuevo) ? `se reponen: <b>${esc(x.viene.filter(v => !v.nuevo).map(v => v.txt).join(', '))}</b>` : ''].filter(Boolean).join('<br>') : x.activos.size ? 'no ingresa nada que no haya ya.' : '— ningún corte elegido —'}</div>` +
+            ? `van a ingresar: <b>${esc(x.viene.map(v => v.txt).join(', '))}</b>` : x.activos.size ? 'no ingresa nada que no haya ya.' : '— ningún corte elegido —'}</div>` +
         (x.yaHay.length ? `<div class="cam-y">Ya hay (no se nombra): ${esc(x.yaHay.join(', '))}</div>` : '') +
         (x.viene.length ? `<label class="cam-chk"><input type="checkbox" data-camdisp ${conDisp ? 'checked' : ''}> Nombrar también lo disponible${x.disp.length ? ` (${esc(x.disp.slice(0, 6).join(', '))}${x.disp.length > 6 ? '…' : ''})` : ''}</label>` +
             `<div class="cam-bt"><button class="btn2" data-camtxt>✍️ Sumar al mensaje</button><button class="btn2 ia-btn" data-camia>🤖 Respuesta con esto</button></div>` : '') + `</div>`;
@@ -3458,7 +3454,7 @@ function camIA(q) {
     const b = $('camBox');
     if (CAM_IA !== String(q.id) || !b || !b._cam || !b._cam.x.viene.length) return {};
     const { x, tls, dias } = b._cam;
-    return { van_a_ingresar: { en_aproximadamente_dias: dias, ...(tls.length ? { en_talle: tls.join(', ') } : {}), colores_nuevos: x.viene.filter(v => v.nuevo).map(v => v.txt), se_reponen_talles: x.viene.filter(v => !v.nuevo).map(v => v.txt),
+    return { van_a_ingresar: { en_aproximadamente_dias: dias, ...(tls.length ? { en_talle: tls.join(', ') } : {}), colores: x.viene.map(v => v.txt),
         instruccion: `Lo que pide no hay ahora. Decile lo que hay (si algo sirve) y que en aproximadamente ${dias} días van a ingresar ESTOS colores${tls.length ? ' en ese talle' : ''} (solo estos; no prometas fecha exacta ni otros colores).` } };
 }
 // Artículos RELACIONADOS (mismo nombre de base: "Biker Dama C/Bolsillos" ↔ "… Chaya") con sus talles con stock y,
@@ -4137,11 +4133,12 @@ function chequeoStock(texto, caso) {
     const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
     // Se junta TODO lo de la venta: si compró varios artículos (Musculosa SET + DryFit…), "Fucsia 2XL" está bien
     // si ALGUNO de ellos lo tiene. Solo avisa si ninguno lo tiene con stock (o si en ninguno existe ese talle).
-    const frases = String(texto).split(/[.!?¿¡\n;]+|\bpero\b/i), hay = new Set(), vistos = new Set();
+    const NO_CUENTA = /\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos|van a (ingresar|entrar|llegar)|por (ingresar|entrar)|ingresan|ingresaria|se repone|proxim\w* (dias|semana)/;
+    // z76: las frases que no cuentan tampoco aportan talles ("se reponen Azul Marino (S, M…)" hacía avisar "Gris S, Rojo M…")
+    const frases = String(texto).split(/[.!?¿¡\n;]+|\bpero\b/i).filter(f => !NO_CUENTA.test(sinAcento(f))), hay = new Set(), vistos = new Set();
     [...new Set(tits)].forEach(n => {
-        const g = grillaDe(n), todo = nombrados(g, texto).ts;
+        const g = grillaDe(n), todo = nombrados(g, frases.join(' . ')).ts;
         frases.forEach(f => {
-            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos|van a (ingresar|entrar|llegar)|por (ingresar|entrar)|ingresan|ingresaria|se repone|proxim\w* (dias|semana)/.test(sinAcento(f))) return;
             paresColorTalle(g, f, todo).forEach(([c, ts]) => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
         });
     });
@@ -5931,7 +5928,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z75';
+const APP_VER = '2026-12-15z76';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
