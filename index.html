@@ -3303,34 +3303,69 @@ function sugerirOtra(units, textos) {
     });
     return out;
 }
-function otraTicketHTML({ cuenta, venta, nick, nombre, ship, paq, dest }, P) {
-    const sid = String((ship && ship.id) || '');
-    const tipoTxt = paq && paq.tipo ? (paq.tipo === 'flex' ? 'FLEX' : 'COLECTA') : (tipoEnvio(ship) ? tipoEnvio(ship).txt.replace(/^\W+\s*/, '').toUpperCase() : '');
-    const prenda = (n, c, t, q, sku) => `<div class="it">☐ ${q > 1 ? `<b>${q} ×</b> ` : ''}${esc(n || '')}<small>${esc([c, t ? 'T: ' + t : ''].filter(Boolean).join(' · '))}${sku ? ` · SKU ${esc(sku)}` : ''}</small></div>`;
+// z79: mismo estilo que el ticket de la app Cambios (franja negra por artículo, CANT · COLOR · TALLE). Sin lo que retira y
+// sin nº de paquete: arriba el USUARIO grande y abajo el QR con el nº de VENTA (el lector lo tipea → se va a esa venta)
+let QR_LIB = null;
+function cargarQRlib() {
+    if (typeof qrcode === 'function') return Promise.resolve(true);
+    return QR_LIB || (QR_LIB = new Promise(res => {
+        const s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+        s.onload = () => res(typeof qrcode === 'function');
+        s.onerror = () => { QR_LIB = null; res(false); };
+        document.head.appendChild(s);
+        setTimeout(() => res(typeof qrcode === 'function'), 8000);
+    }));
+}
+function qrVentaSVG(txt, modPx) {           // igual que Cambios (qrSVG + qrVentaSVG)
+    if (!txt || typeof qrcode !== 'function') return '';
+    try {
+        const q = qrcode(0, 'M'); q.addData(String(txt), /^\d+$/.test(txt) ? 'Numeric' : 'Byte'); q.make();
+        const n = q.getModuleCount(), m = 2, tot = n + 2 * m; let d = '';
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+            if (!q.isDark(y, x)) continue;
+            let l = 1; while (x + l < n && q.isDark(y, x + l)) l++;
+            d += `M${x + m} ${y + m}h${l}v1h-${l}z`; x += l - 1;
+        }
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${tot * modPx}" height="${tot * modPx}" viewBox="0 0 ${tot} ${tot}" shape-rendering="crispEdges">` +
+            `<rect width="${tot}" height="${tot}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    } catch (e) { return ''; }
+}
+function otraTicketHTML({ cuenta, venta, nick, nombre, dest }, P) {
+    const grupos = [];
+    P.forEach(p => { const n = p.ll.titulo || '—'; let g = grupos.find(x => x.n === n); if (!g) grupos.push(g = { n, its: [] });
+        const ya = g.its.find(i => i.c === p.ll.color && i.t === p.ll.talle); if (ya) ya.q += p.q; else g.its.push({ c: p.ll.color, t: p.ll.talle, q: p.q }); });
+    const uds = P.reduce((a, p) => a + (p.q || 1), 0);
+    const qr = qrVentaSVG(String(venta || ''), 4);
     const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{background:#fff}
-.t{width:265px;padding:4px 6px 10px;color:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
-.h{text-align:center;font-size:19px;font-weight:900;letter-spacing:.02em;line-height:1.15}
-.sub{text-align:center;font-size:12px;font-weight:700;margin-top:2px}
-.cta{text-align:center;background:#000;color:#fff;font-size:30px;font-weight:900;letter-spacing:.12em;border-radius:7px;margin:6px 0;padding:2px 0 4px}
-.l{font-size:13px;line-height:1.35;text-align:center}.l b{font-weight:800}
-.paq{text-align:center;border:3px solid #000;border-radius:9px;margin:6px 0;padding:2px 0 4px}
-.paq small{display:block;font-size:20px;font-weight:900;letter-spacing:.14em}
-.paq b{display:block;font-size:78px;font-weight:900;line-height:.95}
-.l2{font-size:11.5px;text-align:center;line-height:1.35}
-.sec{border-top:1.5px dashed #000;margin-top:7px;padding-top:5px}
-.sec h4{font-size:14px;font-weight:900;letter-spacing:.04em;margin-bottom:2px}
-.it{font-size:16px;font-weight:800;line-height:1.2;margin:4px 0}.it small{display:block;font-size:12.5px;font-weight:700;margin-left:16px}
-.pie{font-size:10.5px;text-align:center;margin-top:8px;color:#222}`;
-    const body = `<div class="t"><div class="h">🔁 CAMBIO<br>VA EN ESTE PAQUETE</div>` +
-        `<div class="sub">Agregar al paquete de la venta de abajo · la moto retira lo anterior</div>` +
-        (paq && paq.numero ? `<div class="paq"><small>${esc(tipoTxt || 'PAQUETE')}</small><b>${esc(paq.numero)}</b></div>` : '') +
-        `<div class="cta">${esc(String(cuenta || '').toUpperCase())}</div>` +
-        `<div class="l"><b>${esc(nombre || '')}</b>${nick ? ' · ' + esc(nick) : ''}</div>` +
-        `<div class="l2">Venta #${esc(venta || '')}${sid ? ` · Envío ${esc(sid)}` : ''}${tipoTxt ? ` · ${esc(tipoTxt)}` : ''}${dest ? `<br>(${esc(dest)})` : ''}</div>` +
-        `<div class="sec"><h4>➕ AGREGAR AL PAQUETE</h4>${P.map(p => prenda(p.ll.titulo, p.ll.color, p.ll.talle, p.q, p.ll.sku)).join('')}</div>` +
-        `<div class="sec"><h4>↩ LA MOTO RETIRA</h4>${P.map(p => prenda(p.u.n, p.u.c, p.rt, p.q)).join('')}</div>` +
-        `<div class="l2" style="margin-top:6px">Cambio de: ${esc([...new Set(P.map(p => `#${p.u.venta} (${fechaCorta(p.u.fecha)})`))].join(', '))}</div>` +
-        `<div class="pie">Ticket ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
+.t{width:265px;padding:2px 3px 8px;color:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+.top{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2px 0 6px;border-bottom:3px solid #000}
+.top .ti{font-size:25px;font-weight:900;line-height:1;letter-spacing:.02em}.top .ti small{display:block;font-size:12px;letter-spacing:.16em;margin-top:3px}
+.top .cs{background:#000;color:#fff;border-radius:7px;padding:4px 9px 5px;text-align:center;line-height:1;font-size:17px;font-weight:900;letter-spacing:.08em}
+.cli{padding:6px 1px 8px;line-height:1.2;text-align:center}.cli b{display:block;font-size:24px;font-weight:900;letter-spacing:.02em;word-break:break-all}.cli div{font-size:13px;font-weight:700}
+.ent{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:900;padding:5px 1px;border-top:1.5px solid #000}
+.ent span{font-size:11px;letter-spacing:.08em;padding-top:1px;flex:none}.ent i{font-style:normal;text-align:right}
+.cab{display:flex;font-size:10.5px;font-weight:900;letter-spacing:.08em;border-top:3px solid #000;border-bottom:2px solid #000;padding:4px 0}
+.q{flex:none;width:40px;text-align:center}.co{flex:1;min-width:0;padding-left:6px}.tl{flex:none;width:64px;text-align:center}
+.art{background:#000;color:#fff;font-size:16px;font-weight:900;line-height:1.2;padding:4px 8px 5px;border-radius:5px;margin-top:7px}
+.v{display:flex;align-items:stretch}.v+.v{border-top:2px dashed #000}
+.v .q{font-size:26px;font-weight:900;line-height:1;padding:6px 0}
+.v .co{font-size:17px;font-weight:900;text-transform:uppercase;line-height:1.15;display:flex;align-items:center;padding-top:4px;padding-bottom:4px}
+.v .tl{font-size:24px;font-weight:900;line-height:1;border-left:2px solid #000;display:flex;align-items:center;justify-content:center}
+.fin{border-bottom:2px solid #000;margin-top:1px}
+.tot{text-align:right;font-size:13px;font-weight:900;padding:5px 2px 0;letter-spacing:.04em}
+.qr{display:flex;flex-direction:column;align-items:center;margin-top:10px}.qr svg{display:block}
+.qr b{font-family:Consolas,monospace;font-size:15px;font-weight:900;margin-top:2px;letter-spacing:.02em}
+.pie{font-size:11px;font-weight:600;text-align:center;margin-top:8px}`;
+    const body = `<div class="t"><div class="top"><div class="ti">↻ CAMBIO<small>AGREGAR AL PAQUETE</small></div><div class="cs">${esc(String(cuenta || '').toUpperCase())}</div></div>` +
+        `<div class="cli"><b>${esc(nick || nombre || '—')}</b>${nick && nombre ? `<div>${esc(nombre)}</div>` : ''}</div>` +
+        (dest ? `<div class="ent"><span>VA CON</span><i>${esc(dest)}</i></div>` : '') +
+        `<div class="cab"><span class="q">CANT</span><span class="co">COLOR</span><span class="tl">TALLE</span></div>` +
+        grupos.map(g => `<div class="art">${esc(g.n)}</div>` + g.its.map(i => `<div class="v"><span class="q">${i.q}</span>` +
+            `<span class="co">${esc(i.c || '—')}</span><span class="tl">${esc(i.t || '—')}</span></div>`).join('')).join('') +
+        `<div class="fin"></div><div class="tot">TOTAL: ${uds} ${uds === 1 ? 'UNIDAD' : 'UNIDADES'}</div>` +
+        `<div class="qr">${qr}<b>Venta #${esc(venta || '')}</b></div>` +
+        `<div class="pie">impreso ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
 }
 // texto de la nota de la venta donde viaja (máx. 300 en ML)
@@ -3411,8 +3446,8 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
     };
     const tk = async P => {
         paso('🎫 Mandando el ticket a la oficina…');
-        if (S.paq === undefined) S.paq = await paqueteDe(x.ship && x.ship.id);
-        const html = otraTicketHTML({ cuenta: x.cuenta, venta: x.venta, nick: info.nick, nombre: info.nombre, ship: S.sh || x.ship, paq: S.paq, dest: resumenArts(x.arts || []) }, P);
+        await cargarQRlib();
+        const html = otraTicketHTML({ cuenta: x.cuenta, venta: x.venta, nick: info.nick, nombre: info.nombre, dest: resumenArts(x.arts || []) }, P);
         const tit = `Cambio ${info.nick || info.nombre || ''} en ${x.venta} (ticket)`;
         const r = await imprimirTicket(html, tit).catch(e => 'error: ' + e.message);
         if (r === 'ok') paso('✓ Ticket impreso en la oficina');
@@ -6233,7 +6268,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z78';
+const APP_VER = '2026-12-15z79';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
