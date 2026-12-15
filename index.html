@@ -3331,7 +3331,7 @@ function qrVentaSVG(txt, modPx) {           // igual que Cambios (qrSVG + qrVent
             `<rect width="${tot}" height="${tot}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
     } catch (e) { return ''; }
 }
-function otraTicketHTML({ cuenta, venta, nick, nombre, dest }, P) {
+function otraTicketHTML({ cuenta, venta, nick, nombre, dest, caso }, P) {
     const grupos = [];
     P.forEach(p => { const n = p.ll.titulo || '—'; let g = grupos.find(x => x.n === n); if (!g) grupos.push(g = { n, its: [] });
         const ya = g.its.find(i => i.c === p.ll.color && i.t === p.ll.talle); if (ya) ya.q += p.q; else g.its.push({ c: p.ll.color, t: p.ll.talle, q: p.q }); });
@@ -3341,7 +3341,9 @@ function otraTicketHTML({ cuenta, venta, nick, nombre, dest }, P) {
 .t{width:265px;padding:2px 3px 8px;color:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
 .top{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2px 0 6px;border-bottom:3px solid #000}
 .top .ti{font-size:25px;font-weight:900;line-height:1;letter-spacing:.02em}.top .ti small{display:block;font-size:12px;letter-spacing:.16em;margin-top:3px}
-.top .cs{background:#000;color:#fff;border-radius:7px;padding:4px 9px 5px;text-align:center;line-height:1;font-size:17px;font-weight:900;letter-spacing:.08em}
+.top .cs{background:#000;color:#fff;border-radius:7px;padding:3px 9px 5px;text-align:center;line-height:1}
+.top .cs small{display:block;font-size:10px;font-weight:900;letter-spacing:.14em;margin-bottom:2px}
+.top .cs b{font-family:Consolas,monospace;font-size:34px;font-weight:900}.top .cs.cta{font-size:17px;font-weight:900;letter-spacing:.08em;padding:4px 9px 5px}
 .cli{padding:6px 1px 8px;line-height:1.2;text-align:center}.cli b{display:block;font-size:24px;font-weight:900;letter-spacing:.02em;word-break:break-all}.cli div{font-size:13px;font-weight:700}
 .ent{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:900;padding:5px 1px;border-top:1.5px solid #000}
 .ent span{font-size:11px;letter-spacing:.08em;padding-top:1px;flex:none}.ent i{font-style:normal;text-align:right}
@@ -3357,8 +3359,8 @@ function otraTicketHTML({ cuenta, venta, nick, nombre, dest }, P) {
 .qr{display:flex;flex-direction:column;align-items:center;margin-top:10px}.qr svg{display:block}
 .qr b{font-family:Consolas,monospace;font-size:15px;font-weight:900;margin-top:2px;letter-spacing:.02em}
 .pie{font-size:11px;font-weight:600;text-align:center;margin-top:8px}`;
-    const body = `<div class="t"><div class="top"><div class="ti">↻ CAMBIO<small>AGREGAR AL PAQUETE</small></div><div class="cs">${esc(String(cuenta || '').toUpperCase())}</div></div>` +
-        `<div class="cli"><b>${esc(nick || nombre || '—')}</b>${nick && nombre ? `<div>${esc(nombre)}</div>` : ''}</div>` +
+    const body = `<div class="t"><div class="top"><div class="ti">↻ CAMBIO<small>AGREGAR AL PAQUETE</small></div>${caso ? `<div class="cs"><small>CASO</small><b>${esc(caso)}</b></div>` : `<div class="cs cta">${esc(String(cuenta || '').toUpperCase())}</div>`}</div>` +
+        `<div class="cli"><b>${esc(nick || nombre || '—')}</b><div>${esc([nick ? nombre : '', caso ? String(cuenta || '').toUpperCase() : ''].filter(Boolean).join(' · '))}</div></div>` +
         (dest ? `<div class="ent"><span>VA CON</span><i>${esc(dest)}</i></div>` : '') +
         `<div class="cab"><span class="q">CANT</span><span class="co">COLOR</span><span class="tl">TALLE</span></div>` +
         grupos.map(g => `<div class="art">${esc(g.n)}</div>` + g.its.map(i => `<div class="v"><span class="q">${i.q}</span>` +
@@ -3368,14 +3370,27 @@ function otraTicketHTML({ cuenta, venta, nick, nombre, dest }, P) {
         `<div class="pie">impreso ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
 }
+// z80: 🏷️ etiqueta CHIQUITA (DP 55×43, target 'etiqueta' de mikra-print) para pegar en el paquete: RETIRAR PAQUETE ANTERIOR + CASO
+function otraEtiquetaHTML({ caso, nick, cuenta }) {
+    const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{margin:0;background:#fff}
+.e{width:265px;height:207px;padding:6px 8px 7px;display:flex;flex-direction:column;justify-content:space-between;color:#000;font-family:Arial,Helvetica,sans-serif;text-align:center;overflow:hidden}
+.ti{font-size:24px;font-weight:900;letter-spacing:.04em;line-height:1}
+.ban{background:#000;color:#fff;border-radius:6px;padding:5px 4px 6px;font-size:20px;font-weight:900;line-height:1.1;letter-spacing:.01em}
+.cs{font-size:14px;font-weight:900;letter-spacing:.14em;line-height:1}.cs b{display:block;font-size:52px;letter-spacing:.02em;line-height:.95;margin-top:1px}
+.pie{font-size:13px;font-weight:700;line-height:1}`;
+    const body = `<div class="e"><div class="ti">↻ CAMBIO ↻</div><div class="ban">RETIRAR PAQUETE<br>ANTERIOR</div>` +
+        `<div class="cs">CASO<b>${esc(caso || '#…')}</b></div><div class="pie">${esc([nick, String(cuenta || '').toUpperCase()].filter(Boolean).join(' · '))}</div></div>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
+}
+const FLEX_RECLAMOS = 'https://mikra-reclamos-api.rafaelassir.workers.dev';
 // texto de la nota de la venta donde viaja (máx. 300 en ML)
-function otraNota(P, ecom) {
+function otraNota(P, ecom, caso) {
     const grupo = arr => { const g = new Map(); arr.forEach(([n, d]) => g.set(n, [...(g.get(n) || []), d]));
         return [...g].map(([n, l]) => `${n} ${l.join(', ')}`).join(' + '); };
     const a = grupo(P.map(p => [p.ll.titulo, `${p.ll.color} ${p.ll.talle}${p.q > 1 ? ' ×' + p.q : ''}`]));
     const r = grupo(P.map(p => [p.u.n, `${p.u.c} ${p.rt}${p.q > 1 ? ' ×' + p.q : ''}`]));
     const fin = ecom === 'si' ? ' · ECOM ✓' : ecom === 'ya' ? ' · ECOM ✓ (ya estaba)' : '';
-    const base = `${NOTA_PREF} · 🔁 CAMBIO · AGREGAR: ${a} · RETIRAR: ${r}`;
+    const base = `${NOTA_PREF} · 🔁 CAMBIO${caso ? ' ' + caso : ''} · AGREGAR: ${a} · RETIRAR: ${r}`;
     return base.length + fin.length > 300 ? base.slice(0, 300 - fin.length - 1) + '…' + fin : base + fin;
 }
 async function cambioEnOtra({ L, x, info, msgs, uid }) {
@@ -3386,8 +3401,8 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
     const units = ents.flatMap(y => unidadesCompra(y.arts).map(a => ({ ...a, venta: y.venta, vcta: y.cuenta, fecha: y.fecha })));
     if (!units.length) return toast('No encontré compras ya entregadas para cambiar');
     const reg = otraReg.get(kDest) || {};
-    const S = { sel: {}, k: 0, ecom: null, nota: true, ticket: true, log: '', corriendo: false, hecho: false,
-        done: new Set(reg.done || []), notaOk: false };
+    const S = { sel: {}, k: 0, ecom: null, nota: true, ticket: true, conCaso: true, etq: true, log: '', corriendo: false, hecho: false,
+        done: new Set(reg.done || []), notaOk: false, caso: reg.caso || '' };
     if (reg.hecho && reg.sel) { S.sel = reg.sel; S.ecom = reg.ecom; S.hecho = true; S.notaOk = true; }
     else S.sel = sugerirOtra(units, textosCli(msgs, uid));
     { const p = Object.keys(S.sel); if (p.length) S.k = +p[0]; }
@@ -3401,10 +3416,10 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
     const pintar = () => {
         const u = units[S.k], g = grillaDe(u.n), s = S.sel[S.k], P = lista();
         const cs = [u.c, ...g.colores.filter(c => c !== u.c)];
-        const listo = P.length && S.ecom && (S.nota || S.ticket || S.ecom === 'si');
+        const listo = P.length && S.ecom && (S.nota || S.ticket || S.etq || S.conCaso || S.ecom === 'si');
         o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(x.cuenta)}">${esc(String(x.cuenta).charAt(0))}</span><b style="flex:1">🔁 Cambio en otro paquete</b><button class="hdr-btn" data-x>✕</button></div>` +
             `<div class="cpre-imp">📦 Va en el paquete de la venta <b>#${esc(x.venta)}</b>: ${esc(destTxt)}. La moto lleva lo nuevo y retira lo anterior.</div>` +
-            (S.hecho ? `<div class="cpre-ok">✅ Cambio cargado${reg.t ? ' ' + esc(fhAR(new Date(reg.t).toISOString())) : ''}</div>` : '') +
+            (S.hecho ? `<div class="cpre-ok">✅ Cambio cargado${reg.t ? ' ' + esc(fhAR(new Date(reg.t).toISOString())) : ''}${S.caso ? ` · caso <b>${esc(S.caso)}</b>` : ''}</div>` : '') +
             `<div class="cpre-l">📤 Lo que ya recibió <small>tocá la que cambia</small></div>` +
             `<div class="cpre-dejas">${units.map((a, i) => { const z = S.sel[i], l = z && z.ll && CAT.bySku[z.ll];
                 return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}" ${S.hecho ? 'disabled' : ''}>${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}${a.uq ? ` <i class="cpre-u">${a.u} de ${a.uq}</i>` : ''}</b>` +
@@ -3419,9 +3434,12 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
                 (S.ecom === 'si' && P.length ? `<div class="cpre-l"><small>${porSku(P).map(([k, q]) => { const n = stk(k);
                     return `${esc(descVar(CAT.bySku[k]))}: ${S.done.has(k) ? '✓ ya descontado' : n == null ? `Ecom … (−${q})` : `Ecom <b>${n}</b> → <b>${n - q}</b>${n - q < 0 ? ' ⚠️' : ''}`}`; }).join('<br>')}</small></div>` : '') +
                 `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''} ${S.notaOk ? 'disabled' : ''}> 📝 Nota en esa venta <small>(la ve quien prepara; reemplaza la 📝 anterior)</small></label>` +
-                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina</label>`) +
+                `<label class="cpre-chk"><input type="checkbox" data-concaso ${S.conCaso ? 'checked' : ''} ${S.caso ? 'disabled' : ''}> 🔢 Caso en Flex ${S.caso ? `<b>${esc(S.caso)}</b>` : '<small>(número para el ticket y la etiqueta)</small>'}</label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina</label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-etq ${S.etq ? 'checked' : ''}> 🏷️ Etiqueta chiquita "RETIRAR PAQUETE ANTERIOR"</label>`) +
             `<div class="cpre-est">${S.log}</div>` +
-            (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp ${S.tkCorriendo ? 'disabled' : ''}>${S.tkCorriendo ? '🎫 Imprimiendo…' : '🎫 Reimprimir ticket'}</button></div>`
+            (S.hecho ? (S.caso ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="editar" data-reetq ${S.tkCorriendo ? 'disabled' : ''}>🏷️ Etiqueta</button><button class="si" data-reimp ${S.tkCorriendo ? 'disabled' : ''}>${S.tkCorriendo ? '⏳ Imprimiendo…' : '🎫 Ticket'}</button></div>`
+                    : `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="editar" data-reimp ${S.tkCorriendo ? 'disabled' : ''}>🎫 Ticket</button><button class="si" data-casoahora ${S.tkCorriendo ? 'disabled' : ''}>${S.tkCorriendo ? '⏳ Haciendo…' : '🔢 Caso + etiqueta'}</button></div>`)
                 : S.corriendo ? `<div class="conf-bt"><button class="editar" disabled>Cancelar</button><button class="si" disabled>⏳ Cargando el cambio…</button></div>`
                 : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${listo ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : !P.length ? 'Elegí qué cambia' : !S.ecom ? 'Elegí lo de Ecom' : '✓ Cargar cambio'}</button></div>`) +
             (S.hecho ? '' :
@@ -3447,7 +3465,7 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
     const tk = async P => {
         paso('🎫 Mandando el ticket a la oficina…');
         await cargarQRlib();
-        const html = otraTicketHTML({ cuenta: x.cuenta, venta: x.venta, nick: info.nick, nombre: info.nombre, dest: resumenArts(x.arts || []) }, P);
+        const html = otraTicketHTML({ cuenta: x.cuenta, venta: x.venta, nick: info.nick, nombre: info.nombre, dest: resumenArts(x.arts || []), caso: S.caso }, P);
         const tit = `Cambio ${info.nick || info.nombre || ''} en ${x.venta} (ticket)`;
         const r = await imprimirTicket(html, tit).catch(e => 'error: ' + e.message);
         if (r === 'ok') paso('✓ Ticket impreso en la oficina');
@@ -3459,6 +3477,52 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
             }
         } else paso(r === 'cola' ? '⏳ El ticket sigue en la cola (la PC del depósito no lo tomó todavía)' : `<span class="mal">⚠️ El ticket no salió (${esc(r)})</span>`);
         return r;
+    };
+    const etq = async () => {
+        paso('🏷️ Mandando la etiqueta chiquita…');
+        const html = otraEtiquetaHTML({ caso: S.caso, nick: info.nick || info.nombre || '', cuenta: x.cuenta });
+        const r = await imprimirTicket(html, `Cambio ${info.nick || info.nombre || ''} ${S.caso || ''} (etiqueta retirar)`, 'etiqueta').catch(e => 'error: ' + e.message);
+        paso(r === 'ok' ? '✓ Etiqueta impresa' : r === 'cola' ? '⏳ La etiqueta sigue en la cola (la PC del depósito no la tomó todavía)'
+            : r === 'offline' ? '<span class="mal">⚠️ La impresora de etiquetas no contestó</span>' : `<span class="mal">⚠️ La etiqueta no salió (${esc(r)})</span>`);
+        return r;
+    };
+    // 🔢 caso en Flex (mismos datos que el de la app Cambios). Flex no duplica: mismo envío = mismo caso abierto.
+    // El envío usado se guarda en el celu ANTES de pedirlo: al reintentar se pide el mismo (nunca dos casos)
+    const crearCaso = async P => {
+        if (S.caso) return S.caso;
+        if (!claveStock()) throw new Error('Falta la clave para crear el caso');
+        const sh = S.sh || x.ship || {}, ra = sh.receiver_address || {}, zona = zonaDe(sh);
+        const ventas = new Set(P.map(p => String(p.u.venta)));
+        let valor = (L || []).filter(y => ventas.has(String(y.venta))).flatMap(y => y.orders || []).reduce((a, od) => a + (Number(od.total_amount) || 0), 0);
+        if (!valor) valor = (x.orders || []).reduce((a, od) => a + (Number(od.total_amount) || 0), 0);
+        const eta = ((sh.shipping_option || {}).estimated_delivery_time || {}).date;
+        const fecha = new Date(eta || Date.now()).toLocaleDateString('es-AR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
+        const notas = [`Llevar: ${P.map(p => `${p.ll.titulo} ${p.ll.color} ${p.ll.talle}${p.q > 1 ? ' x' + p.q : ''}`).join(' ; ')}`,
+            `Retirar: ${P.map(p => `${p.u.n} ${p.u.c} ${p.rt}${p.q > 1 ? ' x' + p.q : ''}`).join(' ; ')}`,
+            `Va en el paquete de la venta ${x.venta}${sh.id ? ' (envío ' + sh.id + ')' : ''}`].join(' · ').slice(0, 450);
+        const base = { orderId: x.venta, comprador: info.nick || info.nombre || '', zona, cuenta: x.cuenta, tipo: 'cambio', valor: String(Math.round(valor)),
+            fechaEstimada: fecha, notas, direccion: [ra.address_line, ra.comment, zona].filter(Boolean).join(' · '), chofer: '' };
+        const pedir = async sid => {
+            const q = new URLSearchParams({ ...base, shippingId: sid, action: 'add_reclamo' });
+            const r = await fetchT(`${FLEX_RECLAMOS}?${q}`, { headers: { 'X-Clave-Stock': claveStock() } }, 20000);
+            const d = await r.json().catch(() => null);
+            if (!d || !d.ok || !d.record) throw new Error('Flex: ' + ((d && d.error) || 'no aceptó el caso (respondió ' + r.status + ')'));
+            return d;
+        };
+        const previo = (otraReg.get(kDest) || {}).casoSid;          // ya se pidió antes (respuesta perdida): el mismo
+        const sid0 = previo || String(sh.id || ('MAN-' + Date.now()));
+        otraReg.poner(kDest, { casoSid: sid0 });
+        let d = await pedir(sid0);
+        // el envío ya tenía un caso que NO es este (otro tipo, uno viejo cerrado, o de otro cambio) → caso propio
+        if (d.duplicate && (d.resuelto || d.record.tipo !== 'cambio' || !previo)) {
+            const s2 = String(sh.id || 'MAN') + '-CAMBIO-' + Date.now().toString(36);
+            otraReg.poner(kDest, { casoSid: s2 }); d = await pedir(s2);
+        }
+        const id = String(d.record.id || '');
+        S.caso = id.startsWith('#') ? id : '#' + id;
+        otraReg.poner(kDest, { caso: S.caso });
+        paso(`✓ Caso en Flex <b>${esc(S.caso)}</b>`);
+        return S.caso;
     };
     const cargar = async () => {
         const P = lista();
@@ -3477,6 +3541,8 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
                 throw new Error('Esa venta tiene un ✅ CAMBIO registrado: ML muestra una sola nota y lo taparía. Destildá la nota.');
             const yaEcom = notas.some(n => String(n.note || '').startsWith(NOTA_PREF) && /🔁 CAMBIO/.test(n.note) && /ECOM ✓/.test(n.note));
             paso(sinImprimir(sh || x.ship) ? '✓ Ese envío está sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
+            // 1b) caso en Flex (su número va en la nota, el ticket y la etiqueta)
+            if (S.conCaso && !S.caso) await crearCaso(P);
             // 2) Ecom: SOLO lo que sale (−). Cada SKU hecho queda anotado: al reintentar no se repite.
             if (S.ecom === 'si') {
                 if (yaEcom && !S.done.size && !confirm('La nota de esa venta dice que este cambio YA se descontó de Ecom (¿desde otro equipo?).\n\nAceptar = descontar igual\nCancelar = no tocar Ecom')) {
@@ -3498,15 +3564,16 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
             // 3) nota en esa venta (reemplaza la 📝 PREPARAR anterior) y se saca "ignorar mensajes"
             if (S.nota && !S.notaOk) {
                 const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ cuenta: x.cuenta.toLowerCase(), venta: x.venta, texto: otraNota(P, S.ecom), prefijo: NOTA_PREF }) }, 20000);
+                    body: JSON.stringify({ cuenta: x.cuenta.toLowerCase(), venta: x.venta, texto: otraNota(P, S.ecom, S.caso), prefijo: NOTA_PREF }) }, 20000);
                 const j = await r.json().catch(() => ({}));
                 if (!j.ok) throw new Error('Nota: ' + (j.error || 'respondió ' + r.status));
                 S.notaOk = true; paso(j.reemplazo ? '✓ Nota reemplazada en esa venta' : '✓ Nota puesta en esa venta');
                 if (niDe(x.cuenta, x.venta) > 0) await marcarNoImp(x.cuenta, x.venta, 0).then(() => paso('✓ Sacado "Ignorar mensajes"')).catch(() => {});
             }
             otraReg.poner(kDest, { sel: S.sel, ecom: S.ecom, done: [...S.done], hecho: true });
-            // 4) ticket
+            // 4) ticket + etiqueta chiquita
             if (S.ticket && !S.tkOk) { const r = await tk(P); if (r === 'ok' || r === 'cola') S.tkOk = true; }
+            if (S.etq && !S.etqOk) { const r = await etq(); if (r === 'ok' || r === 'cola') S.etqOk = true; }
             S.corriendo = false; S.hecho = true; pintar();
             toast('🔁 Cambio cargado en ese paquete');
         } catch (e) {
@@ -3527,7 +3594,15 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
         const ec = t.closest('[data-ecom]'); if (ec) { if (!S.done.size || ec.dataset.ecom === 'si') S.ecom = ec.dataset.ecom; pintar(); if (S.ecom === 'si') vivo(); return; }
         if (t.closest('[data-nota]')) { S.nota = t.closest('[data-nota]').checked; pintar(); return; }
         if (t.closest('[data-ticket]')) { S.ticket = t.closest('[data-ticket]').checked; pintar(); return; }
+        if (t.closest('[data-concaso]')) { S.conCaso = t.closest('[data-concaso]').checked; pintar(); return; }
+        if (t.closest('[data-etq]')) { S.etq = t.closest('[data-etq]').checked; pintar(); return; }
         if (t.closest('[data-reimp]')) { S.tkCorriendo = true; pintar(); await tk(lista()); S.tkCorriendo = false; pintar(); return; }
+        if (t.closest('[data-reetq]')) { S.tkCorriendo = true; pintar(); await etq(); S.tkCorriendo = false; pintar(); return; }
+        if (t.closest('[data-casoahora]')) {          // cargado antes de que existiera el caso: caso + etiqueta + ticket con el número
+            S.tkCorriendo = true; pintar();
+            try { await crearCaso(lista()); await etq(); await tk(lista()); } catch (er) { paso(`<span class="mal">⚠️ ${esc(er.message || er)}</span>`); }
+            S.tkCorriendo = false; pintar(); return;
+        }
         if (t.closest('[data-ok]')) return cargar();
     };
     pintar(); document.body.appendChild(o); vivo();
@@ -6268,7 +6343,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z79';
+const APP_VER = '2026-12-15z80';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
