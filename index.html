@@ -4119,7 +4119,7 @@ function chequeoStock(texto, caso) {
     [...new Set(tits)].forEach(n => {
         const g = grillaDe(n), todo = nombrados(g, texto).ts;
         frases.forEach(f => {
-            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos|van a (ingresar|entrar|llegar)|por (ingresar|entrar)|ingresan|ingresaria|proxim\w* (dias|semana)/.test(sinAcento(f))) return;
+            if (/\bno (nos |te )?(queda|quedan|hay|tenemos|contamos)\b|sin stock|agotad|no (lo |la |los |las )?tenemos|van a (ingresar|entrar|llegar)|por (ingresar|entrar)|ingresan|ingresaria|se repone|proxim\w* (dias|semana)/.test(sinAcento(f))) return;
             paresColorTalle(g, f, todo).forEach(([c, ts]) => ts.forEach(t => { const k = `${c} ${t}`, e = g.celda(c, t); vistos.add(k); if (e && num(e) > 0) hay.add(k); }));
         });
     });
