@@ -3513,8 +3513,10 @@ async function cambioEnOtra({ L, x, info, msgs, uid }) {
         const sid0 = previo || String(sh.id || ('MAN-' + Date.now()));
         otraReg.poner(kDest, { casoSid: sid0 });
         let d = await pedir(sid0);
-        // el envío ya tenía un caso que NO es este (otro tipo, uno viejo cerrado, o de otro cambio) → caso propio
-        if (d.duplicate && (d.resuelto || d.record.tipo !== 'cambio' || !previo)) {
+        // el envío ya tenía un caso que NO es este (otro tipo, uno viejo cerrado, o de otro cambio) → caso propio.
+        // Si es un cambio ABIERTO de esta misma venta (pedido antes desde otro equipo o a mano), es este: se usa ese
+        const esEste = !d.resuelto && d.record.tipo === 'cambio' && String(d.record.orderId || '') === String(x.venta) && /Va en el paquete/.test(d.record.notas || '');
+        if (d.duplicate && !esEste && (d.resuelto || d.record.tipo !== 'cambio' || !previo)) {
             const s2 = String(sh.id || 'MAN') + '-CAMBIO-' + Date.now().toString(36);
             otraReg.poner(kDest, { casoSid: s2 }); d = await pedir(s2);
         }
@@ -6343,7 +6345,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z80';
+const APP_VER = '2026-12-15z81';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
