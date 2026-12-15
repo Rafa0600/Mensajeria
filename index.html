@@ -657,6 +657,13 @@
         .rec-sale { margin-top: 5px; padding: 6px 8px; border-radius: 9px; background: color-mix(in srgb, var(--yellow) 12%, transparent);
             border: 1px dashed var(--yellow); color: var(--text); font-weight: 600; }
         .rec-sale .btn2 { display: block; width: 100%; margin-top: 6px; height: 40px; }
+        .rec-sale .btn2.otra-bt, #otraBar .otra-bt { height: auto; }
+        #otraBar:empty { display: none; } #otraBar { margin: 8px 0 4px; display: grid; gap: 6px; }
+        .otra-bt { display: block; width: 100%; min-height: 46px; padding: 7px 10px; text-align: center; font-weight: 800; font-size: 14px; line-height: 1.2;
+            border: 1px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 14%, transparent); color: var(--text); }
+        .otra-bt small { display: block; font-weight: 500; font-size: 12px; color: var(--muted-2); margin-top: 2px; }
+        .otra-bt.hecho { border-color: #4caf50; background: rgba(76,175,80,.14); }
+        .np-chips .btn2.on { background: var(--yellow); color: #000; border-color: var(--yellow); font-weight: 800; }
         .np-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; } .np-chips .btn2 { height: 36px; padding: 0 12px; font-size: 13px; }
         .np-ta { width: 100%; min-height: 104px; resize: vertical; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2);
             color: var(--text); font: inherit; font-size: 15px; padding: 10px 12px; }
@@ -3109,7 +3116,8 @@ function recientesHTML(L, { cuenta, venta, difs }) {
             return `<div class="h-it${x.cancelada ? ' rec-canc' : ''}"><span class="h-f">${esc(fechaCorta(x.fecha))} · ${esc(x.cuenta)} · ${esc(estadoCorto(x))}${esta ? ' · <b>esta charla</b>' : ''}</span>` +
                 x.arts.map(a => `<span class="h-art"><b>${esc(a.n)}</b>${a.c ? ` · ${esc(a.c)}` : ''}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''} · ×${a.q}</span>`).join('') +
                 (sale && !esta ? `<div class="rec-sale">${x.ship && x.ship.logistic_type === 'self_service' ? '🛵' : '📦'} Todavía no salió: lo del cambio puede ir en este paquete` +
-                    `<button class="btn2" data-notaen="${i}">📝 Nota para preparado en esta venta</button></div>` : '') + `</div>`;
+                    `<button class="btn2" data-notaen="${i}">📝 Nota para preparado en esta venta</button>` +
+                    (vivas.some(entregada) ? `<button class="btn2 otra-bt" data-cambioen="${i}">🔁 Cambio en este paquete<small>ticket + nota + Ecom</small></button>` : '') + `</div>` : '') + `</div>`;
         }).join('') + `</div>`;
 }
 // lo mismo, para la IA (que pregunte antes de aceptar el cambio)
@@ -3240,6 +3248,264 @@ async function notaPreparado({ cuenta, venta, ship, orders, nick, nombre, buyerI
         if (t.closest('[data-borrar]')) { if (confirm('¿Borro la nota para preparado de esta venta?')) mandar(true); return; }
         if (t.closest('[data-ok]')) return mandar(false);
     };
+}
+
+
+// ══ z78: 🔁 CAMBIO EN EL PAQUETE DE OTRA VENTA. Le llegó mal algo que ya se entregó (ej. talle equivocado) y tiene
+// otra compra que todavía no salió: lo del cambio viaja en ESE paquete y la moto retira lo anterior.
+// Ticket para la oficina + nota "📝 PREPARAR" en esa venta + (si querés) descuenta de Ecom lo que lleva
+// (como la app Cambios: solo lo que SALE; lo que retira entra al llegar). Nunca descuenta dos veces: lo hecho se
+// guarda en el celu por SKU y la nota de la venta dice "ECOM ✓".
+const OTRA_LS = 'mensajes_cambio_otra_v1';
+const otraReg = {
+    todo() { try { return JSON.parse(localStorage.getItem(OTRA_LS) || '{}') || {}; } catch (e) { return {}; } },
+    get(k) { return otraReg.todo()[k] || null; },
+    poner(k, x) { const o = otraReg.todo(); if (x) o[k] = { ...(o[k] || {}), ...x, t: Date.now() }; else delete o[k];
+        Object.keys(o).forEach(j => { if (Date.now() - (o[j].t || 0) > 30 * 864e5) delete o[j]; });
+        try { localStorage.setItem(OTRA_LS, JSON.stringify(o)); } catch (e) {} },
+};
+const RE_LLEGO_T = / (?:llegaron|llego|mandaron|mandaste|vino|vinieron|enviaron|recibi)(?: [a-z]+){0,4}? ([2-6]xl|xxl|xl|xs|s|m|l) /;
+// ¿qué cambia? Prendas ya entregadas que nombra (sin "vino bien"), el mismo talle que compró si hay stock; si no hay,
+// el color nuevo que aceptó ("naranja flúo está bien"). Retira: lo que le llegó ("me llegaron 3 xl").
+function sugerirOtra(units, textos) {
+    const out = {};
+    const msgs = (textos || []).map(t => nrmPal(t).replace(/ ([2-6]) xl /g, ' $1xl '));
+    if (!msgs.length) return out;
+    const pals = m => m.trim().split(' ').filter(Boolean);
+    let rec = ''; msgs.forEach(m => { const x = m.match(RE_LLEGO_T); if (x) rec = nrmTalle(x[1]); });
+    // estricto (sin 1 letra de diferencia): "roja" no es "rosa"
+    const nombraSuyo = (c, m) => { const w = nrmPal(c).trim().split(' ')[0]; return !!w && pals(m).some(x => x === w || raizCol(x) === raizCol(w)); };
+    const nombra = new Set(), bien = new Set();
+    units.forEach((u, i) => msgs.forEach(m => m.split(/ pero | \. |,/).forEach(cl => {
+        cl = ' ' + cl.trim() + ' ';
+        if (!nombraSuyo(u.c, cl)) return;
+        nombra.add(i);
+        if (/ (vino|vinieron|llego|llegaron|esta|estan|quedo|queda|quedan) (re |muy )?bien /.test(cl) && !RE_LLEGO_T.test(cl)) bien.add(i);
+        else bien.delete(i);
+    })));
+    const comp = new Set(units.map(u => u.c));
+    const st = e => { if (!e) return -1; const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+    const usados = new Map();
+    units.forEach((u, i) => {
+        if (!nombra.has(i) || bien.has(i)) return;
+        const g = grillaDe(u.n);
+        let e = g.celda(u.c, u.t);
+        if (st(e) - (usados.get(e && e.sku) || 0) <= 0) {        // su color no hay: el color nuevo que nombró (lo más nuevo primero)
+            e = null;
+            for (let j = msgs.length - 1; j >= 0 && !e; j--) {
+                const cs = g.colores.filter(c => !comp.has(c) && colorNombrado(c, pals(msgs[j]))).sort((a, b) => b.length - a.length);
+                e = cs.map(c => g.celda(c, u.t)).find(x => x && st(x) - (usados.get(x.sku) || 0) > 0) || null;
+            }
+        }
+        if (e) usados.set(e.sku, (usados.get(e.sku) || 0) + (u.q || 1));
+        const rt = rec && rec !== nrmTalle(u.t) ? (g.talles.find(t => nrmTalle(t) === rec) || rec.toUpperCase()) : u.t;
+        out[i] = { ll: e ? e.sku : '', rt };
+    });
+    return out;
+}
+function otraTicketHTML({ cuenta, venta, nick, nombre, ship, paq, dest }, P) {
+    const sid = String((ship && ship.id) || '');
+    const tipoTxt = paq && paq.tipo ? (paq.tipo === 'flex' ? 'FLEX' : 'COLECTA') : (tipoEnvio(ship) ? tipoEnvio(ship).txt.replace(/^\W+\s*/, '').toUpperCase() : '');
+    const prenda = (n, c, t, q, sku) => `<div class="it">☐ ${q > 1 ? `<b>${q} ×</b> ` : ''}${esc(n || '')}<small>${esc([c, t ? 'T: ' + t : ''].filter(Boolean).join(' · '))}${sku ? ` · SKU ${esc(sku)}` : ''}</small></div>`;
+    const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{background:#fff}
+.t{width:265px;padding:4px 6px 10px;color:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+.h{text-align:center;font-size:19px;font-weight:900;letter-spacing:.02em;line-height:1.15}
+.sub{text-align:center;font-size:12px;font-weight:700;margin-top:2px}
+.cta{text-align:center;background:#000;color:#fff;font-size:30px;font-weight:900;letter-spacing:.12em;border-radius:7px;margin:6px 0;padding:2px 0 4px}
+.l{font-size:13px;line-height:1.35;text-align:center}.l b{font-weight:800}
+.paq{text-align:center;border:3px solid #000;border-radius:9px;margin:6px 0;padding:2px 0 4px}
+.paq small{display:block;font-size:20px;font-weight:900;letter-spacing:.14em}
+.paq b{display:block;font-size:78px;font-weight:900;line-height:.95}
+.l2{font-size:11.5px;text-align:center;line-height:1.35}
+.sec{border-top:1.5px dashed #000;margin-top:7px;padding-top:5px}
+.sec h4{font-size:14px;font-weight:900;letter-spacing:.04em;margin-bottom:2px}
+.it{font-size:16px;font-weight:800;line-height:1.2;margin:4px 0}.it small{display:block;font-size:12.5px;font-weight:700;margin-left:16px}
+.pie{font-size:10.5px;text-align:center;margin-top:8px;color:#222}`;
+    const body = `<div class="t"><div class="h">🔁 CAMBIO<br>VA EN ESTE PAQUETE</div>` +
+        `<div class="sub">Agregar al paquete de la venta de abajo · la moto retira lo anterior</div>` +
+        (paq && paq.numero ? `<div class="paq"><small>${esc(tipoTxt || 'PAQUETE')}</small><b>${esc(paq.numero)}</b></div>` : '') +
+        `<div class="cta">${esc(String(cuenta || '').toUpperCase())}</div>` +
+        `<div class="l"><b>${esc(nombre || '')}</b>${nick ? ' · ' + esc(nick) : ''}</div>` +
+        `<div class="l2">Venta #${esc(venta || '')}${sid ? ` · Envío ${esc(sid)}` : ''}${tipoTxt ? ` · ${esc(tipoTxt)}` : ''}${dest ? `<br>(${esc(dest)})` : ''}</div>` +
+        `<div class="sec"><h4>➕ AGREGAR AL PAQUETE</h4>${P.map(p => prenda(p.ll.titulo, p.ll.color, p.ll.talle, p.q, p.ll.sku)).join('')}</div>` +
+        `<div class="sec"><h4>↩ LA MOTO RETIRA</h4>${P.map(p => prenda(p.u.n, p.u.c, p.rt, p.q)).join('')}</div>` +
+        `<div class="l2" style="margin-top:6px">Cambio de: ${esc([...new Set(P.map(p => `#${p.u.venta} (${fechaCorta(p.u.fecha)})`))].join(', '))}</div>` +
+        `<div class="pie">Ticket ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
+}
+// texto de la nota de la venta donde viaja (máx. 300 en ML)
+function otraNota(P, ecom) {
+    const grupo = arr => { const g = new Map(); arr.forEach(([n, d]) => g.set(n, [...(g.get(n) || []), d]));
+        return [...g].map(([n, l]) => `${n} ${l.join(', ')}`).join(' + '); };
+    const a = grupo(P.map(p => [p.ll.titulo, `${p.ll.color} ${p.ll.talle}${p.q > 1 ? ' ×' + p.q : ''}`]));
+    const r = grupo(P.map(p => [p.u.n, `${p.u.c} ${p.rt}${p.q > 1 ? ' ×' + p.q : ''}`]));
+    const fin = ecom === 'si' ? ' · ECOM ✓' : ecom === 'ya' ? ' · ECOM ✓ (ya estaba)' : '';
+    const base = `${NOTA_PREF} · 🔁 CAMBIO · AGREGAR: ${a} · RETIRAR: ${r}`;
+    return base.length + fin.length > 300 ? base.slice(0, 300 - fin.length - 1) + '…' + fin : base + fin;
+}
+async function cambioEnOtra({ L, x, info, msgs, uid }) {
+    if (!CAT) await cargarCatalogo().catch(() => {});
+    const kDest = `${x.cuenta}|${x.venta}`;
+    if ([...document.querySelectorAll('.conf[data-otra]')].some(o => o.dataset.otra === kDest)) return;
+    const ents = (L || []).filter(y => entregada(y) && !(y.cuenta === x.cuenta && String(y.venta) === String(x.venta)));
+    const units = ents.flatMap(y => unidadesCompra(y.arts).map(a => ({ ...a, venta: y.venta, vcta: y.cuenta, fecha: y.fecha })));
+    if (!units.length) return toast('No encontré compras ya entregadas para cambiar');
+    const reg = otraReg.get(kDest) || {};
+    const S = { sel: {}, k: 0, ecom: null, nota: true, ticket: true, log: '', corriendo: false, hecho: false,
+        done: new Set(reg.done || []), notaOk: false };
+    if (reg.hecho && reg.sel) { S.sel = reg.sel; S.ecom = reg.ecom; S.hecho = true; S.notaOk = true; }
+    else S.sel = sugerirOtra(units, textosCli(msgs, uid));
+    { const p = Object.keys(S.sel); if (p.length) S.k = +p[0]; }
+    const o = document.createElement('div'); o.className = 'conf'; o.dataset.otra = kDest;
+    const stk = sku => { const v = ECOM_VIVO.get(sku); return v ? v[1] : null; };
+    const clase = n => n == null ? 'nada' : n <= 0 ? 'cero' : n < 5 ? 'poco' : '';
+    const lista = () => Object.entries(S.sel).filter(([k, s]) => s && s.ll && CAT.bySku[s.ll] && units[+k])
+        .map(([k, s]) => ({ u: units[+k], ll: CAT.bySku[s.ll], rt: s.rt || units[+k].t, q: units[+k].q || 1 }));
+    const porSku = P => { const m = new Map(); P.forEach(p => m.set(p.ll.sku, (m.get(p.ll.sku) || 0) + p.q)); return [...m]; };
+    const destTxt = `${resumenArts(x.arts || [])} · ${estadoCorto(x)}`;
+    const pintar = () => {
+        const u = units[S.k], g = grillaDe(u.n), s = S.sel[S.k], P = lista();
+        const cs = [u.c, ...g.colores.filter(c => c !== u.c)];
+        const listo = P.length && S.ecom && (S.nota || S.ticket || S.ecom === 'si');
+        o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(x.cuenta)}">${esc(String(x.cuenta).charAt(0))}</span><b style="flex:1">🔁 Cambio en otro paquete</b><button class="hdr-btn" data-x>✕</button></div>` +
+            `<div class="cpre-imp">📦 Va en el paquete de la venta <b>#${esc(x.venta)}</b>: ${esc(destTxt)}. La moto lleva lo nuevo y retira lo anterior.</div>` +
+            (S.hecho ? `<div class="cpre-ok">✅ Cambio cargado${reg.t ? ' ' + esc(fhAR(new Date(reg.t).toISOString())) : ''}</div>` : '') +
+            `<div class="cpre-l">📤 Lo que ya recibió <small>tocá la que cambia</small></div>` +
+            `<div class="cpre-dejas">${units.map((a, i) => { const z = S.sel[i], l = z && z.ll && CAT.bySku[z.ll];
+                return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}" ${S.hecho ? 'disabled' : ''}>${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}${a.uq ? ` <i class="cpre-u">${a.u} de ${a.uq}</i>` : ''}</b>` +
+                    `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)} · retira ${esc(a.c)} ${esc(z.rt || a.t)}` : `${esc(a.n)} · compró ${esc(fechaCorta(a.fecha))} · no cambia`}</small></span></button>`; }).join('')}</div>` +
+            (P.length ? `<div class="cpre-res"><div class="a">➕ Agregar al paquete: ${P.map(p => `<b>${esc(descVar(p.ll, p.q))}</b>`).join(' · ')}</div>` +
+                `<div class="de">↩ La moto retira: ${P.map(p => `<b>${esc(`${p.u.n} ${p.u.c} T: ${p.rt}`)}${p.q > 1 ? ' ×' + p.q : ''}</b>`).join(' · ')}</div></div>`
+                : `<div class="cpre-res vacio">Tocá la prenda que cambia y elegí qué le llevamos 👇</div>`) +
+            (S.hecho ? '' :
+                `<div class="cpre-l" style="margin-top:8px">📦 Ecom: ¿descuento lo que le llevamos?</div>` +
+                `<div class="np-chips"><button class="btn2${S.ecom === 'si' ? ' on' : ''}" data-ecom="si">➖ Sí, descontar</button>` +
+                `<button class="btn2${S.ecom === 'ya' ? ' on' : ''}" data-ecom="ya">✅ Ya está descontado</button></div>` +
+                (S.ecom === 'si' && P.length ? `<div class="cpre-l"><small>${porSku(P).map(([k, q]) => { const n = stk(k);
+                    return `${esc(descVar(CAT.bySku[k]))}: ${S.done.has(k) ? '✓ ya descontado' : n == null ? `Ecom … (−${q})` : `Ecom <b>${n}</b> → <b>${n - q}</b>${n - q < 0 ? ' ⚠️' : ''}`}`; }).join('<br>')}</small></div>` : '') +
+                `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''} ${S.notaOk ? 'disabled' : ''}> 📝 Nota en esa venta <small>(la ve quien prepara; reemplaza la 📝 anterior)</small></label>` +
+                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina</label>`) +
+            `<div class="cpre-est">${S.log}</div>` +
+            (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp ${S.tkCorriendo ? 'disabled' : ''}>${S.tkCorriendo ? '🎫 Imprimiendo…' : '🎫 Reimprimir ticket'}</button></div>`
+                : S.corriendo ? `<div class="conf-bt"><button class="editar" disabled>Cancelar</button><button class="si" disabled>⏳ Cargando el cambio…</button></div>`
+                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${listo ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : !P.length ? 'Elegí qué cambia' : !S.ecom ? 'Elegí lo de Ecom' : '✓ Cargar cambio'}</button></div>`) +
+            (S.hecho ? '' :
+                `<details class="cpre-tabla" open><summary>📊 Qué le llevamos en vez de <b>${esc(u.c)} T: ${esc(u.t)}</b></summary>` +
+                `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
+                cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
+                    const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
+                    const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
+                    return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === u.sku ? 'compro' : ''} ${s && e.sku === s.ll ? 'elegido' : ''}" data-ll="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
+                }).join('') + `</tr>`).join('') + `</table></div>` +
+                `<div class="cpre-l" style="margin-top:8px">↩ La moto retira ${esc(u.c)} en talle <small>(el que le llegó)</small></div>` +
+                `<div class="np-chips">${g.talles.map(t => `<button class="btn2${((s && s.rt) || u.t) === t ? ' on' : ''}" data-rt="${esc(t)}">${esc(t)}</button>`).join('')}` +
+                (s ? `<button class="btn2" data-nocambia>✕ No cambia</button>` : '') + `</div></details>`) +
+            `</div>`;
+    };
+    const paso = h => { S.log += `<div>${h}</div>`; const e = o.querySelector('.cpre-est'); if (e) e.innerHTML = S.log; };
+    const vivo = async () => {           // stock real de la grilla de la prenda elegida, de a 6
+        const skus = [...new Set([...grillaDe(units[S.k].n).vs.map(e => e.sku), ...lista().map(p => p.ll.sku)])].filter(k => !ECOM_VIVO.has(k)).slice(0, 120);
+        let i = 0, cambio = false;
+        await Promise.all(Array.from({ length: 6 }, async () => { while (i < skus.length) { await ecomVivo(skus[i++]); cambio = true; } }));
+        if (cambio && o.isConnected && !S.corriendo) pintar();
+    };
+    const tk = async P => {
+        paso('🎫 Mandando el ticket a la oficina…');
+        if (S.paq === undefined) S.paq = await paqueteDe(x.ship && x.ship.id);
+        const html = otraTicketHTML({ cuenta: x.cuenta, venta: x.venta, nick: info.nick, nombre: info.nombre, ship: S.sh || x.ship, paq: S.paq, dest: resumenArts(x.arts || []) }, P);
+        const tit = `Cambio ${info.nick || info.nombre || ''} en ${x.venta} (ticket)`;
+        const r = await imprimirTicket(html, tit).catch(e => 'error: ' + e.message);
+        if (r === 'ok') paso('✓ Ticket impreso en la oficina');
+        else if (r === 'offline') {
+            paso('<span class="mal">⚠️ La ticketera de la oficina no contestó</span>');
+            if (confirm('La ticketera de la oficina no contesta. ¿Lo mando a la del depósito?')) {
+                const r2 = await imprimirTicket(html, tit, 'deposito').catch(e => 'error: ' + e.message);
+                paso(r2 === 'ok' ? '✓ Ticket impreso en el depósito' : '<span class="mal">⚠️ Tampoco salió en el depósito</span>');
+            }
+        } else paso(r === 'cola' ? '⏳ El ticket sigue en la cola (la PC del depósito no lo tomó todavía)' : `<span class="mal">⚠️ El ticket no salió (${esc(r)})</span>`);
+        return r;
+    };
+    const cargar = async () => {
+        const P = lista();
+        S.corriendo = true; S.error = false; S.log = S.log ? S.log + '<div>↻ Reintentando…</div>' : ''; pintar();
+        try {
+            // 1) que ese envío todavía no haya salido + sus notas (si no se pueden leer, no se sigue)
+            const cta = ctaDe(x.cuenta);
+            const [sh, ns] = await Promise.all([x.ship && x.ship.id ? mlGet(cta, `/api/shipments/${x.ship.id}`) : null,
+                Promise.all((x.orders || []).slice(0, 10).map(od => mlGet(cta, `/api/orders/${od.id}/notes`)))]);
+            if (x.ship && x.ship.id && !sh) throw new Error('No pude ver en ML si ese envío ya salió: probá de nuevo');
+            S.sh = sh;
+            if (!antesDeSalir(sh || x.ship)) throw new Error('Ese envío ya salió: el cambio no puede ir en ese paquete.');
+            if (ns.some(n => !n)) throw new Error('No pude leer las notas de esa venta en ML: probá de nuevo');
+            const notas = ns.flatMap(n => (n[0] && n[0].results) || []);
+            if (S.nota && !S.notaOk && notas.some(n => esNotaCambio(n.note)))
+                throw new Error('Esa venta tiene un ✅ CAMBIO registrado: ML muestra una sola nota y lo taparía. Destildá la nota.');
+            const yaEcom = notas.some(n => String(n.note || '').startsWith(NOTA_PREF) && /🔁 CAMBIO/.test(n.note) && /ECOM ✓/.test(n.note));
+            paso(sinImprimir(sh || x.ship) ? '✓ Ese envío está sin imprimir' : '✓ Todavía no salió (etiqueta impresa)');
+            // 2) Ecom: SOLO lo que sale (−). Cada SKU hecho queda anotado: al reintentar no se repite.
+            if (S.ecom === 'si') {
+                if (yaEcom && !S.done.size && !confirm('La nota de esa venta dice que este cambio YA se descontó de Ecom (¿desde otro equipo?).\n\nAceptar = descontar igual\nCancelar = no tocar Ecom')) {
+                    S.ecom = 'ya'; paso('✓ Ecom no se tocó (ya figuraba descontado)');
+                } else for (const [sku, q] of porSku(P)) {
+                    const desc = esc(descVar(CAT.bySku[sku] || { sku }));
+                    if (S.done.has(sku)) { paso(`✓ Ecom: ${desc} ya estaba descontado`); continue; }
+                    const pend = (otraReg.get(kDest) || {}).pend || [];
+                    if (pend.includes(sku) && confirm(`La vez anterior el descuento de ${descVar(CAT.bySku[sku] || { sku })} quedó sin respuesta.\n\n¿En Ecom Movimientos YA está ese "Ajuste manual"?\nAceptar = SÍ, ya está (no lo repito)\nCancelar = NO está (lo descuento ahora)`)) {
+                        S.done.add(sku); otraReg.poner(kDest, { done: [...S.done], pend: pend.filter(k => k !== sku) }); paso(`✓ Ecom: ${desc} (ya estaba, según vos)`); continue;
+                    }
+                    otraReg.poner(kDest, { done: [...S.done], pend: [...new Set([...pend, sku])] });
+                    const a = await postStock([{ sku, qty: q, motivo: `Ajuste manual · cambio ${info.nick || info.nombre || ''}`.trim() }]);
+                    S.done.add(sku); ECOM_VIVO.delete(sku);
+                    otraReg.poner(kDest, { done: [...S.done], pend: ((otraReg.get(kDest) || {}).pend || []).filter(k => k !== sku) });
+                    paso(`✓ Ecom: ${desc} ${a.stock_anterior} → ${a.stock_nuevo}`);
+                }
+            }
+            // 3) nota en esa venta (reemplaza la 📝 PREPARAR anterior) y se saca "ignorar mensajes"
+            if (S.nota && !S.notaOk) {
+                const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cuenta: x.cuenta.toLowerCase(), venta: x.venta, texto: otraNota(P, S.ecom), prefijo: NOTA_PREF }) }, 20000);
+                const j = await r.json().catch(() => ({}));
+                if (!j.ok) throw new Error('Nota: ' + (j.error || 'respondió ' + r.status));
+                S.notaOk = true; paso(j.reemplazo ? '✓ Nota reemplazada en esa venta' : '✓ Nota puesta en esa venta');
+                if (niDe(x.cuenta, x.venta) > 0) await marcarNoImp(x.cuenta, x.venta, 0).then(() => paso('✓ Sacado "Ignorar mensajes"')).catch(() => {});
+            }
+            otraReg.poner(kDest, { sel: S.sel, ecom: S.ecom, done: [...S.done], hecho: true });
+            // 4) ticket
+            if (S.ticket && !S.tkOk) { const r = await tk(P); if (r === 'ok' || r === 'cola') S.tkOk = true; }
+            S.corriendo = false; S.hecho = true; pintar();
+            toast('🔁 Cambio cargado en ese paquete');
+        } catch (e) {
+            S.corriendo = false; S.error = true; paso(`<span class="mal">⚠️ ${esc(e.message || e)}</span>`); pintar();
+        }
+    };
+    o.onclick = async e => {
+        const t = e.target;
+        if (t === o || t.closest('[data-x]')) { if (!S.corriendo) o.remove(); return; }
+        if (S.corriendo) return;
+        const k = t.closest('[data-k]'); if (k) { S.k = +k.dataset.k; pintar(); vivo(); return; }
+        const ll = t.closest('[data-ll]');
+        if (ll) { const s = S.sel[S.k];
+            if (s && s.ll === ll.dataset.ll) delete S.sel[S.k]; else S.sel[S.k] = { ll: ll.dataset.ll, rt: (s && s.rt) || units[S.k].t };
+            pintar(); return; }
+        const rt = t.closest('[data-rt]'); if (rt) { S.sel[S.k] = { ...(S.sel[S.k] || { ll: '' }), rt: rt.dataset.rt }; pintar(); return; }
+        if (t.closest('[data-nocambia]')) { delete S.sel[S.k]; pintar(); return; }
+        const ec = t.closest('[data-ecom]'); if (ec) { if (!S.done.size || ec.dataset.ecom === 'si') S.ecom = ec.dataset.ecom; pintar(); if (S.ecom === 'si') vivo(); return; }
+        if (t.closest('[data-nota]')) { S.nota = t.closest('[data-nota]').checked; pintar(); return; }
+        if (t.closest('[data-ticket]')) { S.ticket = t.closest('[data-ticket]').checked; pintar(); return; }
+        if (t.closest('[data-reimp]')) { S.tkCorriendo = true; pintar(); await tk(lista()); S.tkCorriendo = false; pintar(); return; }
+        if (t.closest('[data-ok]')) return cargar();
+    };
+    pintar(); document.body.appendChild(o); vivo();
+}
+// botón arriba de las sugerencias (y en 🧾): hay otra compra que todavía no salió
+function otraBarHTML(L, { cuenta, venta }) {
+    if (!L.some(entregada)) return '';
+    return L.map((x, i) => {
+        if (x.cancelada || !antesDeSalir(x.ship) || (x.cuenta === cuenta && String(x.venta) === String(venta))) return '';
+        const r = otraReg.get(`${x.cuenta}|${x.venta}`);
+        return `<button class="btn2 otra-bt${r && r.hecho ? ' hecho' : ''}" data-cambioen="${i}">${r && r.hecho ? '✅ Cambio cargado en' : '🔁 Cambio en el paquete de'} #${esc(String(x.venta).slice(-6))}` +
+            `<small>${esc(resumenArts(x.arts || []))} · ${esc(estadoCorto(x))} · ticket + Ecom</small></button>`;
+    }).join('');
 }
 
 async function casoMensaje(cuenta, venta, info, r, completo) {
@@ -4718,7 +4984,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         compra + `<div id="stockBox"></div><div id="recBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}${(u => u && String((u.from || {}).user_id) === uid && !(u.message_date || {}).read ? btnLeido(LEIDO.has(`${cuenta}|${venta}`)) : '')(msgs[msgs.length - 1])}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
-        `<div id="iaOut"></div>`;
+        `<div id="otraBar"></div><div id="iaOut"></div>`;
     si.innerHTML += `</div>` + escribir;
     { const u = msgs[msgs.length - 1];
       convs.poner({ cuenta, venta, ...(info.orders.length ? resumenInfo(info) : {}), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), pideCambio: esCharlaCambio(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
@@ -4727,9 +4993,10 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
-    { const recB = $('recBox');          // z73: 🧾 sus compras de los últimos 15 días (solo en charlas de cambio)
+    { const recB = $('recBox'), obar = $('otraBar');          // z73: 🧾 sus compras de los últimos 15 días (solo en charlas de cambio)
       if (recB && buyerId && cambioReciente(msgs, uid)) comprasRecientes(buyerId).then(L => {
           if (!recB.isConnected || !L) return;
+          if (obar && obar.isConnected) { obar._L = L; obar.innerHTML = otraBarHTML(L, { cuenta, venta }); }   // z78
           const difs = diferenciasCompra(textosCli(msgs, uid), L);
           if (L.filter(x => !x.cancelada).length < 2 && !difs.length) return;
           recB._L = L; recB.innerHTML = recientesHTML(L, { cuenta, venta, difs });
@@ -4813,6 +5080,9 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         { const ne = t.closest('[data-notaen]');
           if (ne) { const x = ((($('recBox') || {})._L) || [])[+ne.dataset.notaen];
               return x && notaPreparado({ cuenta: x.cuenta, venta: x.venta, ship: x.ship, orders: x.orders, nick: info.nick, nombre: info.nombre, buyerId, desde: venta }); } }
+        { const ce = t.closest('[data-cambioen]');          // z78: 🔁 cambio que viaja en el paquete de otra venta
+          if (ce) { const L = (($('otraBar') || {})._L) || (($('recBox') || {})._L) || []; const x = L[+ce.dataset.cambioen];
+              return x && cambioEnOtra({ L, x, info, msgs, uid }); } }
         if (t.closest('[data-detalle]')) return verDetalleVenta(cuenta, venta, info);
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
@@ -5963,7 +6233,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z77';
+const APP_VER = '2026-12-15z78';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
