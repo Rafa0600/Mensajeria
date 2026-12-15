@@ -647,6 +647,19 @@
         .cpre-res.vacio { background: none; border-style: dashed; color: var(--muted-2); text-align: center; }
         .cpre-sin { color: #ff9800; font-size: 12px; }
         .cpre-chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; } .cpre-chk small { color: var(--muted-2); }
+        /* z73: 🧾 compras recientes + 📝 nota para preparado */
+        .hist.rec { margin: 8px 0 0; }
+        .rec-av { margin: 4px 0; padding: 6px 9px; border-radius: 9px; font-size: 13px; line-height: 1.35; font-weight: 600;
+            background: color-mix(in srgb, var(--orange) 16%, transparent); border: 1px solid var(--orange); color: var(--text); }
+        .rec-av.info { background: color-mix(in srgb, var(--blue) 12%, transparent); border-color: var(--blue); font-weight: 500; }
+        .rec-canc { opacity: .5; }
+        .rec-sale { margin-top: 5px; padding: 6px 8px; border-radius: 9px; background: color-mix(in srgb, var(--yellow) 12%, transparent);
+            border: 1px dashed var(--yellow); color: var(--text); font-weight: 600; }
+        .rec-sale .btn2 { display: block; width: 100%; margin-top: 6px; height: 40px; }
+        .np-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; } .np-chips .btn2 { height: 36px; padding: 0 12px; font-size: 13px; }
+        .np-ta { width: 100%; min-height: 104px; resize: vertical; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2);
+            color: var(--text); font: inherit; font-size: 15px; padding: 10px 12px; }
+        .np-n { text-align: right; font-size: 11px; color: var(--muted-2); margin: 2px 4px 4px; }
         .cpre-est { font-size: 13px; margin: 6px 0; line-height: 1.6; } .cpre-est .mal { color: #ef5350; font-weight: 700; }
         .cpre-btn.reg { color: var(--muted-2); border-color: var(--border, rgba(127,127,160,.3)); }
         .cpre-n { display: block; font-size: 13px; font-weight: 400; color: var(--text); margin: 2px 0 6px; } .cpre-n i { color: var(--muted-2); font-style: normal; }
@@ -2913,6 +2926,273 @@ function envioIA(s) {
     return e;
 }
 // El "caso" que va a la IA para un mensaje (lo mismo que arma la PC)
+// ══ z73: 🧾 COMPRAS RECIENTES del comprador (Mikra y Chaya, últimos 15 días) + lo que DICE que compró y no coincide
+// (ej. "compré 3 L, las quiero un talle menos en 2XL… la celeste" y en realidad compró 2XL y la Roja).
+// Sale en las charlas de cambio y va a la IA para que pregunte ANTES de cambiar nada.
+const RECIENTES = new Map();       // buyerId → { t, p }
+function comprasRecientes(buyerId) {
+    if (!buyerId) return Promise.resolve([]);
+    const c = RECIENTES.get(buyerId);
+    if (c && Date.now() - c.t < 5 * 60000) return c.p;
+    const p = (async () => {
+        if (!CAT) await cargarCatalogo().catch(() => {});
+        const desde = Date.now() - 15 * 864e5;
+        const porCta = await Promise.all(CUENTAS.map(async cta => {
+            try {
+                const { user_id } = await getToken(cta);
+                const d = await mlGet(cta, `/api/orders/search?seller=${user_id}&buyer=${encodeURIComponent(buyerId)}&sort=date_desc&limit=20`);
+                return ((d && d.results) || []).filter(o => new Date(o.date_created).getTime() >= desde).map(o => ({ cta, o }));
+            } catch (e) { return []; }
+        }));
+        const ventas = new Map();          // una fila por venta (pack u orden)
+        porCta.flat().forEach(({ cta, o }) => {
+            const v = String(o.pack_id || o.id), k = cta.nombre + '|' + v;
+            if (!ventas.has(k)) ventas.set(k, { cuenta: cta.nombre, cta, venta: v, fecha: o.date_created, orders: [], sid: (o.shipping || {}).id });
+            const x = ventas.get(k); x.orders.push(o); if (String(o.date_created) < String(x.fecha)) x.fecha = o.date_created;
+        });
+        const L = [...ventas.values()].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).slice(-12);
+        await Promise.all(L.map(async x => { x.ship = x.sid ? await mlGet(x.cta, `/api/shipments/${x.sid}`).catch(() => null) : null; }));
+        return L.map(x => {
+            const vivas = x.orders.filter(o => o.status !== 'cancelled');
+            return { cuenta: x.cuenta, venta: x.venta, fecha: x.fecha, ship: x.ship, orders: x.orders, cancelada: !vivas.length,
+                arts: articulosDe(vivas.length ? vivas : x.orders) };
+        });
+    })();
+    p.catch(() => RECIENTES.delete(buyerId));
+    RECIENTES.set(buyerId, { t: Date.now(), p });
+    return p;
+}
+const fechaCorta = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { timeZone: TZ, day: 'numeric', month: 'numeric' }); };
+const entregada = x => !x.cancelada && x.ship && x.ship.status === 'delivered';
+function estadoCorto(x) {
+    if (x.cancelada) return '✗ cancelada';
+    const s = x.ship; if (!s) return '';
+    if (s.status === 'delivered') return '✓ entregado';
+    const flex = s.logistic_type === 'self_service';
+    if (sinImprimir(s)) return (flex ? '🛵 Flex' : '📦') + ' sin imprimir';
+    if (antesDeSalir(s)) return (flex ? '🛵 Flex' : '📦') + ' impresa, sin salir';
+    return estadoEnvio(s).txt;
+}
+// lo que escribió el comprador en los últimos 3 días (hasta 6 mensajes)
+function textosCli(msgs, uid) {
+    const lim = Date.now() - 3 * 864e5;
+    return (msgs || []).filter(m => String((m.from || {}).user_id) !== uid && new Date(cuandoMsg(m)).getTime() >= lim).slice(-6).map(m => m.text || '');
+}
+const cambioReciente = (msgs, uid) => RE_CAMBIO.test(textosCli(msgs, uid).map(t => t.replace(RE_NO_PRENDA, ' ')).join(' . '));
+const TALLES_SEC = ['xxs', 'xs', 's', 'm', 'l', 'xl', '2xl', '3xl', '4xl', '5xl', '6xl'];
+const nrmTalle = t => { t = String(t || '').toLowerCase().replace(/\s+/g, ''); return t === 'xxl' ? '2xl' : t === 'xxxl' ? '3xl' : t === 'xxxxl' ? '4xl' : t; };
+const verTalle = t => String(t).toUpperCase();
+function talleCorrido(t, paso) {
+    const i = TALLES_SEC.indexOf(t);
+    if (i >= 0) return TALLES_SEC[i + paso] || '';
+    return '';             // números: no se adivina el salto (90 → 95 / 100…)
+}
+// ⚠️ diferencias entre lo que dice y lo que compró: [{tipo:'talle'|'color'|'info', txt}]
+function diferenciasCompra(textos, compras) {
+    const vale = (compras || []).filter(x => !x.cancelada);
+    const arts = vale.flatMap(x => x.arts.map(a => ({ ...a, x })));
+    if (!arts.length || !(textos || []).length) return [];
+    const tx = nrmPal((textos || []).join(' . ')).replace(/ rosa (bebe|pastel) /g, ' rosa claro ').replace(/ ([2-6]) xl /g, ' $1xl ');
+    const out = [];
+    // ── talles ──
+    const comp = [...new Set(arts.map(a => nrmTalle(a.t)).filter(Boolean))];
+    const numT = new Set(arts.flatMap(a => grillaDe(a.n).talles).map(nrmTalle).filter(t => /^\d+$/.test(t)));
+    const palabras = tx.trim().split(' ');
+    const dice = [];
+    palabras.forEach((w, i) => {
+        const t = nrmTalle(w);
+        if (!(/^\d{2,3}$/.test(t) ? numT.has(t) : TALLES_SEC.includes(t) || /^[2-6]xl$/.test(t))) return;
+        if (t === 's' && palabras[i - 1] === 'x') return;            // "x s" raro: igual cuenta abajo
+        if (!dice.find(d => d.t === t)) dice.push({ t, i });
+    });
+    const paso = / (talle|talla|numero) (mas )?(menos|chic)| mas chic| uno menos| un talle menos/.test(tx) ? -1
+        : / (talle|talla|numero) mas( grande)?| mas grande| uno mas /.test(tx) ? 1 : 0;
+    const compTxt = comp.map(verTalle).join(' y ');
+    dice.forEach(({ t, i }) => {
+        const T = verTalle(t);
+        if (comp.includes(t)) {
+            if (paso) { const n = talleCorrido(t, paso);
+                out.push({ tipo: 'talle', txt: `Pide ${T} "un talle ${paso < 0 ? 'menos' : 'más'}", pero ${T} es lo que ya compró${n ? ` → un talle ${paso < 0 ? 'menos' : 'más'} sería ${verTalle(n)}` : ''}` }); }
+            return;
+        }
+        if (paso && comp.some(c => talleCorrido(c, paso) === t)) return;          // coincide: es el talle que quiere
+        // "yo había comprado 3 L" = dice lo que compró; "compré en 2XL, las quiero en XL" = XL es lo que quiere
+        const antes = palabras.slice(Math.max(0, i - 6), i), kc = antes.map(x => /^compr/.test(x)).lastIndexOf(true);
+        const tras = kc < 0 ? [] : antes.slice(kc + 1);
+        const reclama = kc >= 0 && !tras.some(x => /^(quier|cambi|por|x|pas|necesit|prefier|mand|envi)/.test(x) || TALLES_SEC.includes(nrmTalle(x)) || /^[2-6]xl$/.test(x));
+        if (reclama) out.push({ tipo: 'talle', txt: `Dice que compró talle ${T}, pero compró ${compTxt}` });
+        else if (paso) out.push({ tipo: 'talle', txt: `Nombra talle ${T}, pero compró ${compTxt}${comp.length === 1 && talleCorrido(comp[0], paso) ? ` → un talle ${paso < 0 ? 'menos' : 'más'} sería ${verTalle(talleCorrido(comp[0], paso))}` : ''}` });
+    });
+    if (paso && !dice.length && comp.length) {
+        const sig = comp.map(c => talleCorrido(c, paso) ? `${verTalle(c)} → ${verTalle(talleCorrido(c, paso))}` : '').filter(Boolean);
+        if (sig.length) out.push({ tipo: 'info', txt: `Pide un talle ${paso < 0 ? 'menos' : 'más'}: ${sig.join(', ')}` });
+    }
+    // ── colores (los del catálogo de lo que compró, aunque estén mal escritos) ──
+    const compCols = new Set(arts.map(a => a.c).filter(Boolean));
+    const vocab = [...new Set([...compCols, ...arts.flatMap(a => grillaDe(a.n).colores)])].filter(Boolean)
+        .sort((a, b) => nrmPal(b).trim().split(' ').length - nrmPal(a).trim().split(' ').length || b.length - a.length);
+    const libres = palabras.slice(), nombra = [];
+    vocab.forEach(c => {
+        if (!colorNombrado(c, libres)) return;
+        nombra.push(c);
+        nrmPal(c).trim().split(' ').forEach(w => { const k = libres.findIndex(x => palIgual(x, w)); if (k >= 0) libres[k] = '·'; });
+    });
+    const w = c => nrmPal(c).trim().replace(/ /g, ' +');
+    const esDestino = c => new RegExp(' (por|x|prefiero|quiero|preferiria|queria) (?:[a-z0-9]+ ){0,3}' + w(c) + ' ').test(tx);
+    const noCompro = nombra.filter(c => !compCols.has(c) && !esDestino(c));
+    if (noCompro.length) {
+        const ent = vale.some(entregada) ? vale.filter(entregada) : vale;      // las que tiene en la mano
+        const falta = [...new Set(ent.flatMap(x => x.arts.map(a => a.c)).filter(c => c && !nombra.includes(c)))];
+        noCompro.forEach(c => out.push({ tipo: 'color', txt: `Nombra ${c}, pero no compró ${c}` +
+            (falta.length ? `. No nombra: ${falta.map(f => { const x = ent.find(y => y.arts.some(a => a.c === f)); return `${f}${x ? ` (compró ${fechaCorta(x.fecha)})` : ''}`; }).join(', ')} → ¿se confundió?` : '') }));
+    }
+    return out;
+}
+function recientesHTML(L, { cuenta, venta, difs }) {
+    const vivas = L.filter(x => !x.cancelada);
+    const malas = difs.filter(d => d.tipo !== 'info');
+    return `<div class="hist rec"><h5>🧾 Compró en los últimos 15 días (${vivas.length})</h5>` +
+        difs.map(d => `<div class="rec-av${d.tipo === 'info' ? ' info' : ''}">${d.tipo === 'info' ? 'ℹ️' : '⚠️'} ${esc(d.txt)}</div>`).join('') +
+        (malas.length ? `<div class="rec-av info">💬 No coincide con lo que compró: confirmale lo que figura antes de registrar el cambio</div>` : '') +
+        L.map((x, i) => {
+            const esta = x.cuenta === cuenta && String(x.venta) === String(venta);
+            const sale = !x.cancelada && antesDeSalir(x.ship);
+            return `<div class="h-it${x.cancelada ? ' rec-canc' : ''}"><span class="h-f">${esc(fechaCorta(x.fecha))} · ${esc(x.cuenta)} · ${esc(estadoCorto(x))}${esta ? ' · <b>esta charla</b>' : ''}</span>` +
+                x.arts.map(a => `<span class="h-art"><b>${esc(a.n)}</b>${a.c ? ` · ${esc(a.c)}` : ''}${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''} · ×${a.q}</span>`).join('') +
+                (sale && !esta ? `<div class="rec-sale">${x.ship && x.ship.logistic_type === 'self_service' ? '🛵' : '📦'} Todavía no salió: lo del cambio puede ir en este paquete` +
+                    `<button class="btn2" data-notaen="${i}">📝 Nota para preparado en esta venta</button></div>` : '') + `</div>`;
+        }).join('') + `</div>`;
+}
+// lo mismo, para la IA (que pregunte antes de aceptar el cambio)
+async function recIA(msgs, uid, buyerId) {
+    if (!buyerId || !cambioReciente(msgs, uid)) return {};
+    const L = await Promise.race([comprasRecientes(buyerId), sleep(7000).then(() => null)]).catch(() => null);
+    if (!L || !L.length) return {};
+    const difs = diferenciasCompra(textosCli(msgs, uid), L).filter(d => d.tipo !== 'info');
+    return { compras_ultimos_15_dias: L.filter(x => !x.cancelada).map(x => `${fechaCorta(x.fecha)} (${estadoCorto(x)}): ` +
+            x.arts.map(a => `${a.q} x ${a.n} color ${a.c || '-'} talle ${a.t || '-'}`).join(' + ')),
+        ...(difs.length ? { verificar_antes_de_cambiar: difs.map(d => d.txt).concat(['Lo que dice el comprador NO coincide con lo que compró ' +
+            '(compras_ultimos_15_dias): antes de aceptar el cambio preguntale para confirmar, diciéndole lo que figura que compró ' +
+            '(artículo, color y talle) y qué le llevaríamos. No le digas que ya está hecho.']) } : {}) };
+}
+
+// ══ z73: 📝 NOTA PARA PREPARADO (menú ⋯ o desde 🧾 en otra venta que todavía no salió): texto libre que queda como
+// nota en la venta de ML (la ve quien prepara) + ticket opcional en la oficina para pegar en el paquete.
+const NOTA_PREF = '📝 PREPARAR';
+const resumenArts = arts => { const g = new Map();
+    arts.forEach(a => g.set(a.n, [...(g.get(a.n) || []), `${a.q > 1 ? a.q + '× ' : ''}${[a.c, a.t].filter(Boolean).join(' ')}`]));
+    return [...g].map(([n, l]) => `${n}: ${l.join(', ')}`).join(' / '); };
+function notaTicketHTML({ cuenta, venta, nick, nombre, ship, paq }, texto) {
+    const sid = String((ship && ship.id) || '');
+    const tipoTxt = paq && paq.tipo ? (paq.tipo === 'flex' ? 'FLEX' : 'COLECTA') : (tipoEnvio(ship) ? tipoEnvio(ship).txt.replace(/^\W+\s*/, '').toUpperCase() : '');
+    const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{background:#fff}
+.t{width:265px;padding:4px 6px 10px;color:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
+.h{text-align:center;font-size:19px;font-weight:900;letter-spacing:.02em;line-height:1.15}
+.cta{text-align:center;background:#000;color:#fff;font-size:30px;font-weight:900;letter-spacing:.12em;border-radius:7px;margin:6px 0;padding:2px 0 4px}
+.l{font-size:13px;line-height:1.35;text-align:center}.l b{font-weight:800}
+.paq{text-align:center;border:3px solid #000;border-radius:9px;margin:6px 0;padding:2px 0 4px}
+.paq small{display:block;font-size:20px;font-weight:900;letter-spacing:.14em}
+.paq b{display:block;font-size:78px;font-weight:900;line-height:.95}
+.l2{font-size:11.5px;text-align:center;line-height:1.35}
+.sec{border-top:1.5px dashed #000;margin-top:7px;padding-top:5px}
+.r{font-size:16px;font-weight:800;line-height:1.25;margin:5px 0}
+.pie{font-size:10.5px;text-align:center;margin-top:8px;color:#222}`;
+    const renglones = String(texto).split(/\s+·\s+|\n+/).map(s => s.trim()).filter(Boolean);
+    const body = `<div class="t"><div class="h">📝 NOTA PARA PREPARAR</div>` +
+        (paq && paq.numero ? `<div class="paq"><small>${esc(tipoTxt || 'PAQUETE')}</small><b>${esc(paq.numero)}</b></div>` : '') +
+        `<div class="cta">${esc(String(cuenta || '').toUpperCase())}</div>` +
+        `<div class="l"><b>${esc(nombre || '')}</b>${nick ? ' · ' + esc(nick) : ''}</div>` +
+        `<div class="l2">Venta #${esc(venta || '')}${sid ? ` · Envío ${esc(sid)}` : ''}${tipoTxt ? ` · ${esc(tipoTxt)}` : ''}</div>` +
+        `<div class="sec">${renglones.map(r => `<div class="r">${esc(r)}</div>`).join('')}</div>` +
+        `<div class="pie">Ticket ${esc(fhAR(new Date().toISOString()))} · app Mensajes</div></div>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`;
+}
+async function notaPreparado({ cuenta, venta, ship, orders, nick, nombre, buyerId, desde }) {
+    const o = document.createElement('div'); o.className = 'conf';
+    const salio = ship && !antesDeSalir(ship);
+    const max = 300 - NOTA_PREF.length - 3;
+    const S = { ticket: !!ship && !sinImprimir(ship) && !salio, ya: '', cambio: '', cargando: true, log: '', corriendo: false };
+    let chips = [['➕ Agregar', '➕ AGREGAR: '], ['↩ Retirar', '↩ RETIRAR: '], ['🔁 Retira cambio', '🔁 ES UN CAMBIO: retirar lo anterior']];
+    const pintar = () => {
+        const v = (o.querySelector('.np-ta') || {}).value;
+        o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">📝 Nota para preparado</b><button class="hdr-btn" data-x>✕</button></div>` +
+            (desde ? `<div class="cpre-imp">Va en <b>otra venta</b>: #${esc(venta)} (${esc(estadoCorto({ ship }))}), no en la de esta charla.</div>` : '') +
+            (salio ? `<div class="cpre-imp">⚠️ Este envío ya salió: quien prepara no la va a ver.</div>` : '') +
+            (S.cambio ? `<div class="cpre-imp">⚠️ Esta venta tiene un <b>cambio registrado</b>. ML muestra solo la última nota: si pongo esta, en el listado se tapa la del cambio. Usá ✏️ Modificar cambio.</div>` : '') +
+            `<div class="np-chips">${chips.map(([l], i) => `<button class="btn2" data-chip="${i}">${esc(l)}</button>`).join('')}</div>` +
+            `<textarea class="np-ta" maxlength="${max}" rows="4" placeholder="${S.cargando ? 'Leyendo la nota de la venta…' : 'Ej: AGREGAR 3 bikers XL (Rosa Claro, Verde Oliva, Rojo) · RETIRAR las 3 en 2XL'}"></textarea>` +
+            `<div class="np-n"></div>` +
+            `<label class="cpre-chk"><input type="checkbox" data-tk ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(para pegar en el paquete)</small></label>` +
+            `<div class="cpre-est">${S.log}</div>` +
+            `<div class="conf-bt"><button class="editar" data-x>Cancelar</button>` +
+            (S.ya ? `<button class="editar" data-borrar ${S.corriendo ? 'disabled' : ''}>🗑 Borrar</button>` : '') +
+            `<button class="si" data-ok ${S.cambio || S.corriendo || S.cargando ? 'disabled' : ''}>${S.corriendo ? '⏳ Guardando…' : S.ya ? '📝 Reemplazar nota' : '📝 Guardar nota'}</button></div></div>`;
+        const ta = o.querySelector('.np-ta'), n = o.querySelector('.np-n');
+        ta.value = v != null ? v : S.ya;
+        const cnt = () => { n.textContent = `${ta.value.length}/${max}`; };
+        ta.oninput = cnt; cnt();
+    };
+    const paso = h => { S.log += `<div>${h}</div>`; const e = o.querySelector('.cpre-est'); if (e) e.innerHTML = S.log; };
+    pintar(); document.body.appendChild(o);
+    // lo que ya tiene la venta (nota nuestra para reemplazar · cambio registrado)
+    (async () => {
+        try {
+            const cta = ctaDe(cuenta);
+            const ids = (orders || []).map(x => x.id).filter(Boolean);
+            const ns = await Promise.all(ids.slice(0, 10).map(id => mlGet(cta, `/api/orders/${id}/notes`).catch(() => null)));
+            const todas = ns.flatMap(x => (x && x[0] && x[0].results) || []);
+            const mia = todas.find(x => String(x.note || '').startsWith(NOTA_PREF));
+            if (mia) S.ya = String(mia.note).slice(NOTA_PREF.length).replace(/^\s*·\s*/, '');
+            const cb = todas.find(x => esNotaCambio(x.note)); if (cb) S.cambio = cb.note;
+        } catch (e) {}
+        try {      // ↩ lo que tiene en la mano (compras entregadas de los últimos 15 días, menos esta venta)
+            const L = buyerId ? await Promise.race([comprasRecientes(buyerId), sleep(6000).then(() => [])]) : [];
+            const ent = (L || []).filter(x => entregada(x) && !(x.cuenta === cuenta && String(x.venta) === String(venta)));
+            if (ent.length) chips.splice(2, 0, ['↩ Retirar lo entregado', '↩ RETIRAR: ' + resumenArts(ent.flatMap(x => x.arts))]);
+        } catch (e) {}
+        S.cargando = false;
+        if (o.isConnected && !S.corriendo) { pintar(); const ta = o.querySelector('.np-ta'); if (!ta.value && S.ya) { ta.value = S.ya; ta.oninput(); } }
+    })();
+    const mandar = async borrar => {
+        const ta = o.querySelector('.np-ta'), txt = ta.value.trim().replace(/[ \t]+/g, ' ').replace(/\s*\n+\s*/g, ' · ');
+        if (!borrar && !txt) return toast('Escribí la nota');
+        S.ticket = !!(o.querySelector('[data-tk]') || {}).checked;
+        S.corriendo = true; S.log = ''; pintar(); o.querySelector('.np-ta').value = ta.value;
+        try {
+            const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(borrar ? { cuenta: cuenta.toLowerCase(), venta, borrar: true, prefijo: NOTA_PREF }
+                    : { cuenta: cuenta.toLowerCase(), venta, texto: `${NOTA_PREF} · ${txt}`, prefijo: NOTA_PREF }) }, 20000);
+            const j = await r.json().catch(() => ({}));
+            if (!j.ok) throw new Error(j.error || 'respondió ' + r.status);
+            paso(borrar ? '✓ Nota borrada' : j.reemplazo ? '✓ Nota reemplazada en la venta' : '✓ Nota puesta en la venta');
+            // hay algo para leer al preparar: si estaba "🙈 Ignorar mensajes", se saca
+            if (!borrar && niDe(cuenta, venta) > 0) await marcarNoImp(cuenta, venta, 0).then(() => paso('✓ Sacado "Ignorar mensajes"')).catch(() => {});
+            if (!borrar && S.ticket) {
+                paso('🎫 Mandando el ticket a la oficina…');
+                const paq = await paqueteDe(ship && ship.id);
+                const html = notaTicketHTML({ cuenta, venta, nick, nombre, ship, paq }, txt);
+                const t = await imprimirTicket(html, `Nota ${nick || nombre || ''} ${venta}`).catch(e => 'error: ' + e.message);
+                paso(t === 'ok' ? '✓ Ticket impreso en la oficina' : t === 'cola' ? '⏳ El ticket sigue en la cola' : `<span class="mal">⚠️ El ticket no salió (${esc(t)})</span>`);
+            }
+            S.corriendo = false; S.ya = borrar ? '' : txt;
+            toast(borrar ? '🗑 Nota borrada' : '📝 Nota guardada · la ve quien prepara');
+            setTimeout(() => o.remove(), S.ticket && !borrar ? 1800 : 600);
+        } catch (e) {
+            S.corriendo = false; paso(`<span class="mal">⚠️ No se pudo: ${esc(e.message || e)}</span>`);
+            const v = ta.value; pintar(); o.querySelector('.np-ta').value = v;
+        }
+    };
+    o.onclick = e => {
+        const t = e.target;
+        if (t === o || t.closest('[data-x]')) { if (!S.corriendo) o.remove(); return; }
+        const ch = t.closest('[data-chip]');
+        if (ch) { const ta = o.querySelector('.np-ta'), s = chips[+ch.dataset.chip][1];
+            ta.value = (ta.value.trim() ? ta.value.trim() + ' · ' : '') + s; ta.oninput(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); return; }
+        if (t.closest('[data-borrar]')) { if (confirm('¿Borro la nota para preparado de esta venta?')) mandar(true); return; }
+        if (t.closest('[data-ok]')) return mandar(false);
+    };
+}
+
 async function casoMensaje(cuenta, venta, info, r, completo) {
     const { uid, msgs } = r;
     const arts = articulosDe(info.orders);
@@ -2925,7 +3205,8 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
     const cliTxt = msgs.filter(m => !esMio(m)).slice(-3).map(m => m.text || '').join(' . ');
-    const [stock, ctx] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null)]);
+    const [stock, ctx, rec] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
+        recIA(msgs, uid, buyerId).catch(() => ({}))]);
     const a = arAhora(), envio = envioIA(info.ship);
     return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
         ahora: `${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1} ${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`,
@@ -2939,7 +3220,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
                 // la fecha de despacho va, salvo que esté POSTERGADA (faltan días): si no preguntó, mejor no nombrarla
                 ...(envio.se_despacha && !despachoPostergado(info.ship) ? { se_despacha: envio.se_despacha } : {}) },
         comprador_pregunto_por_envio: preguntoEnvio,
-        ...stock, ...histParaIA(ctx) };
+        ...stock, ...histParaIA(ctx), ...rec };
 }
 // Zona del que pregunta: la ciudad que tiene en su cuenta de ML (misma clasificación que Flex)
 const zonaUsuario = u => (u && (u.ciudad || u.provincia)) ? (/buenos aires|capital|caba/i.test(u.provincia || '') || !u.provincia
@@ -4253,7 +4534,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     }
     if (!activa) escribir = `<div class="compositor">${escribir}</div>`;
     si.innerHTML = hd(info.nombre || info.nick, info.nombre && info.nick ? info.nick : '') + `<div class="cuerpo" id="cuerpo">` +
-        compra + `<div id="stockBox"></div>` +
+        compra + `<div id="stockBox"></div><div id="recBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}${(u => u && String((u.from || {}).user_id) === uid && !(u.message_date || {}).read ? btnLeido(LEIDO.has(`${cuenta}|${venta}`)) : '')(msgs[msgs.length - 1])}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
         `<div id="iaOut"></div>`;
@@ -4265,6 +4546,13 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     if (activa) precargarStock(arts);
+    { const recB = $('recBox');          // z73: 🧾 sus compras de los últimos 15 días (solo en charlas de cambio)
+      if (recB && buyerId && cambioReciente(msgs, uid)) comprasRecientes(buyerId).then(L => {
+          if (!recB.isConnected || !L) return;
+          const difs = diferenciasCompra(textosCli(msgs, uid), L);
+          if (L.filter(x => !x.cancelada).length < 2 && !difs.length) return;
+          recB._L = L; recB.innerHTML = recientesHTML(L, { cuenta, venta, difs });
+      }).catch(() => {}); }
     const cpre0 = $('cpreBtn');      // z52: si ya abriste otra charla, el resultado tardío no se escribe en la de ella
     if (cpre0) cambioRegistrado(cuenta, venta, info.orders).then(n => {
         const b = cpre0; if (!b.isConnected) return;
@@ -4334,11 +4622,16 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
                 it('data-star', st ? '✓' : '⭐', st ? 'Resuelto (sacar de A seguir)' : 'A seguir (anclar arriba)') +
                 it('data-noleido', '●', 'Dejar sin leer') +
                 (ar ? it('data-desarch', '↩', 'Desarchivar') : it('data-arch', '🗑', 'Archivar')) +
+                it('data-notaprep', '📝', 'Nota para preparado') +
                 it('data-recargar', '↻', 'Actualizar') +
                 it(`data-copiar="${esc(venta)}"`, '📋', 'Copiar nº de venta') +
                 it('data-detalle', 'ⓘ', 'Detalle de la venta') + `</div>`);
             return;
         }
+        if (t.closest('[data-notaprep]')) return notaPreparado({ cuenta, venta, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre, buyerId });
+        { const ne = t.closest('[data-notaen]');
+          if (ne) { const x = ((($('recBox') || {})._L) || [])[+ne.dataset.notaen];
+              return x && notaPreparado({ cuenta: x.cuenta, venta: x.venta, ship: x.ship, orders: x.orders, nick: info.nick, nombre: info.nombre, buyerId, desde: venta }); } }
         if (t.closest('[data-detalle]')) return verDetalleVenta(cuenta, venta, info);
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('[data-recargar]')) { INFO.delete(`${cuenta}|${venta}`); return abrirConversacion(cuenta, venta, true); }
@@ -4648,7 +4941,7 @@ function mostrarStock(arts, btn, leyenda) {
 const SIN_IMP_SUB = ['ready_to_print', 'invoice_pending', 'printing', 'ready_for_pkg_creation', 'buffered', 'waiting_for_capacity'];
 const sinImprimir = s => !!s && ['ready_to_ship', 'pending', 'handling'].includes(s.status) && (SIN_IMP_SUB.includes(s.substatus) || (!s.substatus && s.status !== 'ready_to_ship'));
 // Pedido de cambio del COMPRADOR (no alcanza con nombrar el talle: "compré la falda talla M" NO es un cambio)
-const RE_CAMBIO = /cambi|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)|me equivoqu|elegir (el |los |las |la )?(color|talle|talla)|(?<!compr\w*\s+)(una?|dos|tres|\d) (en )?(negr|blanc|azul|roj|verde|gris|bord|rosa|naranj|celest|lila|amarill|beige|marr|fucs|viol)\w* y (otr[oa]s?|una?|dos|\d)\b|necesito \d+ (en |del? )?(talle|talla|color)/i;
+const RE_CAMBIO = /cambi|(un|1) (talle|talla|n[uú]mero) (m[aá]s|menos)|en vez|en lugar|otr[oa]s? (de )?(color|talle|talla|modelo)|(otro|otra|en|el|la) (talle|talla) (m[aá]s )?(grande|chic)|m[aá]s (grande|chic)|me (queda|quedo|qued[oó]) (grande|chic|corto|larg|ajustad|apretad|suelt|mal)|no me (va|entra|cierra|queda)|prefiero (el|la|en|otro|otra)|puede ser (en |el |la |otr)|quiero (el|la|en) (otro|otra|talle|talla|color)|me equivoqu|elegir (el |los |las |la )?(color|talle|talla)|(?<!compr\w*\s+)(una?|dos|tres|\d) (en )?(negr|blanc|azul|roj|verde|gris|bord|rosa|naranj|celest|lila|amarill|beige|marr|fucs|viol)\w* y (otr[oa]s?|una?|dos|\d)\b|necesito \d+ (en |del? )?(talle|talla|color)/i;
 // Lo mío solo cuenta si hablo de cambio ("te lo cambiamos"), no si nombro el talle
 // "cambiar la dirección / la fecha / el teléfono" NO es un cambio de prenda
 const RE_NO_PRENDA = /cambi\w*\s+(de\s+|la\s+|el\s+|mi\s+|los\s+)*(direcci|domicili|calle|fecha|horario|d[ií]a|forma de (pago|env)|env[ií]o|tel[eé]fono|nombre|destinatari|qui[eé]n recibe)/gi;
@@ -5489,7 +5782,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-14z72';
+const APP_VER = '2026-12-14z73';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
