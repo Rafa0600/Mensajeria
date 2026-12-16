@@ -332,6 +332,16 @@
         .conf-fotos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
         .conf-fotos img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; cursor: zoom-in; }
         .adj-mini img { cursor: zoom-in; }
+        /* z82: PDF adjunto + arrastrar archivos a la charla */
+        .adj-pdf { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 58px; height: 58px; border-radius: 10px;
+            border: 1px solid var(--border-bright); background: var(--surface-2); font-size: 22px; line-height: 1; }
+        .adj-pdf small { font-size: 9px; max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; color: var(--muted-2); }
+        .conf-pdf { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+        .soltar { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; pointer-events: none;
+            background: rgba(0,0,0,.45); }
+        .soltar div { border: 3px dashed #fff; border-radius: 22px; padding: 34px 46px; color: #fff; font-size: 22px; font-weight: 800; text-align: center;
+            background: rgba(0,0,0,.35); }
+        .soltar small { display: block; font-size: 14px; font-weight: 600; margin-top: 6px; opacity: .85; }
         /* z46: foto en grande (pellizcar / doble toque para agrandar, arrastrar para mover) */
         .fg { position: fixed; inset: 0; z-index: 900; background: #000; touch-action: none; overflow: hidden; animation: fundido .15s ease-out; }
         .fg img { position: absolute; left: 50%; top: 50%; max-width: 100%; max-height: 100%; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; }
@@ -2566,7 +2576,7 @@ function confirmarEnvio({ cuenta, para, texto, que = 'este mensaje', boton = '�
         o.className = 'conf';
         o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}" title="${esc(cuenta)}">${esc(String(cuenta || '').charAt(0))}</span>` +
             `<span>¿Mandarle ${esc(que)} a <b>${esc(para || 'el comprador')}</b>?</span></div>` +
-            `<div class="conf-msg">${esc(texto) || '<i>(sin texto)</i>'}${fotos.length ? `<div class="conf-fotos">${fotos.map(u => `<img src="${u}" alt="">`).join('')}</div>` : ''}</div>` +
+            `<div class="conf-msg">${esc(texto) || '<i>(sin texto)</i>'}${fotos.length ? `<div class="conf-fotos">${fotos.map(u => /^pdf:/.test(u) ? `<span class="conf-pdf">📄 ${esc(u.slice(4))}</span>` : `<img src="${u}" alt="">`).join('')}</div>` : ''}</div>` +
             `<div class="conf-pie">${texto.length} caracteres${fotos.length ? ` · 📎 ${fotos.length} foto${fotos.length > 1 ? 's' : ''}` : ''} · así le llega en Mercado Libre</div>` +
             `<div class="conf-bt"><button class="editar" data-no>✏️ Editar</button><button class="si" data-si>${esc(boton)}</button></div></div>`;
         const fin = v => { o.remove(); res(v); };
@@ -3972,11 +3982,11 @@ function compositorHTML(max, placeholder, extra, clip) {
         `<div class="comp-acc" id="compAcc" hidden><button class="acc pers" id="iaPers" title="Respuesta personalizada: Claude rehace la respuesta siguiendo lo que escribiste">✍️ Personalizada</button>` +
         `<button class="acc instr" id="iaInstr" title="Queda como regla para siempre">🛠 Instruir a Claude</button></div>` +
         `<div class="comp-est" id="compEst" hidden></div>` +
-        (clip ? `<div class="comp-adj" id="compAdj" hidden></div><input type="file" id="clipFile" accept="image/*" multiple hidden>` : '') +
+        (clip ? `<div class="comp-adj" id="compAdj" hidden></div><input type="file" id="clipFile" accept="image/*,application/pdf,.pdf" multiple hidden>` : '') +
         `<div class="comp-fila"><div class="comp-izq"><button class="ico" id="pubBtn" title="Compartir una publicación">🔗</button>` +
         `<button class="ico ia-btn" id="iaBtn" title="Sugerir respuesta">✨</button></div>` +
         `<textarea id="msgTxt" rows="1" data-max="${max}" placeholder="${esc(placeholder)}"></textarea>` +
-        `<div class="comp-der">${clip ? `<button class="clip" id="clipBtn" title="Adjuntar foto">📎</button>` : ''}<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div></div>` +
+        `<div class="comp-der">${clip ? `<button class="clip" id="clipBtn" title="Adjuntar foto o PDF (también podés arrastrarlos a la charla)">📎</button>` : ''}<button class="btn-env" id="msgEnviar" title="Enviar">➤</button></div></div>` +
         `<div class="comp-pie"><span class="cont" id="msgCont"></span>${extra || ''}</div></div>`;
 }
 // 🔗 Elegir una publicación para mandarle el link (índice de publicaciones en Cloudflare)
@@ -4246,8 +4256,8 @@ function pintarAdj() {
     const box = $('compAdj'), c = $('compositor');
     if (box) {
         box.hidden = !FOTOS_ADJ.length;
-        box.innerHTML = FOTOS_ADJ.map((a, i) => `<span class="adj-mini"><img src="${a.url}" alt=""><button data-adjx="${i}" title="Sacar">✕</button></span>`).join('') +
-            (FOTOS_ADJ.length ? `<span class="adj-n">📎 ${FOTOS_ADJ.length} foto${FOTOS_ADJ.length > 1 ? 's' : ''}</span>` : '');
+        box.innerHTML = FOTOS_ADJ.map((a, i) => `<span class="adj-mini" title="${esc(a.nombre)}">${a.pdf ? `<span class="adj-pdf">📄<small>${esc(a.nombre)}</small></span>` : `<img src="${a.url}" alt="">`}<button data-adjx="${i}" title="Sacar">✕</button></span>`).join('') +
+            (FOTOS_ADJ.length ? `<span class="adj-n">📎 ${FOTOS_ADJ.length} archivo${FOTOS_ADJ.length > 1 ? 's' : ''}</span>` : '');
     }
     if (c) c.classList.toggle('con-adj', !!FOTOS_ADJ.length);
     refrescarAcc();
@@ -4263,17 +4273,57 @@ async function achicarFoto(f) {
     } catch (e) {}
     return f;
 }
-document.addEventListener('change', async e => {
-    if (e.target.id !== 'clipFile') return;
-    const fs = [...e.target.files].filter(f => /^image\//.test(f.type)); e.target.value = '';
+// z82: fotos y PDF (facturas) por 📎, arrastrando a la charla o pegando (Ctrl+V)
+const esPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+async function agregarArchivos(lista) {
+    const todos = [...(lista || [])], fs = todos.filter(f => /^image\//.test(f.type) || esPdf(f));
+    if (todos.length > fs.length) toast('Solo se pueden mandar fotos o PDF');
+    if (!fs.length) return;
     if (FOTOS_K !== convK()) { limpiarAdj(); FOTOS_K = convK(); }
     for (const f of fs) {
-        if (FOTOS_ADJ.length >= 5) { toast('Máximo 5 fotos por mensaje'); break; }
-        const blob = await achicarFoto(f);
-        FOTOS_ADJ.push({ blob, url: URL.createObjectURL(blob), nombre: f.name || 'foto.jpg' });
+        if (FOTOS_ADJ.length >= 5) { toast('Máximo 5 archivos por mensaje'); break; }
+        if (esPdf(f)) {
+            if (f.size > 20 * 1024 * 1024) { toast('El PDF pesa más de 20 MB'); continue; }
+            const blob = f.type === 'application/pdf' ? f : new Blob([f], { type: 'application/pdf' });
+            FOTOS_ADJ.push({ blob, url: URL.createObjectURL(blob), nombre: f.name || 'archivo.pdf', pdf: true });
+        } else {
+            const blob = await achicarFoto(f);
+            FOTOS_ADJ.push({ blob, url: URL.createObjectURL(blob), nombre: f.name || 'foto.jpg' });
+        }
     }
     pintarAdj();
+    const t = $('msgTxt'); if (t) t.focus();
+}
+document.addEventListener('change', async e => {
+    if (e.target.id !== 'clipFile') return;
+    const fs = [...e.target.files]; e.target.value = '';
+    await agregarArchivos(fs);
 });
+// arrastrar desde el escritorio / el explorador: con una charla abierta donde se puede escribir (está el 📎)
+{
+    let capa = null, cont = 0;
+    const conArchivos = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    const sacar = () => { cont = 0; if (capa) { capa.remove(); capa = null; } };
+    document.addEventListener('dragenter', e => {
+        if (!conArchivos(e) || !$('clipBtn')) return;
+        e.preventDefault(); cont++;
+        if (!capa) { capa = document.createElement('div'); capa.className = 'soltar';
+            capa.innerHTML = '<div>📎 Soltá para adjuntar<small>fotos o PDF · después tocá ➤</small></div>'; document.body.appendChild(capa); }
+    });
+    document.addEventListener('dragover', e => { if (conArchivos(e) && $('clipBtn')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+    document.addEventListener('dragleave', e => { if (capa && --cont <= 0) sacar(); });
+    document.addEventListener('drop', e => {
+        if (!conArchivos(e)) return;
+        e.preventDefault(); sacar();          // nunca dejar que el navegador abra el archivo y saque de la app
+        if (!$('clipBtn')) return toast('Abrí una charla para adjuntar');
+        agregarArchivos(e.dataTransfer.files);
+    });
+    document.addEventListener('paste', e => {
+        const fs = [...((e.clipboardData && e.clipboardData.files) || [])];
+        if (!fs.length || !$('clipBtn')) return;
+        e.preventDefault(); agregarArchivos(fs);
+    });
+}
 // z46: ver una foto en grande, como la va a ver el cliente: pellizcar o doble toque = zoom, un dedo = mover
 function verFotoGrande(url) {
     if (!url) return;
@@ -4328,9 +4378,9 @@ async function subirAdjuntos(cuenta, fotos) {
     const ids = [];
     for (const a of fotos || FOTOS_ADJ) {
         const r = await fetchConClave(`${ECOMM_PROXY}/ml-adjunto?cuenta=${cuenta.toLowerCase()}&nombre=${encodeURIComponent(a.nombre)}`,
-            { method: 'POST', headers: { 'Content-Type': a.blob.type || 'image/jpeg' }, body: a.blob }, 60000);
+            { method: 'POST', headers: { 'Content-Type': a.pdf ? 'application/pdf' : (a.blob.type || 'image/jpeg') }, body: a.blob }, 60000);
         const j = await r.json().catch(() => ({}));
-        if (!j.ok) throw new Error('no se pudo subir la foto: ' + (j.error || r.status));
+        if (!j.ok) throw new Error(`no se pudo subir ${a.pdf ? 'el PDF' : 'la foto'}: ` + (j.error || r.status));
         ids.push(j.id);
     }
     return ids;
@@ -5270,7 +5320,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             const nAdj = FOTOS_K === `${cuenta}|${venta}` ? FOTOS_ADJ.length : 0;
             if (!texto && !nAdj) return toast('Escribí el mensaje');
             if (texto.length > maxLargo) return toast(`Muy largo para mandar: ${texto.length}/${maxLargo}`);
-            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.url) : [] }))) { txt.focus(); return; }
+            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.pdf ? 'pdf:' + a.nombre : a.url) : [] }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             // z52: las fotos que confirmaste (si agregás otra mientras sube, esa no se manda ni se borra)
             const fotosEnv = nAdj ? FOTOS_ADJ.slice() : [];
@@ -6345,7 +6395,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-15z81';
+const APP_VER = '2026-12-16z82';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
