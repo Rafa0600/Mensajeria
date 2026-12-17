@@ -3760,7 +3760,7 @@ async function stockPub(it, texto) {
         const g = grillaDe(n), cols = {};
         g.colores.forEach(c => {
             const ts = g.talles.map(t => g.celda(c, t)).filter(e => e && num(e) > 0);
-            if (ts.length) cols[c] = ts.map(e => `${e.talle}: ${num(e)}`).join(', ');
+            if (ts.length) cols[c] = ts.map(e => `talle ${e.talle}: ${num(e)} u.`).join(', ');
         });
         out[n] = Object.keys(cols).length ? cols : 'SIN STOCK';
     });
@@ -4946,7 +4946,7 @@ async function stockReal(arts, textoCli) {
         const por_color = {}, por_talle = {};
         g.colores.forEach(c => {
             const ts = g.talles.map(t => g.celda(c, t)).filter(Boolean);
-            if (compCol.has(c) || ts.some(e => num(e) > 0)) por_color[c] = ts.filter(e => compCol.has(c) || num(e) > 0).map(e => `T${e.talle}: ${num(e)}`).join(', ');
+            if (compCol.has(c) || ts.some(e => num(e) > 0)) por_color[c] = ts.filter(e => compCol.has(c) || num(e) > 0).map(e => `talle ${e.talle}: ${num(e)} u.`).join(', ');
             ts.forEach(e => { if (num(e) > 0) (por_talle[e.talle] = por_talle[e.talle] || []).push(c); });
         });
         stock_disponible.push({ articulo: n, por_color });
@@ -6466,7 +6466,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-16z83';
+const APP_VER = '2026-12-17z84';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
