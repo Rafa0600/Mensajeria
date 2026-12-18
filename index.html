@@ -339,9 +339,21 @@
         .ini-op button small { display: block; font-size: 12px; color: var(--muted-2); margin-top: 2px; }
         .ini-op button.on { border-color: var(--accent, #ffd400); box-shadow: 0 0 0 2px rgba(255,212,0,.25); }
         .ini-op button:disabled { opacity: .45; }
-        .ini-ia { display: flex; gap: 8px; margin-top: 8px; }
-        .ini-ia button { flex: 1; height: 40px; }
-        .ini-sug { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+        .ini-in { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+        .ini-in .conf-hd { margin-bottom: 8px; }
+        .ini-in .conf-hd .ini-x { margin-left: auto; width: 34px; height: 34px; border-radius: 17px; border: none; background: var(--surface-2); color: var(--text); font-size: 15px; flex: none; }
+        .ini-tipo { align-self: flex-start; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px; border-radius: 15px;
+            border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font-size: 13px; margin-bottom: 8px; }
+        .ini-tipo small { color: var(--muted-2); font-size: 12px; }
+        .ini-mid { flex: 1; min-height: 0; overflow-y: auto; }
+        .ini-mid:empty { display: none; }
+        .ini-in .comp-fila { margin-top: 8px; }
+        .ini-in .comp-fila textarea { height: auto; min-height: 84px; border-radius: 16px; }
+        .ini-in .comp-fila textarea:focus { border-color: var(--yellow); }
+        .ini-pie { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 4px 0; font-family: 'Space Mono', monospace; }
+        .ini-pie button { border: none; background: none; color: var(--purple); font-size: 12.5px; padding: 0; font-family: inherit; }
+        .ini-sug { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+        .ini-sug button.on { border-color: var(--purple); box-shadow: 0 0 0 2px rgba(197,139,255,.25); }
         .ini-sug button { text-align: left; padding: 9px 11px; border-radius: 12px; border: 1px solid rgba(180,140,255,.45); background: rgba(180,140,255,.08); color: var(--text); font-size: 13.5px; line-height: 1.35; }
         .ini-sug button b { display: block; font-size: 11.5px; color: #b48cff; margin-bottom: 2px; }
         .ini-txt { width: 100%; min-height: 110px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 10px; font: inherit; font-size: 15px; resize: vertical; }
@@ -2557,33 +2569,50 @@ const INI_OPS = { OTHER: ['✍️ Escribir un mensaje personalizado', 'Para conf
 let INI_DATOS = null;        // z87: { k: "Cuenta|venta", datosFn } de la charla bloqueada abierta
 async function iniciarCharla({ cuenta, venta, nick }) {
     const o = document.createElement('div'); o.className = 'conf';
-    const S = { ops: null, sel: '', err: '', mandando: false, ia: false, sug: null, mio: '' };
+    // z89: como la caja del chat: ✨ al costado, ➤ siempre a la vista; el tipo de mensaje (casi siempre "personalizado") plegado en un botoncito
+    const S = { ops: null, sel: '', err: '', mandando: false, ia: false, sug: null, mio: '', verOps: false, foco: true };
     const pintar = () => {
         const ops = S.ops || [];
-        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><span>Iniciar conversación con <b>${esc(nick || 'el comprador')}</b></span></div>` +
-            (S.err ? `<div class="error" style="margin:10px 0">😕 ${esc(S.err)}</div>` : !S.ops ? '<div class="cargando">Preguntando a Mercado Libre qué se puede mandar…</div>' :
-                !ops.length ? '<div class="error" style="margin:10px 0">Mercado Libre no ofrece ningún mensaje para esta venta.</div>' :
-                `<div class="ini-op">${ops.map(x => { const [t, d] = INI_OPS[x.id] || [x.id, x.desc || '']; const sin = x.cap != null && x.cap <= 0;
-                    return `<button data-op="${esc(x.id)}" class="${S.sel === x.id ? 'on' : ''}" ${sin ? 'disabled' : ''}>${esc(t)}<small>${esc(d)}${x.cap != null ? ` · ${sin ? 'no quedan' : `quedan ${x.cap}`}` : ''}</small></button>`; }).join('')}</div>`) +
-            (S.sel ? `<textarea class="ini-txt" placeholder="Escribí el mensaje, o la idea corta y tocá ✨ (ej: no hay stock, cancelé, ofrecele el negro)">${esc(S.txt || '')}</textarea>` +
-                `<div class="conf-pie"><span data-n>${(S.txt || '').length}</span>/350 · le llega como mensaje de la venta</div>` +
-                `<div class="ini-ia"><button class="btn2" data-ia ${S.ia ? 'disabled' : ''}>${S.ia ? '🤖 Escribiendo… (20–40 s)' : '✨ Mejorar con IA'}</button>${S.mio && S.mio !== S.txt ? '<button class="btn2" data-mio>↩ Lo que escribí</button>' : ''}</div>` +
-                (S.sug && S.sug.length ? `<div class="ini-sug">${S.sug.map((x, i) => `<button data-sug="${i}"><b>${esc(x.titulo || 'Opción ' + (i + 1))} · ${x.texto.length}/350</b>${esc(x.texto)}</button>`).join('')}</div>` : '') : '') +
-            `<div class="conf-bt"><button class="editar" data-x>Cerrar</button>${S.sel ? `<button class="si" data-mandar ${S.mandando ? 'disabled' : ''}>${S.mandando ? '⏳ Mandando…' : '➤ Mandar'}</button>` : ''}</div></div>`;
+        const tit = id => (INI_OPS[id] || [id])[0];
+        const quedan = x => x.cap != null ? (x.cap <= 0 ? 'no quedan' : `quedan ${x.cap}`) : '';
+        const actual = ops.find(x => x.id === S.sel);
+        const elegir = S.ops && ops.length && (S.verOps || !S.sel);
+        o.innerHTML = `<div class="conf-in ini-in"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span>` +
+            `<span>Iniciar conversación con <b>${esc(nick || 'el comprador')}</b></span><button class="ini-x" data-x aria-label="Cerrar">✕</button></div>` +
+            (S.err ? `<div class="error" style="margin:6px 0">😕 ${esc(S.err)}</div>` : '') +
+            (!S.ops && !S.err ? '<div class="cargando">Preguntando a Mercado Libre qué se puede mandar…</div>' :
+                S.ops && !ops.length ? '<div class="error" style="margin:6px 0">Mercado Libre no ofrece ningún mensaje para esta venta.</div>' : '') +
+            (actual && !elegir ? `<button class="ini-tipo" data-tipos>${esc(tit(actual.id).replace('Escribir un mensaje personalizado', 'Mensaje personalizado'))}${ops.length > 1 ? ' <small>▾ otras opciones</small>' : ''}</button>` : '') +
+            `<div class="ini-mid">` +
+            (elegir ? `<div class="ini-op">${ops.map(x => { const [t, d] = INI_OPS[x.id] || [x.id, x.desc || '']; const sin = x.cap != null && x.cap <= 0;
+                return `<button data-op="${esc(x.id)}" class="${S.sel === x.id ? 'on' : ''}" ${sin ? 'disabled' : ''}>${esc(t)}<small>${esc(d)}${quedan(x) ? ' · ' + quedan(x) : ''}</small></button>`; }).join('')}</div>` : '') +
+            (S.sel && !elegir && S.sug && S.sug.length > 1 ? `<div class="ini-sug">${S.sug.map((x, i) => `<button data-sug="${i}" class="${x.texto === S.txt ? 'on' : ''}"><b>${esc(x.titulo || 'Opción ' + (i + 1))} · ${x.texto.length}/350</b>${esc(x.texto)}</button>`).join('')}</div>` : '') +
+            `</div>` +
+            (S.sel && !elegir ? `<div class="comp-fila"><button class="ico ia-btn ${S.ia ? 'pensando' : ''}" data-ia title="Pulir con IA: escribí la idea corta y tocá ✨">✨</button>` +
+                `<textarea class="ini-txt" placeholder="Escribí el mensaje, o la idea corta y tocá ✨">${esc(S.txt || '')}</textarea>` +
+                `<button class="btn-env" data-mandar title="Mandar" ${S.mandando || S.ia ? 'disabled' : ''}>${S.mandando ? '⏳' : '➤'}</button></div>` +
+                `<div class="ini-pie"><span><span data-n>${(S.txt || '').length}</span>/350${S.ia ? ' · 🤖 puliendo… (20–40 s)' : ''}</span>${S.mio && S.mio !== S.txt && !S.ia ? '<button data-mio>↩ Lo que escribí</button>' : ''}</div>` : '') +
+            `</div>`;
         const ta = o.querySelector('.ini-txt');
-        if (ta) { ta.oninput = () => { S.txt = ta.value; o.querySelector('[data-n]').textContent = ta.value.length; }; if (!S.mandando) ta.focus(); }
+        if (ta) {
+            const alto = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 150) + 'px'; };
+            ta.oninput = () => { S.txt = ta.value; o.querySelector('[data-n]').textContent = ta.value.length; alto(); };
+            alto();
+            if (S.foco) { S.foco = false; ta.focus(); }
+        }
     };
     o.onclick = async e => {
         const t = e.target;
         if (t === o || t.closest('[data-x]')) return o.remove();
-        const op = t.closest('[data-op]'); if (op && !op.disabled) { S.sel = op.dataset.op; pintar(); return; }
+        if (t.closest('[data-tipos]')) { S.verOps = true; pintar(); return; }
+        const op = t.closest('[data-op]'); if (op && !op.disabled) { S.sel = op.dataset.op; S.verOps = false; S.foco = true; pintar(); return; }
         const sg = t.closest('[data-sug]'); if (sg) { S.txt = S.sug[+sg.dataset.sug].texto; pintar(); return; }
         if (t.closest('[data-mio]')) { S.txt = S.mio; pintar(); return; }
         if (t.closest('[data-ia]') && !S.ia) {          // z87: ✨ la IA arma el mensaje a partir de lo escrito (con la charla, la venta y el stock)
             const idea = (S.txt || '').trim();
-            if (!idea) { toast('Escribí la idea (ej: no hay stock, cancelé, ofrecele otro color)'); return; }
+            if (!idea) { toast('Escribí la idea corta y tocá ✨ (ej: no hay stock, cancelé, ofrecele otro color)'); o.querySelector('.ini-txt') && o.querySelector('.ini-txt').focus(); return; }
             if (!INI_DATOS || INI_DATOS.k !== `${cuenta}|${venta}`) { toast('Abrí la charla de nuevo'); return; }
-            S.ia = true; S.mio = idea; S.sug = null; pintar();
+            S.ia = true; if (!S.sug || !S.sug.some(x => x.texto === idea)) S.mio = idea; S.sug = null; pintar();
             try {
                 const caso = await INI_DATOS.datosFn();
                 const nota = `MENSAJE PARA INICIAR LA CONVERSACIÓN: el comprador todavía no escribió (Mercado Libre solo deja mandar este mensaje). ` +
@@ -2594,7 +2623,7 @@ async function iniciarCharla({ cuenta, venta, nick }) {
                 const corto = S.sug.find(x => x.texto.length <= 350);
                 if (corto) S.txt = corto.texto;
             } catch (er) { toast('😕 La IA no pudo: ' + (er.message || er)); }
-            S.ia = false; if (o.isConnected) pintar(); return;
+            S.ia = false; if (document.activeElement) document.activeElement.blur(); if (o.isConnected) pintar(); return;
         }
         if (t.closest('[data-mandar]')) {
             const texto = (S.txt || '').trim();
@@ -6689,7 +6718,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-18z88';
+const APP_VER = '2026-12-18z89';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
