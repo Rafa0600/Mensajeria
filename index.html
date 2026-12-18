@@ -362,7 +362,18 @@
         .menu-mas button:hover { background: var(--surface-2); }
         .menu-mas button small { display: block; font-size: 12px; color: var(--muted-2); margin-top: 2px; }
         .menu-mas .mm-sep { height: 1px; background: var(--border); margin: 4px 8px; }
-        .esc-vid { width: 100%; max-height: 52vh; background: #000; border-radius: 12px; object-fit: cover; display: block; }
+        .esc-caja { position: relative; width: 100%; height: min(52vh, 360px); background: #000; border-radius: 14px; overflow: hidden; }
+        .esc-vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; transform-origin: center; background: #000; }
+        .esc-vid.on { opacity: 1; }
+        .esc-tapa { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #aaa; font-size: 40px; }
+        .esc-tapa span { font-size: 13.5px; text-align: center; padding: 0 20px; }
+        .esc-tapa:not([hidden]) ~ .esc-mira { display: none; }
+        .esc-mira { position: absolute; left: 14%; right: 14%; top: 18%; bottom: 18%; border: 2px solid rgba(255,230,0,.85); border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 999px rgba(0,0,0,.25); }
+        .esc-ctl { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+        .esc-ctl button { flex: none; height: 38px; padding: 0 12px; border-radius: 19px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); font-size: 13.5px; }
+        .esc-zoom { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--muted-2); }
+        .esc-zoom input { flex: 1; accent-color: var(--yellow); }
+        .esc-zoom b { font-size: 12px; min-width: 30px; text-align: right; font-weight: 600; }
         .esc-in { width: 100%; height: 44px; border-radius: 12px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--text); padding: 0 12px; font-size: 15px; margin-top: 10px; }
         .esc-est { font-size: 13px; color: var(--muted-2); margin-top: 8px; min-height: 18px; }
         /* z83: casos de Flex (cambio / entrega) del comprador, arriba de la charla */
@@ -2693,56 +2704,100 @@ const cargarZXing = () => ZX_LIB || (ZX_LIB = new Promise((ok, mal) => {
     sc.onload = () => window.ZXing ? ok(window.ZXing) : mal(new Error('no cargó el lector')); sc.onerror = () => { ZX_LIB = null; mal(new Error('no cargó el lector')); };
     document.head.appendChild(sc);
 }));
+// z90: la cámara la maneja la app (sin el ▶ gris de video mientras abre): recuerda qué cámara usaste, 🔄 para cambiarla
+// y zoom (el de la cámara si lo tiene; si no, zoom digital: se agranda y se lee el centro)
+const ESC_CAM = 'mensajes_camara';
+const GIF0 = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 async function escanear() {
     const o = document.createElement('div'); o.className = 'conf';
-    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span>📷 Escanear etiqueta o venta</span></div>` +
-        `<video class="esc-vid" playsinline muted hidden></video>` +
+    o.innerHTML = `<div class="conf-in ini-in"><div class="conf-hd"><span>📷 Escanear etiqueta o venta</span><button class="ini-x" data-x aria-label="Cerrar" style="margin-left:auto">✕</button></div>` +
+        `<div class="esc-caja"><video class="esc-vid" playsinline muted autoplay poster="${GIF0}"></video><div class="esc-tapa">📷<span>Abriendo la cámara…</span></div><div class="esc-mira"></div></div>` +
+        `<div class="esc-ctl" hidden><button data-cam hidden>🔄 Cambiar cámara</button><label class="esc-zoom" hidden>🔍<input type="range" min="1" max="4" step="0.1" value="1"><b>1×</b></label></div>` +
         `<input class="esc-in" placeholder="…o escaneá con la pistola / escribí el número y Enter" autocomplete="off" inputmode="numeric">` +
-        `<div class="esc-est">QR o código de barras de la etiqueta Flex / colecta, o el QR del ticket</div>` +
-        `<div class="conf-bt"><button class="editar" data-x>Cerrar</button></div></div>`;
+        `<div class="esc-est">QR o código de barras de la etiqueta Flex / colecta, o el QR del ticket</div></div>`;
     document.body.appendChild(o);
-    const vid = o.querySelector('video'), inp = o.querySelector('.esc-in'), est = o.querySelector('.esc-est');
-    let stream = null, vivo = true, zx = null, listo = false;
-    const cerrar = () => { vivo = false; try { zx && zx.reset(); } catch (e) {} if (stream) stream.getTracks().forEach(t => t.stop()); o.remove(); };
+    const caja = o.querySelector('.esc-caja'), vid = o.querySelector('video'), tapa = o.querySelector('.esc-tapa'), inp = o.querySelector('.esc-in'), est = o.querySelector('.esc-est');
+    const ctl = o.querySelector('.esc-ctl'), bCam = o.querySelector('[data-cam]'), lZoom = o.querySelector('.esc-zoom'), rango = lZoom.querySelector('input'), zTxt = lZoom.querySelector('b');
+    let stream = null, track = null, vivo = true, listo = false, devs = [], idx = -1, zoomHw = null, zoomDig = 1;
+    const parar = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; track = null; };
+    const cerrar = () => { vivo = false; parar(); o.remove(); };
+    const sinCamara = (txt, chico) => { parar(); vid.classList.remove('on'); ctl.hidden = true; if (chico) { caja.hidden = true; } else { tapa.hidden = false; tapa.innerHTML = `📵<span>${esc(txt)}</span>`; } est.textContent = txt; };
     const leido = async txt => {
         if (listo || !txt) return; listo = true;
         if (navigator.vibrate) navigator.vibrate(60);
-        est.textContent = '✓ Leído: ' + String(txt).slice(0, 60);
-        const ok = numerosDeCodigo(txt).length;
-        if (!ok) { est.textContent = '😕 Ese código no tiene un número de venta o envío'; listo = false; return; }
+        if (!numerosDeCodigo(txt).length) { est.textContent = '😕 Ese código no tiene un número de venta o envío'; setTimeout(() => { listo = false; }, 1200); return; }
         cerrar(); abrirPorCodigo(txt);
     };
     o.onclick = e => { if (e.target === o || e.target.closest('[data-x]')) cerrar(); };
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); leido(inp.value); } };
-    setTimeout(() => inp.focus(), 50);
-    // cámara: la de atrás si hay
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { est.textContent = 'Sin cámara: escaneá con la pistola o escribí el número'; return; }
-    try {
-        if ('BarcodeDetector' in window) {
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-            if (!vivo) return cerrar();
-            vid.srcObject = stream; vid.hidden = false; await vid.play().catch(() => {});
-            const det = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'itf'] });
-            est.textContent = 'Apuntá la cámara al código';
-            while (vivo && !listo) {
-                try { const r = await det.detect(vid); if (r && r[0]) { await leido(r[0].rawValue); } } catch (e) {}
-                await sleep(180);
-            }
-        } else {
-            est.textContent = 'Abriendo la cámara…';
-            const ZX = await cargarZXing();
-            if (!vivo) return;
-            zx = new ZX.BrowserMultiFormatReader();
-            vid.hidden = false;
-            await zx.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } } }, vid, r => { if (r && vivo) leido(r.getText()); });
-            stream = vid.srcObject;
-            est.textContent = 'Apuntá la cámara al código';
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { sinCamara('Sin cámara: escaneá con la pistola o escribí el número', true); setTimeout(() => inp.focus(), 50); return; }
+    const nombreCam = d => { const l = (d && d.label) || ''; return /back|rear|trasera|environment/i.test(l) ? 'trasera' : /front|frontal|user/i.test(l) ? 'frontal' : l.replace(/\s*\([^)]*\)\s*$/, '') || 'cámara'; };
+    const abrir = async deviceId => {
+        parar(); vid.classList.remove('on'); tapa.hidden = false; tapa.innerHTML = '📷<span>Abriendo la cámara…</span>';
+        const v = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
+        const st = await navigator.mediaDevices.getUserMedia({ video: { ...v, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        if (!vivo) { st.getTracks().forEach(t => t.stop()); return; }
+        stream = st; track = st.getVideoTracks()[0];
+        vid.srcObject = st;
+        vid.onplaying = () => { vid.classList.add('on'); tapa.hidden = true; };
+        await vid.play().catch(() => {});
+        devs = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput');
+        const cur = (track.getSettings && track.getSettings().deviceId) || '';
+        idx = devs.findIndex(d => d.deviceId === cur); if (idx < 0 && deviceId) idx = devs.findIndex(d => d.deviceId === deviceId); if (idx < 0) idx = 0;
+        try { localStorage.setItem(ESC_CAM, cur); } catch (e) {}
+        bCam.hidden = devs.length < 2;
+        bCam.textContent = `🔄 Cámara ${devs.length > 1 ? `${idx + 1}/${devs.length}` : ''}`;
+        // zoom: el de la cámara si lo tiene, si no digital
+        const cap = (track.getCapabilities && track.getCapabilities()) || {};
+        zoomDig = 1; vid.style.transform = '';
+        if (cap.zoom && cap.zoom.max > cap.zoom.min) {
+            zoomHw = cap.zoom; rango.min = cap.zoom.min; rango.max = Math.min(cap.zoom.max, cap.zoom.min * 10); rango.step = cap.zoom.step || 0.1;
+            rango.value = (track.getSettings().zoom || cap.zoom.min);
+        } else { zoomHw = null; rango.min = 1; rango.max = 4; rango.step = 0.1; rango.value = 1; }
+        zTxt.textContent = (+rango.value / +rango.min).toFixed(1).replace('.0', '') + '×';
+        lZoom.hidden = false; ctl.hidden = false;
+        est.textContent = `Apuntá al código${devs.length > 1 ? ' · ' + nombreCam(devs[idx]) : ''}`;
+    };
+    rango.oninput = () => {
+        const z = +rango.value; zTxt.textContent = (z / +rango.min).toFixed(1).replace('.0', '') + '×';
+        if (zoomHw && track) track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+        else { zoomDig = z; vid.style.transform = z > 1 ? `scale(${z})` : ''; }
+    };
+    bCam.onclick = () => { if (devs.length < 2) return; const d = devs[(idx + 1) % devs.length]; abrir(d.deviceId).catch(fallo); };
+    const fallo = er => {
+        const t = ((er && er.name) || '') + ' ' + ((er && er.message) || er || '');
+        sinCamara(/NotAllowed|Permission|denied/i.test(t) ? 'Sin permiso para la cámara: escaneá con la pistola o escribí el número'
+            : /NotFound|Devices|Overconstrained/i.test(t) ? 'No hay cámara en este equipo: escaneá con la pistola o escribí el número'
+            : 'No pude abrir la cámara: usá la pistola o escribí el número', /NotFound|Devices/i.test(t));
+        setTimeout(() => inp.focus(), 50);
+    };
+    let guardada = ''; try { guardada = localStorage.getItem(ESC_CAM) || ''; } catch (e) {}
+    try { await abrir(guardada || null); }
+    catch (er) { if (guardada && vivo) { try { await abrir(null); } catch (er2) { return fallo(er2); } } else return fallo(er); }
+    // lector: BarcodeDetector (Chrome del celu) o zxing; se lee lo que se ve (con zoom digital, el centro agrandado)
+    let det = null, ZX = null, zxr = null;
+    if ('BarcodeDetector' in window) {
+        try { const ok = await BarcodeDetector.getSupportedFormats(); const f = ['qr_code', 'code_128', 'code_39', 'ean_13', 'itf', 'data_matrix'].filter(x => ok.includes(x)); if (f.length) det = new BarcodeDetector({ formats: f }); } catch (e) {}
+    }
+    if (!det) {
+        try {
+            ZX = await cargarZXing(); zxr = new ZX.MultiFormatReader();
+            const h = new Map(); h.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.QR_CODE, ZX.BarcodeFormat.CODE_128, ZX.BarcodeFormat.CODE_39, ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.ITF, ZX.BarcodeFormat.DATA_MATRIX]);
+            zxr.setHints(h);
+        } catch (e) { est.textContent = 'No cargó el lector de códigos: escaneá con la pistola o escribí el número'; return; }
+    }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    while (vivo && !listo) {
+        if (stream && vid.readyState >= 2 && vid.videoWidth) {
+            const w = vid.videoWidth, h = vid.videoHeight, z = zoomHw ? 1 : zoomDig, cw = Math.round(w / z), ch = Math.round(h / z);
+            const k = Math.min(1, 1280 / cw); cv.width = Math.round(cw * k); cv.height = Math.round(ch * k);
+            cx.drawImage(vid, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, cv.width, cv.height);
+            try {
+                if (det) { const r = await det.detect(cv); if (r && r[0]) await leido(r[0].rawValue); }
+                else { const res = zxr.decode(new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(cv)))); if (res) await leido(res.getText()); }
+            } catch (e) {}
         }
-    } catch (er) {
-        vid.hidden = true;
-        est.textContent = /NotAllowed|Permission/i.test(er && er.name + er.message) ? '📵 Sin permiso para la cámara: escaneá con la pistola o escribí el número'
-            : /NotFound|Devices/i.test(er && er.name + er.message) ? 'Esta compu no tiene cámara: escaneá con la pistola o escribí el número'
-            : 'No pude abrir la cámara (' + ((er && er.message) || er) + '): usá la pistola o escribí el número';
+        await sleep(det ? 150 : 220);
     }
 }
 function menuMas(btn) {
@@ -6718,7 +6773,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-18z89';
+const APP_VER = '2026-12-18z90';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
