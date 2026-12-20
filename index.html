@@ -4022,8 +4022,10 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
     const cliTxt = msgs.filter(m => !esMio(m)).slice(-3).map(m => m.text || '').join(' . ');
-    const [stock, ctx, rec] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
-        recIA(msgs, uid, buyerId).catch(() => ({}))]);
+    const [stock, ctx, rec, links] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
+        recIA(msgs, uid, buyerId).catch(() => ({})), stockDeLinks(cuenta, msgs, esMio, cliTxt).catch(() => null)]);
+    // z92: le pasaste el link de OTRO artículo → lo que pide es de ese: el "lo_que_pide" del que compró confunde a la IA
+    if (links && links.length) { if (links.some(l => l.lo_que_pide)) delete stock.lo_que_pide; stock.articulos_de_links_del_chat = links; }
     const a = arAhora(), envio = envioIA(info.ship);
     return { tipo: 'mensaje', cuenta: cuenta.toLowerCase(), comprador: info.nombre || info.nick,
         ahora: `${DIAS[a.getDay()]} ${a.getDate()}/${a.getMonth() + 1} ${String(a.getHours()).padStart(2, '0')}:${String(a.getMinutes()).padStart(2, '0')}`,
@@ -5286,12 +5288,41 @@ function nombrados(g, texto) {
         .forEach(c => { const p = nrmPal(c); if (resto.includes(p)) { cs.add(c); resto = resto.split(p).join('  '); } });
     return { ts, cs: g.colores.filter(c => cs.has(c)) };
 }
+// z92: links de publicaciones que aparecen en la charla (ej. le pasaste el del top de algodón para el cambio):
+// el comprador después pide talle/color de ESE artículo → su stock real, igual que el de lo que compró.
+const LINK_MLA = /\bMLA-?(\d{8,12})\b/gi, LINK_ART = new Map();   // MLA… → {publicacion, titulos del catálogo}
+async function stockDeLinks(cuenta, msgs, esMio, textoCli) {
+    const ids = [];
+    msgs.forEach(m => [...String(m.text || '').matchAll(LINK_MLA)].forEach(x => { const id = 'MLA' + x[1]; if (!ids.some(y => y.id === id)) ids.push({ id, quien: esMio(m) ? 'vendedor' : 'comprador' }); }));
+    if (!ids.length) return null;
+    if (!CAT) await cargarCatalogo().catch(() => {});
+    const out = [];
+    for (const { id, quien } of ids.slice(-3)) {
+        if (!LINK_ART.has(id)) {
+            // índice de publicaciones en Cloudflare (MLA → SKU): ML le contesta 403 al navegador en /items
+            let it = null;
+            for (const c of [...CUENTAS].sort((a, b) => (b.nombre === cuenta) - (a.nombre === cuenta))) {
+                const r = await fetchT(`${PUBS_URL}/buscar?cuenta=${c.nombre}&q=${id}&todas=1`, {}, 8000).then(x => x.ok ? x.json() : null).catch(() => null);
+                it = ((r && r.items) || []).find(x => x.id === id); if (it) break;
+            }
+            if (!it) continue;
+            const skus = (it._skus || []).map(s => String(s).trim());
+            const titulos = [...new Set(skus.map(s => ((CAT && CAT.bySku[s]) || {}).titulo).filter(Boolean))];
+            LINK_ART.set(id, { publicacion: it.title || '', titulos });
+        }
+        const L = LINK_ART.get(id); if (!L.titulos.length) continue;
+        const st = await stockReal(L.titulos.map(n => ({ n, c: '', t: '', q: 0 })), textoCli);
+        if (st.aviso) continue;
+        out.push({ link: id, lo_mando: quien, publicacion: L.publicacion, ...st });
+    }
+    return out;
+}
 async function stockReal(arts, textoCli) {
     const titulos = [...new Set(arts.map(a => a.n))].filter(n => CAT && Object.values(CAT.bySku).some(e => e.titulo === n)).slice(0, 3);
     const stock_disponible = [], colores_con_stock_por_talle = {}, lo_que_pide = {};
     for (const n of titulos) {
         const g = grillaDe(n);
-        const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c)), compTal = [...new Set(arts.filter(a => a.n === n).map(a => a.t))];
+        const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c).filter(Boolean)), compTal = [...new Set(arts.filter(a => a.n === n).map(a => a.t).filter(Boolean))];
         const pide = nombrados(g, textoCli);
         // se espera el color que compró y lo que nombra (talle/color que pide): eso va EN VIVO de Ecom;
         // el resto ya se fue trayendo de fondo al abrir la conversación (precargarStock) o va el de la nube
@@ -6838,7 +6869,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-19z91';
+const APP_VER = '2026-12-20z92';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
