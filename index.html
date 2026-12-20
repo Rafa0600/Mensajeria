@@ -587,6 +587,12 @@
         .ia-caja h6 { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
         .ia-caja.que { background: rgba(197,139,255,.09); border: 1px solid rgba(197,139,255,.3); }
         .ia-caja.que h6 { color: var(--purple); }
+        /* z91: el comprador pide otra dirección (Flex): distancia a la de la compra + recorrido en Google Maps */
+        .ia-caja.dirn { background: rgba(80,160,255,.08); border: 1px solid rgba(80,160,255,.35); }
+        .ia-caja.dirn h6 { color: #5aa8ff; }
+        .dirn-km { margin-top: 3px; font-size: 13.5px; }
+        .dirn-km b.cerca { color: var(--green, #34c77b); } .dirn-km b.media { color: #ffb24d; } .dirn-km b.lejos { color: #ff6b6b; }
+        .dirn a.btn2 { display: inline-flex; margin-top: 7px; height: 36px; align-items: center; text-decoration: none; }
         .ia-caja.conv { background: rgba(255,230,0,.06); border: 1px solid rgba(255,230,0,.25); }
         .ia-caja.conv h6 { color: var(--yellow); }
         .ia-caja b { color: var(--text); }
@@ -5070,6 +5076,64 @@ function sacarColores({ texto, caso, k, nOpc, alUsar, alCombinar }) {
     pintarSC();
     return true;
 }
+// ══ z91: el comprador pide que se lo lleven a OTRA dirección (Flex) → a cuánto queda de la de la compra
+// y el recorrido en Google Maps (la IA devuelve "direccion_nueva"; si no, se saca del renglón "Pide: … dirección a …")
+function dirNuevaDe(d) {
+    if (d && d.direccion_nueva) return String(d.direccion_nueva).trim();
+    const l = ((d && d.resumen) || []).find(x => /direcci[oó]n|domicilio/i.test(x));
+    const m = l && l.match(/\b(?:a|en|hacia)\s+((?:av\.?\s+|avenida\s+)?[A-Za-zÁÉÍÓÚÑáéíóúñü.' ]{3,40}?\s*\d{2,5}\b.*)$/i);
+    return m ? m[1].trim() : '';
+}
+function infoAbierta() { return CONV_ABIERTA ? INFO.get(`${CONV_ABIERTA.cuenta}|${CONV_ABIERTA.venta}`) : null; }
+function dirNuevaHTML(d) {
+    const nueva = dirNuevaDe(d), info = infoAbierta(), sh = info && info.ship;
+    if (!nueva || !sh || sh.logistic_type !== 'self_service') return '';
+    return `<div class="ia-caja dirn" data-dirn="${esc(nueva)}"><h6>📍 Pide otra dirección</h6>${esc(nueva)}<div class="dirn-km">📏 Midiendo la distancia…</div></div>`;
+}
+const distKm = (a, b) => { const r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lon - a.lon);
+    const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+const GEO = new Map();
+function geoDir(txt, cerca) {
+    const k = txt + '|' + (cerca ? cerca.lat.toFixed(2) + ',' + cerca.lon.toFixed(2) : '');
+    if (GEO.has(k)) return GEO.get(k);
+    const p = (async () => {
+        try {        // OpenStreetMap, buscando alrededor de la dirección de la compra
+            let u = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ar&accept-language=es&q=${encodeURIComponent(txt)}`;
+            if (cerca) u += `&viewbox=${cerca.lon - .45},${cerca.lat + .45},${cerca.lon + .45},${cerca.lat - .45}&bounded=1`;
+            const j = await (await fetchT(u, {}, 9000)).json();
+            if (j && j[0]) return { lat: +j[0].lat, lon: +j[0].lon };
+        } catch (e) {}
+        try {        // Georef (gobierno): calle + altura, la más cercana a la compra
+            const m = txt.match(/^(.+?)\s*(?:n[°º.]?\s*)?(\d{1,5})\b/i); if (!m) return null;
+            const j = await (await fetchT(`https://apis.datos.gob.ar/georef/api/direcciones?direccion=${encodeURIComponent(m[1].replace(/,/g, ' ') + ' ' + m[2])}&max=10`, {}, 9000)).json();
+            const ls = (j.direcciones || []).filter(x => x.ubicacion && x.ubicacion.lat != null).map(x => ({ lat: x.ubicacion.lat, lon: x.ubicacion.lon }));
+            if (cerca) ls.sort((a, b) => distKm(cerca, a) - distKm(cerca, b));
+            return ls[0] || null;
+        } catch (e) { return null; }
+    })();
+    GEO.set(k, p); p.then(x => { if (!x) GEO.delete(k); });
+    return p;
+}
+async function medirDirNueva(out) {
+    const caja = out && out.querySelector('[data-dirn]'); if (!caja) return;
+    const nueva = caja.dataset.dirn, info = infoAbierta(), ra = (info && info.ship && info.ship.receiver_address) || {};
+    const km = caja.querySelector('.dirn-km');
+    const orig = ra.latitude ? { lat: +ra.latitude, lon: +ra.longitude } : null;
+    const origTxt = [ra.address_line, nom(ra.neighborhood), nom(ra.city), nom(ra.state)].filter(Boolean).join(', ');
+    const geo = await geoDir(nueva, orig);
+    if (!caja.isConnected) return;
+    const dest = geo ? `${geo.lat},${geo.lon}` : nueva + ', Argentina';
+    const mapa = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(orig ? `${orig.lat},${orig.lon}` : origTxt)}&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+    let txt = '😕 No pude ubicar la dirección nueva: mirala en el mapa';
+    if (geo && orig) {
+        const d = distKm(orig, geo), cu = Math.max(1, Math.round(d * 10));
+        const cls = d <= 1 ? 'cerca' : d <= 3 ? 'media' : 'lejos';
+        txt = `📏 <b class="${cls}">${d < 1 ? Math.round(d * 1000 / 10) * 10 + ' m' : d.toFixed(1).replace('.', ',') + ' km'}</b> de la dirección de la compra` +
+            ` (${cu === 1 ? 'a 1 cuadra' : `unas ${cu} cuadras`}, en línea recta) · ${cls === 'cerca' ? 'cerca: el repartidor suele llevarlo' : cls === 'media' ? 'un poco lejos' : 'lejos'}`;
+    }
+    km.innerHTML = txt + `<br><a class="btn2" target="_blank" rel="noopener" href="${esc(mapa)}">🗺 Ver recorrido en Google Maps</a>`;
+}
+
 let CONV_ABIERTA = null;            // { cuenta, venta } de la conversación abierta
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
@@ -5092,6 +5156,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
         if (IA_ACT && IA_ACT.txt === txt) Object.assign(IA_ACT, { caso, d, pintar: nd => { if (out.isConnected) pintarRes(nd); } });
         out.innerHTML = `<div class="ia">` +
             ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(renglon).join('<br>')}</div>` : '') +
+            dirNuevaHTML(d) +
             ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(renglon).join('<br>')}</div>` : '') +
             (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b>` +
                 `<div class="duda-ops">${(d.duda.opciones || []).map((o, k) => `<button data-dudaop="${k}">${esc(o)}</button>`).join('')}<button data-dudaotra>✏️ Otra</button></div>` +
@@ -5103,7 +5168,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
             (d.aprendi ? `<div class="aprendi">📘 ${esc(d.aprendi)}` +
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
             `</div>`;
-        ponerMarcarResp(out); refrescarAcc(); verTutorial();
+        ponerMarcarResp(out); refrescarAcc(); verTutorial(); medirDirNueva(out);
         { const bt = $('cpreBtn');            // la IA leyó la charla: ¿es un cambio de prenda?
           if (CONV_ABIERTA && typeof d.es_cambio === 'boolean' && IA_KEY_ABIERTA && !String(IA_KEY_ABIERTA).startsWith('preg|'))
               marcarIaCambio(CONV_ABIERTA.cuenta, CONV_ABIERTA.venta, d.es_cambio);
@@ -6773,7 +6838,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-18z90';
+const APP_VER = '2026-12-19z91';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
