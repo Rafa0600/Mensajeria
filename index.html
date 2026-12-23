@@ -694,6 +694,21 @@
         .cpre-it img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; }
         .cpre-it span { display: flex; flex-direction: column; } .cpre-it small { color: var(--muted-2); font-size: 12px; }
         .cpre .st td[data-lleva] { cursor: pointer; }
+        /* z95 */
+        .preg-stock table.st th.toca { color: var(--yellow); }
+        .preg-stock table.st td.toca { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--yellow) 60%, transparent) inset; }
+        .preg-stock h6 span { text-transform: none; letter-spacing: 0; color: var(--text); font-size: 12.5px; }
+        .preg-stock h6 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+        .pd-comp { font-size: 13px; color: var(--muted-2); margin: 0 0 6px; } .pd-comp b { color: var(--text); }
+        .pd-otros { font-size: 13px; line-height: 1.55; margin-top: 6px; color: var(--text); } .pd-otros b { color: var(--muted-2); } .pd-otros i { font-style: normal; font-weight: 700; color: var(--green); }
+        .pide-c h6 + .st-wrap { margin-top: 2px; } .pide-c h6:not(:first-child) { margin-top: 12px; }
+        .pide-c [data-pidereg] { width: 100%; height: 40px; margin-top: 8px; }
+        .cpre-tb { margin: 8px 0; } .cpre-tb table.st th small { display: block; color: var(--muted-2); font-size: 10.5px; font-weight: 600; }
+        .cpre-todos { width: 100%; height: 34px; margin-top: 6px; font-size: 13px; }
+        .cpre-res.uno { padding: 8px 12px; } .cr-n { font-size: 12.5px; color: var(--muted-2); margin-bottom: 2px; display: flex; } .cr-n span { margin-left: auto; }
+        .cpre > .conf-bt { position: sticky; bottom: 0; z-index: 3; background: var(--surface); padding: 6px 0; }
+        .cpre-dejas .cpre-it:has(.cpre-u) { padding: 4px 8px; } .cpre-it:has(.cpre-u) img { width: 34px; height: 34px; }
+        .cr-l { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 2px 0; } .cr-l .cpre-n { display: inline; margin: 0 0 0 auto; white-space: nowrap; }
         .cpre .st td.elegido { outline: 3px solid #4caf50; outline-offset: -3px; font-weight: 900; }
         .cpre-q { margin: 10px 0 0; display: flex; gap: 10px; align-items: center; }
         .cpre-q button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border, rgba(127,127,160,.3)); background: none; color: var(--text); font-size: 18px; }
@@ -4044,6 +4059,80 @@ function otraBarHTML(L, { cuenta, venta }) {
     }).join('');
 }
 
+// ══ z95: 📦 LO QUE PIDE — en las charlas de cambio, SIEMPRE la misma tabla (color × talle, stock real) arriba de las
+// sugerencias, la lea o no la IA. El talle que toca va marcado. Lo que ya está acá no se repite en "Qué pasa".
+function pideDeCharla(arts, msgs, uid, links) {
+    if (!CAT) return [];
+    const txs = msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || ''), tx = txs.join(' . ');
+    const camb = esCharlaCambio(msgs, uid), mios = arts.filter(a => a.sku && CAT.bySku[a.sku]);
+    const arma = (n, linkeado) => {
+        const g = grillaDe(n); if (!g.vs.length) return null;
+        const x = pidio(g, tx), comp = mios.filter(a => a.n === n), cC = [...new Set(comp.map(a => a.c))], cT = [...new Set(comp.map(a => String(a.t)))];
+        const nuevo = x.cs.some(c => !cC.includes(c)) || x.ts.some(z => !cT.includes(String(z)));
+        // sin nada nuevo nombrado: solo si pide el cambio ("me quedó chico"), no si pregunta a qué hora pasa la moto
+        if (linkeado ? !x.cs.length && !x.ts.length : !nuevo && (!camb || PREGUNTA_ENVIO.test(tx))) return null;
+        return { n, g, comp, cs: x.cs, ts: x.ts.map(String), cC, cT, nuevo };
+    };
+    const l = [...new Set(links || [])].map(n => arma(n, true)).filter(Boolean);       // le pasaste el link de otro artículo
+    if (l.length) return l.slice(0, 2);
+    let ns = articulosAludidos(mios, txs); if (!ns.length) ns = [...new Set(mios.map(a => a.n))];
+    const L = ns.map(n => arma(n)).filter(Boolean), con = L.filter(p => p.nuevo);
+    return (con.length ? con : L).slice(0, 2);
+}
+const stkDe = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+function pideHTML(P) {
+    let nube = false; const usados = new Set();
+    const h = P.map(p => {
+        const { g, comp } = p, filas = p.cs.length ? p.cs : p.cC.length ? p.cC : [];
+        const toca = p.ts.length ? p.ts : p.cT.filter(z => g.talles.map(String).includes(z));
+        const ts = g.talles.filter(z => toca.includes(String(z)) || filas.some(c => g.celda(c, z)));
+        const tabla = filas.length ? `<div class="st-wrap"><table class="st ${ts.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${ts.map(z => `<th class="${toca.includes(String(z)) ? 'toca' : ''}">${esc(z)}</th>`).join('')}</tr></thead>` +
+            filas.map(c => `<tr><th>${esc(c)}</th>` + ts.map(z => {
+                const e = g.celda(c, z), to = toca.includes(String(z)) ? 'toca' : ''; if (!e) return `<td class="nada ${to}">·</td>`;
+                usados.add(e.sku); const n = Math.max(0, stkDe(e)), v = ECOM_VIVO.has(e.sku); if (!v) nube = true;
+                return `<td class="${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''} ${v ? '' : 'nube'} ${to}">${n}</td>`; }).join('') + `</tr>`).join('') + `</table></div>` : '';
+        // otros colores en ese talle: si pidió solo talle, o si de lo que pidió algo no hay
+        const falta = !p.cs.length || p.cs.some(c => !toca.some(z => { const e = g.celda(c, z); return e && stkDe(e) > 0; }));
+        const otros = (p.nuevo || p.cs.length) && falta ? toca.slice(0, 2).map(z => {
+            const l = g.colores.filter(c => !filas.includes(c)).map(c => ({ c, e: g.celda(c, z) })).filter(x => x.e && stkDe(x.e) > 0).sort((a, b) => stkDe(b.e) - stkDe(a.e));
+            return `<div class="pd-otros"><b>En ${esc(z)} ${filas.length ? 'también ' : ''}hay:</b> ${l.length ? l.map(x => `${esc(x.c)} <i>${stkDe(x.e)}</i>`).join(' · ') : 'ningún otro color'}</div>`; }).join('') : '';
+        return `<h6>📦 ${p.cs.length || p.ts.length ? 'Lo que pide' : 'Stock de lo que compró'} · <span>${esc(p.n)}</span></h6>` +
+            (comp.length ? `<div class="pd-comp">Compró ${comp.map(a => `<b>${a.q} × ${esc(a.c)} ${esc(a.t)}</b>`).join(' · ')}</div>` : '') + tabla + otros;
+    }).join('');
+    return { h: h + (nube ? `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>` : ''), skus: [...usados] };
+}
+async function pintarPide(box, { cuenta, arts, msgs, uid }) {
+    const esMio = m => String((m.from || {}).user_id) === uid;
+    const dibuja = P => { if (!box.isConnected) return []; const x = P.length ? pideHTML(P) : { h: '', skus: [] };
+        const reg = P.length && $('cpreBtn') && !$('cpreBtn').classList.contains('reg');
+        box._pide = P; box.innerHTML = P.length ? `<div class="preg-stock pide-c">${x.h}${reg ? `<button class="btn2 cpre-btn" data-pidereg>🔁 Registrar cambio</button>` : ''}</div>` : '';
+        sinRepetir(); return x.skus; };
+    if (!CAT) await cargarCatalogo().catch(() => {});
+    let P = pideDeCharla(arts, msgs, uid), skus = dibuja(P);
+    const iL = msgs.map(m => new RegExp(LINK_MLA.source, 'i').test(m.text || '')).lastIndexOf(true);
+    if (iL >= 0 && msgs.slice(iL + 1).some(m => !esMio(m))) {        // pide DESPUÉS de un link → de ese artículo
+        const ids = [...String(msgs[iL].text).matchAll(LINK_MLA)].map(x => 'MLA' + x[1]);
+        await stockDeLinks(cuenta, msgs, esMio, '').catch(() => null);
+        const ns = ids.flatMap(id => (LINK_ART.get(id) || {}).titulos || []);
+        if (ns.length) { P = pideDeCharla(arts, msgs, uid, ns); skus = dibuja(P); }
+    }
+    let i = 0; const faltan = skus.filter(k => !ECOM_VIVO.has(k));
+    if (!faltan.length) return;
+    await Promise.all(Array.from({ length: 6 }, async () => { while (i < faltan.length) await ecomVivo(faltan[i++]); }));
+    if (box.isConnected) dibuja(P);
+}
+// lo que ya muestra la tabla (compró / pide / stock) no se repite escrito en 📋 Qué pasa y 💡 Conviene
+function sinRepetir() {
+    const box = $('pideBox'), out = $('iaOut'); if (!out) return;
+    const P = (box && box.innerHTML && box._pide) || [];
+    const pal = P.filter(p => p.cs.length || p.ts.length).flatMap(p => [...p.cs, ...p.ts]).map(x => nrmPal(x));
+    out.querySelectorAll('.ia-caja').forEach(c => {
+        const rl = [...c.querySelectorAll('.rl')]; if (!rl.length) return;
+        rl.forEach(e => { const x = e.textContent; e.hidden = !!P.length && (/^\s*(compr[oó]|stock)\s*:/i.test(x) || (/^\s*pide\s*:/i.test(x) && pal.some(w => nrmPal(x).includes(w)))); });
+        c.hidden = rl.every(e => e.hidden);
+    });
+}
+
 async function casoMensaje(cuenta, venta, info, r, completo) {
     const { uid, msgs } = r;
     const arts = articulosDe(info.orders);
@@ -4121,10 +4210,8 @@ function loPreguntado(q, arts) {
     const celdas = titulos.flatMap(n => { const g = grillaDe(n); return g.vs.map(e => ({ ...e, n })); });
     const colores = [...new Set(celdas.map(e => e.color))].sort((a, b) => b.length - a.length);
     const talles = [...new Set(celdas.map(e => String(e.talle)))];
-    const cols = [];
-    const orig = txt;
-    colores.forEach(c => { const k = norm(c); if (k.trim() && txt.includes(k)) { cols.push(c); txt = txt.split(k).join(' '); } });
-    cols.sort((a, b) => orig.indexOf(norm(a)) - orig.indexOf(norm(b)));      // z94: en el orden en que los nombró
+    const ped = coloresPedidos(colores, q.texto), cols = ped.cs;      // z95: también "blanca", "negras"…
+    txt = ped.resto;
     const tls = talles.filter(t => t && txt.includes(norm(t)));
     // palabras que parecen un color pero no coinciden con ninguno ("rosa pétalo" → hay Rosa Claro, Rosa Viejo…)
     const parecidos = [];
@@ -5209,9 +5296,9 @@ async function correrIA(datosFn, txt, key, notaFija) {
     const pintarRes = d => {
         if (IA_ACT && IA_ACT.txt === txt) Object.assign(IA_ACT, { caso, d, pintar: nd => { if (out.isConnected) pintarRes(nd); } });
         out.innerHTML = `<div class="ia">` +
-            ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(renglon).join('<br>')}</div>` : '') +
+            ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(x => `<div class="rl">${renglon(x)}</div>`).join('')}</div>` : '') +
             dirNuevaHTML(d) +
-            ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(renglon).join('<br>')}</div>` : '') +
+            ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(x => `<div class="rl">${renglon(x)}</div>`).join('')}</div>` : '') +
             (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b>` +
                 `<div class="duda-ops">${(d.duda.opciones || []).map((o, k) => `<button data-dudaop="${k}">${esc(o)}</button>`).join('')}<button data-dudaotra>✏️ Otra</button></div>` +
                 `<div class="duda-otra" hidden><input placeholder="Otra respuesta"><button data-dudaotrago>Listo</button></div><div class="duda-ok"></div></div>` : '') +
@@ -5222,7 +5309,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
             (d.aprendi ? `<div class="aprendi">📘 ${esc(d.aprendi)}` +
                 (d.aprendiId ? `<div class="seg"><input class="seg-t" placeholder="¿Entendió mal? Aclarale"><button data-aclarar>Aclarar</button></div><div class="cq-est seg-est"></div>` : '') + `</div>` : '') +
             `</div>`;
-        ponerMarcarResp(out); refrescarAcc(); verTutorial(); medirDirNueva(out);
+        sinRepetir(); ponerMarcarResp(out); refrescarAcc(); verTutorial(); medirDirNueva(out);
         { const bt = $('cpreBtn');            // la IA leyó la charla: ¿es un cambio de prenda?
           if (CONV_ABIERTA && typeof d.es_cambio === 'boolean' && IA_KEY_ABIERTA && !String(IA_KEY_ABIERTA).startsWith('preg|'))
               marcarIaCambio(CONV_ABIERTA.cuenta, CONV_ABIERTA.venta, d.es_cambio);
@@ -5330,6 +5417,19 @@ const PREGUNTA_ENVIO = /lleg|demor|tard[aeo]|despach|seguimiento|ma[nñ]ana|cu[a
 // Talles y colores del artículo que nombra el comprador ("cambiar a 2xl", "lo tenés en rojo")
 const TALLE_ALIAS = { xxl: '2XL', xxxl: '3XL', xxxxl: '4XL' };
 const nrmPal = t => ' ' + sinAcento(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+// z95: colores que nombra el COMPRADOR, también en femenino o plural ("blanca roja y azul francia", "2 negras"): antes
+// solo se entendía el nombre exacto del catálogo (Blanco, Rojo) y faltaban colores en el stock. El nombre más largo gana.
+const raizColor = w => { if (w.length > 4) w = w.replace(/s$/, ''); return w.length > 3 ? w.replace(/[aoe]$/, '') : w; };
+function coloresPedidos(colores, texto) {        // → { cs: [en el orden en que los nombró], resto: ' lo demás ' }
+    const ws = nrmPal(texto).trim().split(' ').filter(Boolean), rs = ws.map(raizColor), usada = ws.map(() => false), hall = [];
+    [...new Set(colores)].filter(c => nrmPal(c).trim()).sort((a, b) => nrmPal(b).length - nrmPal(a).length).forEach(c => {
+        const k = nrmPal(c).trim().split(' ').map(raizColor); let pos = -1;
+        for (let i = 0; i + k.length <= rs.length; i++) if (k.every((w, j) => rs[i + j] === w && !usada[i + j])) { if (pos < 0) pos = i; k.forEach((_, j) => { usada[i + j] = true; }); }
+        if (pos >= 0) hall.push({ c, pos });
+    });
+    return { cs: hall.sort((a, b) => a.pos - b.pos).map(x => x.c), resto: ' ' + ws.filter((_, i) => !usada[i]).join(' ') + ' ' };
+}
+const pidio = (g, texto) => ({ ts: nombrados(g, texto).ts, cs: coloresPedidos(g.colores, texto).cs });
 function nombrados(g, texto) {
     const tx = nrmPal(texto);
     if (!tx.trim()) return { ts: [], cs: [] };
@@ -5376,7 +5476,7 @@ async function stockReal(arts, textoCli) {
     for (const n of titulos) {
         const g = grillaDe(n);
         const compCol = new Set(arts.filter(a => a.n === n).map(a => a.c).filter(Boolean)), compTal = [...new Set(arts.filter(a => a.n === n).map(a => a.t).filter(Boolean))];
-        const pide = nombrados(g, textoCli);
+        const pide = pidio(g, textoCli);
         // se espera el color que compró y lo que nombra (talle/color que pide): eso va EN VIVO de Ecom;
         // el resto ya se fue trayendo de fondo al abrir la conversación (precargarStock) o va el de la nube
         const skus = [...new Set(g.vs.filter(e => compCol.has(e.color) || pide.ts.includes(e.talle) || pide.cs.includes(e.color)).map(e => e.sku))];
@@ -5389,7 +5489,8 @@ async function stockReal(arts, textoCli) {
         if (pide.ts.length || pide.cs.length) {
             const L = [], hay = (c, t) => { const e = g.celda(c, t); const k = e ? num(e) : 0; return `${c} talle ${t}: ${k > 0 ? `HAY (${k})` : e ? 'NO HAY (0)' : 'NO EXISTE'}`; };
             const tsP = pide.ts.length ? pide.ts : compTal;
-            [...new Set([...compCol, ...pide.cs])].forEach(c => tsP.forEach(t => L.push(hay(c, t))));
+            // z95: nombró colores → SOLO esos (antes se sumaba el que compró y la IA lo tomaba como pedido)
+            [...new Set(pide.cs.length ? pide.cs : [...compCol])].forEach(c => tsP.forEach(t => L.push(hay(c, t))));
             pide.ts.filter(t => !compTal.includes(t)).forEach(t => {
                 const cs = g.colores.filter(c => { const e = g.celda(c, t); return e && num(e) > 0; });
                 L.push(`Colores con stock en talle ${t} (TODOS y SOLO estos): ${cs.length ? cs.join(', ') : 'ninguno'}`);
@@ -5670,7 +5771,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         compra + `<div id="stockBox"></div><div id="recBox"></div>` +
         (msgs.length ? `<div class="chat" id="chat">${msgs.map(burbuja).join('')}${(u => u && String((u.from || {}).user_id) === uid && !(u.message_date || {}).read ? btnLeido(LEIDO.has(`${cuenta}|${venta}`)) : '')(msgs[msgs.length - 1])}</div>`
             : `<div class="chat"><div class="vacio" style="padding:22px 10px"><big>💬</big>No hay mensajes en esta venta.</div></div>`) +
-        `<div id="otraBar"></div><div id="iaOut"></div>`;
+        `<div id="otraBar"></div><div id="pideBox"></div><div id="iaOut"></div>`;
     si.innerHTML += `</div>` + escribir;
     { const u = msgs[msgs.length - 1];
       convs.poner({ cuenta, venta, ...(info.orders.length ? resumenInfo(info) : {}), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), pideCambio: esCharlaCambio(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
@@ -5680,6 +5781,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     alFondo();
     { const cb = $('casoBar'); if (cb) pintarCasoBar(cb, { venta, info }); }      // z83: caso de Flex arriba
     if (activa) precargarStock(arts);
+    if (activa && msgs.length) pintarPide($('pideBox'), { cuenta, arts, msgs, uid }).catch(() => {});      // z95
     { const recB = $('recBox'), obar = $('otraBar');          // z73: 🧾 sus compras de los últimos 15 días (solo en charlas de cambio)
       if (recB && buyerId && cambioReciente(msgs, uid)) comprasRecientes(buyerId).then(L => {
           if (!recB.isConnected || !L) return;
@@ -5829,6 +5931,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         }
         if (t.closest('[data-stock]')) { return mostrarStock(arts, t.closest('[data-stock]')); }
         if (t.closest('[data-colores]')) return ofrecerColores(arts, txt);
+        if (t.closest('[data-pidereg]')) return $('cpreBtn') && $('cpreBtn').click();
         if (t.closest('[data-cambiopre]')) return abrirCambioPre({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
             textos: textosCambio(msgs, uid, txt ? txt.value : ''), msgs, uid, extra: txt ? txt.value : '', modificar: t.closest('[data-cambiopre]').dataset.mod === '1' });
         if (t.closest('[data-prep]')) {
@@ -6505,8 +6608,6 @@ async function abrirCambioPre_(args) {
     const o = document.createElement('div'); o.className = 'conf'; o.dataset.cambio = `${cuenta}|${venta}`;
     const deja = () => opc[S.k];
     const stk = sku => { const v = ECOM_VIVO.get(sku); return v ? v[1] : null; };
-    const cuenta2 = (sku, signo, q) => { const n = stk(sku); return n == null ? '<span class="cpre-n">Ecom …</span>'
-        : `<span class="cpre-n">Ecom <b>${n}</b> → <b>${n + signo * q}</b> <i>(${signo > 0 ? '+' : '−'}${q})</i></span>`; };
     // cambios agrupados: misma prenda que deja + misma que lleva = 1 renglón con la cantidad sumada
     const pares = () => {
         const m = new Map();
@@ -6517,9 +6618,33 @@ async function abrirCambioPre_(args) {
         return [...m.values()];
     };
     const clase = n => n == null ? 'nada' : n <= 0 ? 'cero' : n < 5 ? 'poco' : '';
+    // z95: UN solo cuadro: deja 2 × Rojo XL → lleva 1 Azul Francia + 1 Blanco (antes repetía "Deja Rojo" por cada una,
+    // y las dos decían Ecom 19 → 20 cuando en total queda 21)
+    const resumen = P => {
+        const neto = movs(P), de = new Map(), ll = new Map(), suma = (m, e, q) => { const x = m.get(e.sku) || { e, q: 0 }; x.q += q; m.set(e.sku, x); };
+        P.forEach(p => { suma(de, p.d, p.q); suma(ll, p.ll, p.q); });
+        const nom = e => e.titulo || e.n, uno = new Set([...de.values(), ...ll.values()].map(x => nom(x.e))).size === 1;
+        const ren = (x, cls, ic) => { const n = neto.get(x.e.sku) || 0, s = stk(x.e.sku);
+            return `<div class="cr-l"><span class="${cls}">${ic} ${x.q} × ${uno ? '' : esc(nom(x.e)) + ' '}${esc(x.e.color || x.e.c || '')} ${esc(x.e.talle || x.e.t || '')}</span>${n ? `<span class="cpre-n">${s == null ? '…' : `<b>${s}</b> → <b>${s + n}</b>`} <i>(${n > 0 ? '+' : '−'}${Math.abs(n)})</i></span>` : ''}` +
+                (n < 0 && s != null && s + n < 0 ? '<span class="cpre-sin">⚠️ queda en negativo</span>' : '') + `</div>`; };
+        return `<div class="cpre-res uno"><div class="cr-n">${uno ? esc(nom([...de.values()][0].e)) : ''}<span>stock Ecom</span></div>` +
+            [...de.values()].map(x => ren(x, 'de', '📤 Deja')).join('') + [...ll.values()].map(x => ren(x, 'a', '📥 Lleva')).join('') + `</div>`;
+    };
     const pintar = () => {
         const d = deja(), g = grillaDe(d.n), sel = S.ll[S.k], P = pares();
-        const cs = [d.c, ...g.colores.filter(c => c !== d.c)];
+        // z95: primero lo que compró + lo que pidió / ya elegiste; el resto (por más stock) con "ver todos"
+        const pd = pidio(g, (textos || []).join(' . ')), cat = c => { const e = g.celda(c, d.t); return e && e.stock != null ? Number(e.stock) : -1; };
+        const rel = [...new Set([d.c, ...pd.cs, ...Object.values(S.ll).map(s => CAT.bySku[s]).filter(e => e && e.titulo === d.n).map(e => e.color)])].filter(c => c === d.c || g.colores.includes(c));
+        const resto = g.colores.filter(c => !rel.includes(c)).sort((a, b) => cat(b) - cat(a)), todos = S.todos ?? rel.length < 2;
+        const cs = todos ? [...rel, ...resto] : rel, toca = [...new Set([String(d.t), ...pd.ts.map(String)])];
+        const tabla = () => `<div class="cpre-tb preg-stock"><h6>📊 ${opc.length > 1 ? `Lleva en vez de ${esc(d.c)} ${esc(d.t)}${d.uq ? ` (${d.u} de ${d.uq})` : ''}` : 'Qué lleva'} <small>· tocá el talle · stock real</small></h6>` +
+                `<div class="st-wrap"><table class="st ${g.talles.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${g.talles.map(t => `<th class="${toca.includes(String(t)) ? 'toca' : ''}">${esc(t)}</th>`).join('')}</tr></thead>` +
+                cs.map(c => `<tr><th>${esc(c)}${c === d.c ? '<small>compró</small>' : ''}</th>` + g.talles.map(t => {
+                    const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
+                    const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
+                    return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === sel ? 'elegido' : ''} ${toca.includes(String(t)) ? 'toca' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
+                }).join('') + `</tr>`).join('') + `</table></div>` +
+                (resto.length && (S.todos != null || rel.length > 1) ? `<button class="btn2 cpre-todos" data-todos>${todos ? '▴ Ver menos colores' : `▾ Ver los otros ${resto.length} colores`}</button>` : '') + `</div>`;
         o.innerHTML = `<div class="conf-in cpre"><div class="conf-hd"><span class="cta ${esc(cuenta)}">${esc(String(cuenta).charAt(0))}</span><b style="flex:1">${S.prev ? '✏️ Modificar cambio' : '🔁 Cambio antes de enviar'}</b><button class="hdr-btn" data-x>✕</button></div>` +
             (S.prev ? `<div class="cpre-imp">✏️ Estás modificando el cambio ya registrado. ${S.sugChat ? '<b>🤖 Ya marqué lo que pidió en el chat: revisalo</b> y si hace falta tocá cada prenda.' : 'Tocá cada prenda y elegí lo nuevo.'} En Ecom se mueve solo la diferencia.` +
                 (() => { const dl = delta(P); return dl.length ? `<br><b>En Ecom:</b> ${dl.map(([k, n]) => `${esc(descVar(CAT.bySku[k] || { sku: k }))} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b>`).join(' · ')}` : '<br>Todavía no cambiaste nada.'; })() + `</div>` : '') +
@@ -6530,10 +6655,7 @@ async function abrirCambioPre_(args) {
                     `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)}` : esc(a.n) + (opc.length > 1 ? ' · no cambia' : '')}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`; }).join('')}</div>` +
             (S.hecho ? `<div class="cpre-ok">✅ ${S.prev ? (P.length ? 'Cambio modificado' : 'Cambio deshecho') : 'Cambio realizado'}</div>` : '') +
             (new Set(P.map(p => p.d.n)).size > 1 ? `<div class="cpre-imp">⚠️ Esto cambia <b>${new Set(P.map(p => p.d.n)).size} artículos distintos</b> (${esc([...new Set(P.map(p => p.d.n))].join(' y '))}). Revisá que la clienta haya pedido cambiar los dos.</div>` : '') +
-            (P.length ? P.map(p => `<div class="cpre-res"><div class="de">📤 Deja ${esc(descVar(p.d, p.q))}${cuenta2(p.d.sku, +1, p.q)}</div>` +
-                `<div class="a">📥 Lleva ${esc(descVar(p.ll, p.q))}${cuenta2(p.ll.sku, -1, p.q)}` +
-                ((stk(p.ll.sku) ?? 1) - p.q < 0 ? ' <span class="cpre-sin">⚠️ queda en negativo</span>' : '') + `</div></div>`).join('')
-                : `<div class="cpre-res vacio">Elegí qué lleva en la tabla de abajo 👇</div>`) +
+            (P.length || S.hecho || S.corriendo ? '' : `<div class="cpre-res vacio">Tocá en la tabla el color / talle que lleva 👇</div>`) + (S.hecho || S.corriendo ? '' : tabla()) + (P.length ? resumen(P) : '') +
             `<div class="cpre-est" id="cpreEst">${S.log || ''}</div>` +
             // z47: el botón queda ARRIBA (sin bajar hasta el fondo); mientras hace el cambio se puede cerrar y sigue solo
             (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp ${S.ticketCorriendo ? 'disabled' : ''}>${S.ticketCorriendo ? '🎫 Imprimiendo…' : '🎫 Reimprimir ticket'}</button></div>`
@@ -6542,15 +6664,7 @@ async function abrirCambioPre_(args) {
             (S.hecho || S.corriendo ? '' :
                 `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''} ${S.ecomOk.size || S.dudas.size ? 'disabled' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
                 `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
-                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>` +
-                `<details class="cpre-tabla" ${S.verTabla ?? !P.length ? 'open' : ''}><summary>📊 Talles y colores disponibles${opc.length > 1 ? ` · lleva en vez de <b>${esc(d.c)} T: ${esc(d.t)}</b>` : ''}</summary>` +
-                `<div class="cpre-l" style="margin-top:6px"><small>tocá el talle/color que lleva · otra vez = no cambia · números = stock real de Ecom</small></div>` +
-                `<div class="st-wrap"><table class="st"><tr><th></th>${g.talles.map(t => `<th>${esc(t)}</th>`).join('')}</tr>` +
-                cs.map(c => `<tr><th>${esc(c)}</th>` + g.talles.map(t => {
-                    const e = g.celda(c, t); if (!e) return `<td class="nada">·</td>`;
-                    const v = ECOM_VIVO.get(e.sku), num = v ? v[1] : (e.stock != null ? Number(e.stock) : null);
-                    return `<td class="${clase(num)} ${v ? 'vivo' : 'nube'} ${e.sku === d.sku ? 'compro' : ''} ${e.sku === sel ? 'elegido' : ''}" data-lleva="${esc(e.sku)}">${num == null ? '?' : num}</td>`;
-                }).join('') + `</tr>`).join('') + `</table></div></details>`) +
+                `<label class="cpre-chk"><input type="checkbox" data-ticket ${S.ticket ? 'checked' : ''}> 🎫 Imprimir ticket en la oficina <small>(${impresa ? 'para abrir el paquete y cambiar' : 'opcional: todavía no está impresa'})</small></label>`) +
             `</div>`;
     };
     const vivo = async () => {          // stock real de Ecom de la grilla, de a 6
@@ -6703,13 +6817,13 @@ async function abrirCambioPre_(args) {
             if (!o.isConnected) { CAMBIO_PEND.set(kPend, o); toast('⚠️ El cambio NO terminó: ' + (err.message || err) + ' · tocá 🔁 para reintentar'); }
         }
     };
-    o.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('.cpre-tabla')) S.verTabla = e.target.open; }, true);
     o.onclick = async e => {
         const t = e.target;
         if (t.closest('[data-x]') || t === o) return cerrar();
         if (S.corriendo) return;
+        if (t.closest('[data-todos]')) { S.todos = !/menos/.test(t.closest('[data-todos]').textContent); return pintar(); }
         const yaMovio = () => { if ((S.ecomOk.size || S.dudas.size) && !S.hecho && !S.mitad) { toast('Ya se movió parte del stock en Ecom: tocá Reintentar (no cambies la elección)'); return true; } };
-        const k = t.closest('[data-k]'); if (k) { if (yaMovio()) return; S.k = +k.dataset.k; if (!S.ll[S.k]) S.verTabla = true; pintar(); vivo(); return; }
+        const k = t.closest('[data-k]'); if (k) { if (yaMovio()) return; S.k = +k.dataset.k; pintar(); vivo(); return; }
         const ll = t.closest('[data-lleva]');
         if (ll) { if (yaMovio()) return; const s = ll.dataset.lleva; S.ll[S.k] = (s === deja().sku || s === S.ll[S.k]) ? '' : s; return pintar(); }
         if (t.matches('[data-ecom]')) { S.ecom = t.checked; return pintar(); }
@@ -6922,7 +7036,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-22z94';
+const APP_VER = '2026-12-22z95';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
