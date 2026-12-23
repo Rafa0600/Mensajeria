@@ -759,12 +759,23 @@
         .preg-stock .ps-no { font-size: 12.5px; color: var(--orange); margin: 2px 0 6px; }
         .preg-stock small { color: var(--muted); font-size: 11px; }
         /* z47: lo que pregunta, como tabla color × talle */
-        .preg-stock .st-wrap { display: flex; justify-content: center; }
+        .preg-stock .st-wrap { display: block; }
+        .preg-stock table.st { margin: 0 auto; }
         .preg-stock table.st { font-size: 15px; border-spacing: 4px; }
         .preg-stock table.st th { font-size: 14px; color: var(--text); font-weight: 600; padding: 2px 8px 2px 2px; }
         .preg-stock table.st thead th { text-align: center; color: var(--muted-2); font-size: 13px; font-weight: 800; padding: 0 0 2px; }
         .preg-stock table.st td { min-width: 52px; height: 36px; font-size: 16px; border-radius: 9px; }
         .preg-stock table.st td.nube { opacity: .6; }
+        .preg-stock table.st th:first-child { position: sticky; left: 0; background: var(--surface-2); z-index: 1; }
+        .preg-stock table.st td.cero.fila { font-size: 13px; }
+        /* z94: en el celu entra completa (color + hasta 6 talles) sin deslizar */
+        @media (max-width: 600px) {
+            .preg-stock { padding: 8px 6px; }
+            .preg-stock table.st.muchos { width: 100%; border-spacing: 3px; }
+            .preg-stock table.st.muchos th:first-child { white-space: normal; width: 78px; min-width: 70px; font-size: 13px; line-height: 1.15; padding-right: 4px; }
+            .preg-stock table.st.muchos td { min-width: 34px; height: 34px; font-size: 14px; letter-spacing: -.5px; padding: 0; }
+            .preg-stock table.st.muchos td.cero.fila { letter-spacing: 0; }
+        }
         .preg-stock .ps-pie { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
         /* z74: 🚚 Van a ingresar (cortes en el taller) */
         .cam { margin: 6px 0 4px; background: color-mix(in srgb, var(--blue) 8%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--blue) 45%, transparent); border-radius: 12px; padding: 8px 10px; font-size: 13.5px; line-height: 1.4; }
@@ -3018,7 +3029,8 @@ function pidePor(q) {                 // "Negro · talle XL" (lo que nombra la p
     try {
         if (!CAT || !q || !q.item) return '';
         const lp = loPreguntado(q, artsDePub(q.item));
-        return lp ? [...lp.cols, ...lp.tls.map(t => 'talle ' + t)].slice(0, 4).join(' · ') : '';
+        const l = lp ? [...lp.cols, ...lp.tls.map(t => 'talle ' + t)] : [];
+        return l.length > 7 ? l.slice(0, 6).join(' · ') + ` y ${l.length - 6} más` : l.join(' · ');       // z94: antes cortaba en 4 sin avisar
     } catch (e) { return ''; }
 }
 function tituloPregHTML(it, q) {
@@ -4110,7 +4122,9 @@ function loPreguntado(q, arts) {
     const colores = [...new Set(celdas.map(e => e.color))].sort((a, b) => b.length - a.length);
     const talles = [...new Set(celdas.map(e => String(e.talle)))];
     const cols = [];
+    const orig = txt;
     colores.forEach(c => { const k = norm(c); if (k.trim() && txt.includes(k)) { cols.push(c); txt = txt.split(k).join(' '); } });
+    cols.sort((a, b) => orig.indexOf(norm(a)) - orig.indexOf(norm(b)));      // z94: en el orden en que los nombró
     const tls = talles.filter(t => t && txt.includes(norm(t)));
     // palabras que parecen un color pero no coinciden con ninguno ("rosa pétalo" → hay Rosa Claro, Rosa Viejo…)
     const parecidos = [];
@@ -4132,8 +4146,8 @@ function pintarLoPreguntado(q, arts) {
     const tabla = filas => {          // filas: [[color, [celdas]]]  (celdas vacías = no hay ese talle → 0)
         if (!filas.length) return '';
         const ts = ordenT.filter(t => lp.tls.includes(t) || filas.some(([, es]) => es.some(e => String(e.talle) === t)));
-        return `<div class="st-wrap"><table class="st"><thead><tr><th></th>${ts.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead>` +
-            filas.map(([c, es]) => `<tr><th>${esc(c)}</th>${!es.length && !lp.tls.length ? `<td class="cero" colspan="${Math.max(1, ts.length)}">sin stock</td>` : ts.map(t => {
+        return `<div class="st-wrap"><table class="st ${ts.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${ts.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead>` +
+            filas.map(([c, es]) => `<tr><th>${esc(c)}</th>${!es.length && !lp.tls.length ? `<td class="cero fila" colspan="${Math.max(1, ts.length)}">sin stock</td>` : ts.map(t => {
                 const e = es.find(x => String(x.talle) === t);
                 if (!e) return lp.tls.includes(t) ? `<td class="cero">0</td>` : `<td class="nada">·</td>`;
                 const n = num(e); if (!vivo(e)) hayNube = true;
@@ -6908,7 +6922,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-22z93';
+const APP_VER = '2026-12-22z94';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
