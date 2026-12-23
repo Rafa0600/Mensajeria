@@ -47,6 +47,26 @@
         .ic-btn i.cq-n { background: #ff9100; }
         .qf-x { flex: none; width: 38px; height: 38px; border-radius: 10px; border: none; background: var(--surface-2); color: var(--muted-2); font-size: 15px; }
         html #ajSon { z-index: 410; }
+        /* z96: 🎓 Entrenar */
+        .ent-n { margin-left: auto; padding-right: 10px; color: var(--muted-2); font-size: 14px; }
+        .ent-barra { height: 4px; border-radius: 2px; background: var(--surface-2); margin: 12px 2px 0; overflow: hidden; } .ent-barra i { display: block; height: 100%; background: var(--yellow); border-radius: 2px; transition: width .3s; }
+        .ent-meta { display: flex; gap: 8px; align-items: center; margin: 18px 4px 6px; color: var(--muted-2); font-size: 13px; }
+        .ent-p { font-size: 19px; line-height: 1.35; font-weight: 700; margin: 0 4px 12px; letter-spacing: -.2px; }
+        .ent-ej { margin: 0 4px 16px; padding-left: 10px; border-left: 3px solid var(--border-bright); color: var(--muted-2); font-size: 14px; line-height: 1.4; } .ent-ej div + div { margin-top: 4px; }
+        .ent-op { display: flex; align-items: stretch; background: var(--surface); border: 1px solid var(--border-bright); border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
+        .ent-op button { border: none; background: none; color: var(--text); font: inherit; }
+        .ent-op [data-entop] { flex: 1; text-align: left; padding: 14px; font-size: 15.5px; line-height: 1.35; min-height: 52px; } .ent-op [data-entop]:active { background: var(--surface-2); }
+        .ent-op [data-ented] { flex: none; width: 50px; border-left: 1px solid var(--border); font-size: 16px; }
+        .ent-otra { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
+        .ent-otra textarea { flex: 1; min-height: 52px; max-height: 200px; resize: none; padding: 14px; border-radius: 14px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; line-height: 1.35; }
+        .ent-otra textarea:focus { outline: none; border-color: var(--yellow); }
+        .ent-otra button { flex: none; height: 52px; padding: 0 18px; border-radius: 14px; border: none; background: var(--yellow); color: #000; font: inherit; font-weight: 800; } .ent-otra button:disabled { opacity: .35; }
+        .ent-pie { display: flex; justify-content: space-between; margin-top: 10px; } .ent-pie button { height: 44px; padding: 0 12px; border: none; background: none; color: var(--muted-2); font: inherit; font-size: 15px; } .ent-pie button:disabled { visibility: hidden; }
+        .ent-fin { text-align: center; padding: 36px 16px 20px; line-height: 1.5; color: var(--muted-2); } .ent-fin big { display: block; font-size: 40px; margin-bottom: 8px; } .ent-fin b { color: var(--text); font-size: 18px; }
+        .ent-mas { display: block; margin: 16px auto 0; height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font: inherit; font-weight: 700; } .ent-mas:disabled { opacity: .6; }
+        .ent-it { padding: 12px 14px; border-top: 1px solid var(--border); font-size: 14.5px; line-height: 1.4; } .ent-it:first-child { border-top: none; }
+        .ent-it small { display: block; color: var(--muted-2); font-size: 13px; } .ent-it .rs { margin: 3px 0; } .ent-it .en { color: var(--muted-2); font-size: 13.5px; }
+        .ent-it button { margin-top: 6px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-bright); background: none; color: var(--text); font: inherit; font-size: 13.5px; }
         .aj-flecha { flex: none; color: var(--muted); font-size: 22px; line-height: 1; margin-right: 2px; }
         .aj-vol { display: flex; gap: 6px; }
         .aj-vol button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 64px; padding: 8px 2px 8px;
@@ -63,7 +83,7 @@
         .hoja .fil-g .chipf { height: 34px; padding: 0 12px; font-size: 13.5px; }
         .fil-hd-l { margin-left: auto; height: 32px; padding: 0 12px; border-radius: 16px; border: none; background: none; color: var(--yellow); font: inherit; font-weight: 700; font-size: 14px; }
         .fil-hd-l:disabled { color: var(--muted); }
-        #ajustes, #ajSon { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; animation: ajEntra .26s cubic-bezier(.16,1,.3,1); }
+        #ajustes, #ajSon, #entrenar { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: flex; flex-direction: column; animation: ajEntra .26s cubic-bezier(.16,1,.3,1); }
         @keyframes ajEntra { from { transform: translateX(36px); opacity: 0; } }
         .aj-hd { display: flex; align-items: center; gap: 4px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; border-bottom: 1px solid var(--border); }
         .aj-hd b { font-size: 20px; font-weight: 800; letter-spacing: -.4px; }
@@ -2855,13 +2875,115 @@ async function escanear() {
         await sleep(det ? 150 : 220);
     }
 }
+// ══ z96: 🎓 ENTRENAR — la PC leyó las preguntas y charlas viejas y pregunta lo que no tiene claro (RESPUESTAS IA\entrenar.py).
+// De a una, con 3 respuestas posibles: tocar una = guardada y sigue la próxima. La PC arma la regla y la usan todos.
+let ENT = null, ENT_T = null, ENT_I = null, ENT_VIAJE = 0;       // ENT_I = id de la que está en pantalla
+const entPend = () => (ENT ? ENT.filas : []).filter(f => f.estado === 'pendiente');
+const entTxt = () => { if (!ENT) return 'La IA te pregunta y vos le enseñás'; const n = entPend().length;
+    return n ? `${n} ${n === 1 ? 'pregunta' : 'preguntas'} para contestar` : 'La IA te pregunta y vos le enseñás'; };
+async function entPost(body) {
+    ENT_VIAJE++;
+    try {
+        const r = await fetchT(`${HIST_URL}/api/entrenar`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clave': claveStock() }, body: JSON.stringify(body) }, 15000);
+        const j = await r.json(); if (!j.ok) throw new Error(j.error || 'no se guardó'); return j;
+    } finally { ENT_VIAJE--; }
+}
+async function leerEnt() {
+    if (!claveStock() || ENT_VIAJE) return ENT;                  // con algo viajando no se pisa lo que ya se ve
+    try {
+        const d = await fetchT(`${HIST_URL}/api/entrenar`, { cache: 'no-store', headers: { 'X-Clave': claveStock() } }, 12000).then(r => r.json());
+        if (d.ok && !ENT_VIAJE) ENT = d;
+    } catch (e) {}
+    return ENT;
+}
+function abrirEntrenar() {
+    if ($('entrenar')) return;
+    const o = document.createElement('div'); o.id = 'entrenar';
+    o.innerHTML = `<div class="aj-hd"><button class="ic-btn" data-atras aria-label="Atrás"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><b>Entrenar</b><span class="ent-n"></span></div>` +
+        `<div class="aj-body"><div id="entCard"><div class="cargando">Cargando…</div></div><div id="entHechas"></div></div>`;
+    const atras = [];                                            // para "‹ Anterior"
+    const buscar = (f, id) => (ENT ? ENT.filas : []).find(x => x.id === (id || f));
+    const tarjeta = forzar => {
+        const c = o.querySelector('#entCard'); if (!ENT) { c.innerHTML = '<div class="vacio">No se pudieron leer las preguntas. Revisá la conexión.</div>'; return; }
+        const P = entPend(), tot = ENT.filas.filter(f => f.estado !== 'salteada').length, hechas = tot - P.length;
+        o.querySelector('.ent-n').textContent = P.length ? `Faltan ${P.length}` : '';
+        let f = buscar(ENT_I); if (!f || !/pendiente|deshacer/.test(f.estado)) f = P[0];   // deshacer: la estás cambiando, la PC ya olvida la anterior
+        const est = (ENT.meta || {}).estado, ult = (ENT.meta || {}).ultima, ped = (ENT.meta || {}).pedido;
+        const busca = !!((est && est.texto && Date.now() - est.t < 20 * 6e4) || (ped && ped.t > Math.max(ult ? ult.t : 0, est && est.error ? est.t : 0) && Date.now() - ped.t < 30 * 6e4));
+        const firma = f ? f.id : 'fin|' + busca + '|' + JSON.stringify(est || '') + (ult ? ult.t : '');
+        if (!forzar && c.dataset.f === firma) return;            // la misma: no se toca (podés estar escribiendo)
+        c.dataset.f = firma; ENT_I = f ? f.id : null;
+        if (!f) {
+            const n = ENT.filas.filter(x => /contestada|aprendida/.test(x.estado)).length;
+            c.innerHTML = `<div class="ent-fin"><big>${busca ? '🔎' : n ? '✅' : '🎓'}</big>` +
+                (busca ? `<b>Buscando preguntas para hacerte</b><br>${esc((est && est.texto) || 'Empieza en un minuto')}. Tarda unos minutos: podés salir, sigue solo.`
+                    : (n ? `<b>Contestaste todas</b><br>` : `<b>Todavía no hay preguntas</b><br>`) +
+                      (est && est.error ? `La última búsqueda falló: ${esc(est.error)}` : ult ? `Leí ${ult.preguntas.toLocaleString('es-AR')} preguntas y ${ult.charlas.toLocaleString('es-AR')} charlas.` + (ult.nuevas ? '' : ' No encontré nada nuevo para preguntarte.') : 'La IA lee tus mensajes y preguntas viejas y te pregunta lo que no tiene claro.')) +
+                `<button class="ent-mas" data-entmas ${busca ? 'disabled' : ''}>${busca ? '⏳ Buscando…' : '🔎 Buscar más preguntas'}</button></div>`;
+            return;
+        }
+        c.innerHTML = `<div class="ent-barra"><i style="width:${tot ? Math.round(hechas / tot * 100) : 0}%"></i></div>` +
+            `<div class="ent-meta"><span>${f.tipo === 'pregunta' ? '❓ Preguntas' : '💬 Mensajes'}</span>${f.veces > 1 ? `<span>· pasó unas ${f.veces} veces</span>` : ''}</div>` +
+            `<div class="ent-p">${esc(f.pregunta)}</div>` +
+            (f.ejemplos.length ? `<div class="ent-ej">${f.ejemplos.map(x => `<div>“${esc(x)}”</div>`).join('')}</div>` : '') +
+            f.opciones.map((x, i) => `<div class="ent-op"><button data-entop="${i}">${esc(x)}</button><button data-ented="${i}" aria-label="Editar esta respuesta">✏️</button></div>`).join('') +
+            `<div class="ent-otra"><textarea rows="1" placeholder="Otra respuesta, con tus palabras"></textarea><button data-entgu disabled>Guardar</button></div>` +
+            `<div class="ent-pie"><button data-entant ${atras.length ? '' : 'disabled'}>‹ Anterior</button><button data-entsal>Saltar ›</button></div>`;
+        const tx = c.querySelector('textarea');
+        if (f.respuesta) { tx.value = f.respuesta; }
+        const alto = () => { tx.style.height = 'auto'; tx.style.height = Math.min(200, tx.scrollHeight + 2) + 'px'; c.querySelector('[data-entgu]').disabled = !tx.value.trim(); };
+        tx.oninput = alto; alto();
+    };
+    const lista = () => {
+        const l = (ENT ? ENT.filas : []).filter(f => /contestada|aprendida|error|deshacer/.test(f.estado) && f.id !== ENT_I).sort((a, b) => b.t - a.t);
+        const sal = (ENT ? ENT.filas : []).filter(f => f.estado === 'salteada');
+        o.querySelector('#entHechas').innerHTML = (l.length ? `<div class="aj-sec">Lo que me enseñaste acá <span>· ${l.length}</span></div><div class="aj-card">` + l.map(f => `<div class="ent-it"><small>${esc(f.tema)}</small><div class="rs"><b>${esc(f.respuesta)}</b></div>` +
+                `<div class="en">${f.estado === 'aprendida' ? '✅ ' + esc(f.entendi || 'Aprendido') : f.estado === 'error' ? '⚠️ ' + esc(f.entendi) : f.estado === 'deshacer' ? '↩ Olvidando…' : '⏳ La estoy aprendiendo…'}</div>` +
+                (f.estado === 'deshacer' ? '' : `<button data-entvol="${esc(f.id)}">Cambiar respuesta</button>`) + `</div>`).join('') + `</div>` : '') +
+            (sal.length ? `<button class="ent-mas" data-entsalt>${sal.length > 1 ? `Ver las ${sal.length} que saltaste` : 'Ver la que saltaste'}</button>` : '');
+    };
+    const todo = f => { tarjeta(f); lista(); };
+    const seguir = () => {                                       // mientras aprende o busca, se va actualizando
+        clearTimeout(ENT_T); if (!$('entrenar')) return;
+        const m = (ENT || {}).meta || {}, mov = (ENT ? ENT.filas : []).some(f => /contestada|deshacer/.test(f.estado)) || (!entPend().length && ((m.estado && m.estado.texto) || m.pedido));
+        ENT_T = setTimeout(async () => { await leerEnt(); if ($('entrenar')) { todo(); seguir(); } }, mov ? 6000 : 45000);
+    };
+    // se ve al toque; si no se pudo guardar, vuelve a como estaba
+    const cambiar = async (f, nuevo, body) => {
+        const antes = { ...f }; Object.assign(f, nuevo, { t: Date.now() }); todo(true); o.querySelector('.aj-body').scrollTop = 0; seguir();
+        try { await entPost(body); } catch (e) { Object.assign(f, antes); todo(true); toast('No se pudo guardar: ' + (e.message || e)); }
+    };
+    const responder = v => { const f = buscar(ENT_I); v = String(v || '').trim(); if (!f || !v) return; atras.push(f.id); ENT_I = null; cambiar(f, { estado: 'contestada', respuesta: v }, { accion: 'responder', id: f.id, respuesta: v }); };
+    o.onclick = async e => {
+        const q = s => e.target.closest(s), f = buscar(ENT_I); let b;
+        if (q('[data-atras]')) return history.back();
+        if ((b = q('[data-entop]')) && f) return responder(f.opciones[+b.dataset.entop]);
+        if ((b = q('[data-ented]')) && f) { const tx = o.querySelector('textarea'); tx.value = f.opciones[+b.dataset.ented]; tx.oninput(); tx.focus(); tx.setSelectionRange(tx.value.length, tx.value.length); return; }
+        if (q('[data-entgu]')) return responder(o.querySelector('textarea').value);
+        if (q('[data-entsal]') && f) { atras.push(f.id); ENT_I = null; return cambiar(f, { estado: 'salteada' }, { accion: 'saltar', id: f.id }); }
+        const volver = id => { const x = buscar(id); if (!x) return; ENT_I = id; cambiar(x, { estado: 'pendiente' }, { accion: 'volver', id }); };
+        if (q('[data-entant]')) return volver(atras.pop());
+        if (b = q('[data-entvol]')) return volver(b.dataset.entvol);
+        if (q('[data-entsalt]')) { const S = ENT.filas.filter(x => x.estado === 'salteada'); for (const x of S) x.estado = 'pendiente'; ENT_I = null; todo(true); o.querySelector('.aj-body').scrollTop = 0; Promise.all(S.map(x => entPost({ accion: 'volver', id: x.id }))).catch(() => toast('Alguna no se guardó')); return; }
+        if (q('[data-entmas]')) {
+            ENT.meta = { ...ENT.meta, pedido: { t: Date.now() }, estado: null }; todo(true); seguir();
+            try { await entPost({ accion: 'buscar' }); } catch (er) { ENT.meta.pedido = null; todo(true); toast('No se pudo pedir: ' + (er.message || er)); }
+        }
+    };
+    document.body.appendChild(o);
+    history.pushState({ entrenar: true }, '');
+    if (ENT) todo(true);
+    leerEnt().then(() => { if ($('entrenar')) { todo(); seguir(); } });
+}
 function menuMas(btn) {
     if (document.querySelector('.menu-mas')) return document.querySelector('.menu-mas').remove();
     const m = document.createElement('div'); m.className = 'menu-mas';
     const ncq = $('nCq').textContent;
+    leerEnt().then(() => { const s = m.querySelector('[data-mm="ent"] small'); if (s) s.textContent = entTxt(); });
     m.innerHTML = `<button data-mm="esc">📷 Escanear etiqueta o venta</button>` +
         `<div class="mm-sep"></div>` +
         `<button data-mm="aj">⚙️ Ajustes<small>Avisos, sonidos, no molestar, modo nocturno</small></button>` +
+        `<button data-mm="ent">🎓 Entrenar<small>${entTxt()}</small></button>` +
         `<button data-mm="cq">🛠 Instrucciones para la IA<small>${ncq ? ncq + ' en curso' : 'Las reglas que le enseñaste'}</small></button>` +
         `<button data-mm="tuto">❔ Tutorial</button>`;
     const r = btn.getBoundingClientRect();
@@ -2869,7 +2991,7 @@ function menuMas(btn) {
     document.body.appendChild(m);
     const fuera = e => { if (!m.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { m.remove(); document.removeEventListener('pointerdown', fuera, true); } };
     document.addEventListener('pointerdown', fuera, true);
-    m.onclick = e => { const b = e.target.closest('[data-mm]'); if (!b) return; m.remove(); document.removeEventListener('pointerdown', fuera, true); const k = b.dataset.mm; if (k === 'esc') escanear(); else if (k === 'aj') abrirAjustes(); else if (k === 'cq') verCq(); else if (k === 'tuto') verTutorial(true); };
+    m.onclick = e => { const b = e.target.closest('[data-mm]'); if (!b) return; m.remove(); document.removeEventListener('pointerdown', fuera, true); const k = b.dataset.mm; if (k === 'esc') escanear(); else if (k === 'aj') abrirAjustes(); else if (k === 'ent') abrirEntrenar(); else if (k === 'cq') verCq(); else if (k === 'tuto') verTutorial(true); };
 }
 // la pistola lectora de la PC con la lista abierta (sin estar escribiendo en ningún lado): escanear = abrir esa venta
 {
@@ -6946,6 +7068,7 @@ new MutationObserver(() => { const s = $('sub'); if (s.classList.contains('open'
     .observe($('sub'), { attributes: true, attributeFilter: ['class'] });
 window.addEventListener('popstate', () => {
     if ($('ajSon')) { $('ajSon').remove(); try { if (SON_AUDIO) SON_AUDIO.pause(); } catch (e) {} if ($('ajustes') && AJ_REDIBUJAR) AJ_REDIBUJAR(); return; }   // z64
+    if ($('entrenar')) { $('entrenar').remove(); clearTimeout(ENT_T); return; }      // z96
     if ($('ajustes')) { $('ajustes').remove(); try { if (SON_AUDIO) SON_AUDIO.pause(); } catch (e) {} return; }      // z63
     // z52: con un cartel encima (cambio, confirmar, foto grande…), "atrás" cierra el cartel y la charla queda
     const fg = document.querySelector('.fg'), cf = [...document.querySelectorAll('.conf')].pop();
@@ -7036,7 +7159,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-22z95';
+const APP_VER = '2026-12-22z96';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
