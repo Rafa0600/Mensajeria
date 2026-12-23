@@ -3363,9 +3363,7 @@ async function pintarCambioPreg(q, d) {
     if (!msgs.length) msgs.push({ from: { user_id: 'c' }, text: q.texto || '' });
     if (!esCharlaCambio(msgs, 'v') && !msgs.some(m => RE_DEVOLVER.test(m.text))) return;
     const e = c.envio, flex = e.logistic_type === 'self_service', antes = !['delivered', 'shipped', 'not_delivered', 'cancelled'].includes(e.status);
-    const dias = (e.status_history || {}).date_delivered ? Math.floor((Date.now() - new Date(e.status_history.date_delivered)) / 864e5) : 0;
     const que = antes ? 'Todavía no salió: que te escriba por la mensajería y lo cambiás antes de despachar'
-        : dias > 30 ? `Le llegó hace más de 30 días: que te escriba por la mensajería y lo ves`
         : flex ? 'Cambio por mensajería gratis: que te escriba por la mensajería de la compra' : 'Sin mensajería gratis: lo devuelve por Mercado Libre desde su compra';
     box.innerHTML = `<div class="camb-h ${flex || antes ? 'si' : 'no'}"><div>🔁 <b>Su compra</b> · ${esc(haceDias(c.fecha))}${chipsCompra(c)}</div><div class="camb-q">${esc(que)}</div></div><div id="pideBox"></div>`;
     box.onclick = ev => { if (ev.target.closest('[data-pidemas]')) { const b = $('pideBox'); if (b) { b._mas = true; verMasPide(b); } } };
@@ -7275,7 +7273,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z99';
+const APP_VER = '2026-12-23z100';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
