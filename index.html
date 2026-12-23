@@ -1016,7 +1016,7 @@ const ECOMM_PROXY = 'https://ecomm-token-proxy.rafaelassir.workers.dev';
 const HIST_URL = 'https://mikra-historial.rafaelassir.workers.dev';
 const CF_STOCK_URL = 'https://mikra-stock-cache.rafaelassir.workers.dev';
 const TOKEN_LS_KEY = 'ml_token_cache_v1';          // el mismo del Resumen y Cambios
-const TOKEN_TTL_MS = 5.5 * 3600 * 1000;
+const TOKEN_TTL_MS = 40 * 60 * 1000;      // z93: antes 5,5 h: el proxy puede dar uno con pocos minutos de vida → al volver, todo daba 401 y se pedía dos veces
 const CAT_KEYS = { sku: 'resumen_sku_catalog_v2', packs: 'resumen_packmap_v1', img: 'resumen_imgmap_v1' };
 const CAT_TTL = 12 * 3600 * 1000;
 const RECIENTES_LS = 'mensajes_recientes_v1';
@@ -1082,14 +1082,19 @@ const tokens = {
     set(p, token, userId) { try { const a = JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'); a[p] = { token, userId, expiresAt: Date.now() + TOKEN_TTL_MS }; localStorage.setItem(TOKEN_LS_KEY, JSON.stringify(a)); } catch (e) {} },
     del(p) { try { const a = JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'); delete a[p]; localStorage.setItem(TOKEN_LS_KEY, JSON.stringify(a)); } catch (e) {} },
 };
+const _tkP = {};             // z93: un solo pedido de token por cuenta a la vez (al volver salían 10 juntos)
 async function getToken(cta) {
     const c = tokens.get(cta.proxy);
     if (c) return { access_token: c.token, user_id: c.userId };
-    const r = await fetchT(`${cta.proxy}/get-token`);
-    const d = r.ok ? await r.json() : null;
-    if (!d || !d.access_token) throw new Error('Sin permiso de ' + cta.nombre);
-    tokens.set(cta.proxy, d.access_token, d.user_id);
-    return d;
+    if (!_tkP[cta.proxy]) _tkP[cta.proxy] = (async () => {
+        let r;
+        try { r = await fetchT(`${cta.proxy}/get-token`, {}, 8000); } catch (e) { r = await fetchT(`${cta.proxy}/get-token`); }
+        const d = r.ok ? await r.json() : null;
+        if (!d || !d.access_token) throw new Error('Sin permiso de ' + cta.nombre);
+        tokens.set(cta.proxy, d.access_token, d.user_id);
+        return d;
+    })().finally(() => { delete _tkP[cta.proxy]; });
+    return _tkP[cta.proxy];
 }
 async function mlGet(cta, path) {      // 404/403 → null
     for (let i = 0; i < 3; i++) {
@@ -1097,10 +1102,10 @@ async function mlGet(cta, path) {      // 404/403 → null
         let r;
         try {
             r = await fetchT(`${cta.proxy}${path}${path.includes('?') ? '&' : '?'}_ts=${Date.now()}`,
-                { cache: 'no-store', headers: { Authorization: `Bearer ${access_token}` } });
+                { cache: 'no-store', headers: { Authorization: `Bearer ${access_token}` } }, i ? 15000 : 7000);   // z93: conexión dormida → se reintenta a los 7 s, no a los 15
         } catch (e) { if (i < 2) continue; throw e; }
         if (r.ok) return r.json();
-        if (r.status === 401 && i === 0) { tokens.del(cta.proxy); continue; }   // token vencido antes de tiempo
+        if (r.status === 401 && i === 0) { if ((tokens.get(cta.proxy) || {}).token === access_token) tokens.del(cta.proxy); continue; }   // token vencido antes de tiempo
         if (r.status === 429 || r.status >= 500) { await sleep(700 * (i + 1)); continue; }
         if (r.status >= 400 && r.status < 500) return null;
     }
@@ -2508,6 +2513,25 @@ function tarjeta(c, sinleer, star) {
         `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
         `<div class="cv-chips">${tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : ''}${zona ? `<span class="zona">📍 ${esc(zona)}</span>` : ''}${chips}</div></div>`;
 }
+// z93: la lista NO se redibuja si no cambió nada, ni mientras tenés el dedo / mouse apretado encima (si se redibujaba
+// entre que apretabas y soltabas, el toque se perdía: "toco una pregunta y se cuelga"). Se dibuja al soltar.
+let TOCANDO = 0, PINTAR_PEND = false, ULT_TOQUE = Date.now();
+function ponerLista(html) {
+    const m = $('main');
+    if (m._h === html && m._f && m.firstElementChild === m._f) return true;
+    if (TOCANDO && Date.now() - TOCANDO < 1500) { PINTAR_PEND = true; setTimeout(soltarLista, 1600); return false; }
+    m.innerHTML = html; m._h = html; m._f = m.firstElementChild;
+    return true;
+}
+function soltarLista() {
+    if (TOCANDO && Date.now() - TOCANDO < 1500) return;
+    TOCANDO = 0;
+    if (PINTAR_PEND) { PINTAR_PEND = false; pintar(); }
+}
+$('main').addEventListener('pointerdown', () => { TOCANDO = Date.now(); }, { capture: true, passive: true });
+['pointerup', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => { if (TOCANDO) setTimeout(() => { TOCANDO = 0; soltarLista(); }, 80); }, { capture: true, passive: true }));
+document.addEventListener('click', () => { TOCANDO = 0; }, true);
+['pointerdown', 'keydown', 'wheel'].forEach(ev => document.addEventListener(ev, () => { ULT_TOQUE = Date.now(); }, { capture: true, passive: true }));
 function pintar() {
     const m = $('main');
     if (FIL.resp === 'falta' && TAB === 'sinleer') {         // "Falta responder" va siempre con Recientes
@@ -2563,8 +2587,7 @@ function pintar() {
     else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
         html += `<button class="btn2" data-verarch style="width:100%;height:42px;margin:6px 0 14px">${VER_ARCH ? '← Volver a Recientes' : `🗄 Archivadas (${arch.length})`}</button>`;
-    m.innerHTML = html;
-    trasPintar();
+    if (ponerLista(html)) trasPintar();
 }
 async function todoLeido() {
     // z52: SOLO las que se ven en la lista (filtros, búsqueda, ⭐ y reclamos ocultos quedan como estaban)
@@ -3105,8 +3128,7 @@ function pintarPreguntas() {
         (iaCache.get('preg|' + q.id) ? `<span class="ia-lista">✨ lista</span>` : '') + `</div></div>`).join('');
     if (viejas.length) html += `<button class="btn2" data-viejas style="width:100%;height:40px;margin:6px 0 14px">${VER_VIEJAS
         ? 'Ocultar las viejas' : `Ver las viejas (${viejas.length}, de hace más de ${PREG_DIAS} días)`}</button>`;
-    $('main').innerHTML = html;
-    trasPintar();
+    if (ponerLista(html)) trasPintar();
 }
 // Lo que hay de la publicación, por color: "Negro: S M ~~L~~ XL"
 function tablaVariantes(it) {
@@ -4320,19 +4342,21 @@ function relPreg(it, texto) {
 // Relojito mientras piensa: segundos + barrita (llega al 95 % a los ~35 s)
 // ⏱ Cuánto tarda de verdad: promedio de las últimas 12 medidas en este celu (arranca en 6 s)
 const IA_T_LS = 'mensajes_ia_tiempos';
-function iaEstimado() {
+function iaEstimado(corta) {
+    if (corta) { try { const a = JSON.parse(localStorage.getItem(IA_T_LS + '_r') || '[]'); return a.length ? Math.min(30, Math.max(1.5, a.reduce((x, y) => x + y, 0) / a.length)) : 3; } catch (e) { return 3; } }
     try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); if (a.length) return Math.min(45, Math.max(3, a.reduce((x, y) => x + y, 0) / a.length)); } catch (e) {}
     return 6;
 }
-function iaMedido(seg) {
+function iaMedido(seg, corta) {
     if (!(seg > 1 && seg < 120)) return;
-    try { const a = JSON.parse(localStorage.getItem(IA_T_LS) || '[]'); a.push(Math.round(seg * 10) / 10); localStorage.setItem(IA_T_LS, JSON.stringify(a.slice(-12))); } catch (e) {}
+    const LS = IA_T_LS + (corta ? '_r' : '');
+    try { const a = JSON.parse(localStorage.getItem(LS) || '[]'); a.push(Math.round(seg * 10) / 10); localStorage.setItem(LS, JSON.stringify(a.slice(-12))); } catch (e) {}
 }
 const PASOS_IA_T = [['👀', 'Leyendo la charla'], ['📦', 'Chequeando el stock'], ['🧠', 'Pensando qué decirle'], ['✍️', 'Escribiendo'], ['✨', 'Dándole el toque final']];
-function relojIA(out, t0) {
-    const est = iaEstimado();
-    const PASOS_IA = IA_CON_STOCK ? PASOS_IA_T : PASOS_IA_T.filter(x => x[0] !== '📦');
-    out.innerHTML = `<div class="ia-esp"><div class="orbe"><span class="emo">👀</span></div><div class="tx"><span class="paso">Leyendo la charla</span><span class="pts"><i></i><i></i><i></i></span>` +
+function relojIA(out, t0, corta) {
+    const est = iaEstimado(corta);
+    const PASOS_IA = corta ? [['✍️', 'Redactando lo tuyo'], ['✨', 'Dándole el toque final']] : IA_CON_STOCK ? PASOS_IA_T : PASOS_IA_T.filter(x => x[0] !== '📦');
+    out.innerHTML = `<div class="ia-esp"><div class="orbe"><span class="emo">${PASOS_IA[0][0]}</span></div><div class="tx"><span class="paso">${PASOS_IA[0][1]}</span><span class="pts"><i></i><i></i><i></i></span>` +
         `<div class="barra"><i></i></div><small><span class="seg">0 s</span> · <span class="falta">unos ${Math.round(est)} s</span></small></div></div>`;
     ponerMarcarResp(out);            // z41: ✓ Marcar como respondida ya, sin esperar a que termine
     const caja = out.querySelector('.ia-esp'), seg = out.querySelector('.seg'), bar = out.querySelector('.barra i'), paso = out.querySelector('.paso'),
@@ -4767,7 +4791,19 @@ async function subirAdjuntos(cuenta, fotos) {
     }
     return ids;
 }
-document.addEventListener('input', e => { if (e.target.id === 'msgTxt') refrescarAcc(); });
+document.addEventListener('input', e => {
+    if (e.target.id !== 'msgTxt') return;
+    refrescarAcc();
+    // z93: apenas empezás a escribir se va juntando la charla + el stock → al tocar ✍️ ya está y solo queda redactar
+    if (IA_DATOS && IA_DATOS.txt === e.target && claveStock() && textoPropio(e.target).length >= 3) casoListo(IA_DATOS.datosFn, IA_DATOS.key).catch(() => {});
+});
+let CASO_PRE = null;          // { k, t, p } el caso ya armado de la charla abierta (sirve 3 min)
+function casoListo(datosFn, k) {
+    if (CASO_PRE && k && CASO_PRE.k === k && Date.now() - CASO_PRE.t < 180000) return CASO_PRE.p;
+    const x = { k, t: Date.now(), p: datosFn() };
+    x.p.catch(() => { if (CASO_PRE === x) CASO_PRE = null; });
+    return (CASO_PRE = x).p;
+}
 document.addEventListener('focusin', e => { if (e.target.id === 'msgTxt') refrescarAcc(); });
 document.addEventListener('focusout', e => { if (e.target.id === 'msgTxt') setTimeout(refrescarAcc, 0); });
 // los botones de arriba no le sacan el foco a la caja (no se achica mientras tocás)
@@ -5151,8 +5187,10 @@ async function correrIA(datosFn, txt, key, notaFija) {
     // por ej. ✍️ Personalizada, la vieja no pisa a la nueva)
     const k0 = key || IA_KEY_ABIERTA, yo = ++IA_RUN;
     b.disabled = true; b.classList.add('pensando');
+    // z93: lo que ya había pensado de esta charla (📋 Qué pasa / 💡 Conviene) se conserva: la respuesta rápida trae solo el texto
+    const previa = nota ? ((IA_ACT && IA_ACT.txt === txt && IA_ACT.d) || (k0 && (iaCache.get(k0) || {}).d) || null) : null;
     IA_ACT = { datosFn, txt, caso: null, d: null, pintar: () => {} };
-    if (!(j && j.lista)) { relojIA(out, j ? j.t0 : Date.now()); alFondo(); }
+    if (!(j && j.lista)) { relojIA(out, j ? j.t0 : Date.now(), !!nota); alFondo(); }
     let caso;
     const pintarRes = d => {
         if (IA_ACT && IA_ACT.txt === txt) Object.assign(IA_ACT, { caso, d, pintar: nd => { if (out.isConnected) pintarRes(nd); } });
@@ -5257,9 +5295,10 @@ async function correrIA(datosFn, txt, key, notaFija) {
         if (j) ({ d, caso } = await j.p);
         else {
             const tIA = Date.now();
-            caso = await datosFn();
+            caso = await (nota ? casoListo(datosFn, k0) : datosFn());
             d = await sugerirIA(caso, nota);
-            iaMedido((Date.now() - tIA) / 1000);
+            iaMedido((Date.now() - tIA) / 1000, !!nota);
+            if (d.rapida && previa) d = { ...previa, ...d, resumen: previa.resumen || [], recomendacion: previa.recomendacion || [], duda: null };
             if (!nota && k0) iaCache.poner(k0, d, caso);
         }
         if (out.isConnected && yo === IA_RUN) pintarRes(d);
@@ -6869,7 +6908,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-20z92';
+const APP_VER = '2026-12-22z93';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -6885,11 +6924,14 @@ async function versionNueva() {
     } catch { return false; }
 }
 let ULT_AVISO = 0;          // cuándo se tocó un aviso (en ese rato no se recarga la página por versión nueva)
-const puedeRecargar = () => !ABIERTA && !document.querySelector('.conf') && !CAMBIO_PEND.size && Date.now() - ULT_AVISO > 20000;
+const puedeRecargar = () => !ABIERTA && Date.now() - ULT_TOQUE > 15000 && !document.querySelector('.conf') && !CAMBIO_PEND.size && Date.now() - ULT_AVISO > 20000;
 document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') return;
     // primero los mensajes (antes esperaba a revisar si había versión nueva, y si había una charla abierta no traía nada)
-    cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo(); bajarArchivados();
+    cargarMensajes(Date.now() - ULT_COMPLETO > 120000); pregDeFondo();
+    // z93: el resto espera un poco (antes salía todo junto justo cuando tocabas algo) y no se recarga la página si la estás usando
+    await sleep(1500); bajarArchivados(); cargarLeidos();
+    await sleep(3000);
     if (puedeRecargar() && await versionNueva() && puedeRecargar()) location.reload();
 });
 setInterval(() => document.querySelectorAll('[data-hace]').forEach(el => {
@@ -7015,7 +7057,11 @@ function limpiarAvisos() {
 limpiarAvisos();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') limpiarAvisos(); });
 cargarLeidos();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cargarLeidos(); });
+// z93: con la app abierta todo el día y sin tocarla: permisos de ML siempre frescos (no se piden justo al tocar) y el
+// catálogo / stock de la nube se renueva solo (antes quedaba el de cuando abriste la app)
+setInterval(() => { CUENTAS.forEach(c => { try { const e = (JSON.parse(localStorage.getItem(TOKEN_LS_KEY) || '{}'))[c.proxy];
+    if (!e || e.expiresAt - Date.now() < 10 * 60000) { tokens.del(c.proxy); getToken(c).catch(() => {}); } } catch (er) {} }); }, 5 * 60000);
+setInterval(() => { if (Date.now() - ULT_TOQUE > 5 * 60000) cargarCatalogo().catch(() => {}); }, 60 * 60000);
 </script>
 </body>
 </html>
