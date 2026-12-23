@@ -4311,11 +4311,18 @@ function pideHTML(P) {
     return { h: h + (nube ? `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>` : ''), skus: [...usados] };
 }
 const verMasPide = box => { box.querySelectorAll('.mas').forEach(r => { r.hidden = false; }); box.querySelectorAll('[data-pidemas]').forEach(b => b.remove()); };
+// z102: 🔁 debajo de "Lo que pide": si el cambio ya está registrado no va (antes seguía ofreciendo registrarlo de nuevo)
+function botonPide() {
+    const box = $('pideBox'), b = $('cpreBtn'), c = box && box.querySelector('.pide-c'); if (!c) return;
+    const ya = c.querySelector('[data-pidereg]'), va = b && !b.classList.contains('reg');
+    if (!va) { if (ya) ya.remove(); return; }
+    const tx = b.dataset.mod === '1' ? '✏️ Modificar cambio' : '🔁 Registrar cambio';
+    if (ya) ya.textContent = tx; else c.insertAdjacentHTML('beforeend', `<button class="btn2 cpre-btn" data-pidereg>${tx}</button>`);
+}
 async function pintarPide(box, { cuenta, arts, msgs, uid }) {
     const esMio = m => String((m.from || {}).user_id) === uid;
     const dibuja = P => { if (!box.isConnected) return []; const x = P.length ? pideHTML(P) : { h: '', skus: [] };
-        const reg = P.length && $('cpreBtn') && !$('cpreBtn').classList.contains('reg');
-        box._pide = P; box.innerHTML = P.length ? `<div class="preg-stock pide-c">${x.h}${reg ? `<button class="btn2 cpre-btn" data-pidereg>🔁 Registrar cambio</button>` : ''}</div>` : '';
+        box._pide = P; box.innerHTML = P.length ? `<div class="preg-stock pide-c">${x.h}</div>` : ''; botonPide();
         if (box._mas) verMasPide(box); sinRepetir(); return x.skus; };
     if (!CAT) await cargarCatalogo().catch(() => {});
     let P = pideDeCharla(arts, msgs, uid), skus = dibuja(P);
@@ -4355,8 +4362,9 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
     const cliTxt = msgs.filter(m => !esMio(m)).slice(-3).map(m => m.text || '').join(' . ');
-    const [stock, ctx, rec, links] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
-        recIA(msgs, uid, buyerId).catch(() => ({})), stockDeLinks(cuenta, msgs, esMio, cliTxt).catch(() => null)]);
+    const [stock, ctx, rec, links, cReg] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
+        recIA(msgs, uid, buyerId).catch(() => ({})), stockDeLinks(cuenta, msgs, esMio, cliTxt).catch(() => null), cambioHecho(cuenta, venta).catch(() => null)]);
+    const recibe = cReg && recibeConCambio(arts, cReg.items);      // z102: la IA sabe que el cambio ya está hecho
     // z92: le pasaste el link de OTRO artículo → lo que pide es de ese: el "lo_que_pide" del que compró confunde a la IA
     if (links && links.length) { if (links.some(l => l.lo_que_pide)) delete stock.lo_que_pide; stock.articulos_de_links_del_chat = links; }
     const a = arAhora(), envio = envioIA(info.ship);
@@ -4372,7 +4380,8 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
                 // la fecha de despacho va, salvo que esté POSTERGADA (faltan días): si no preguntó, mejor no nombrarla
                 ...(envio.se_despacha && !despachoPostergado(info.ship) ? { se_despacha: envio.se_despacha } : {}) },
         comprador_pregunto_por_envio: preguntoEnvio,
-        ...stock, ...histParaIA(ctx), ...rec };
+        ...stock, ...histParaIA(ctx), ...rec,
+        ...(recibe ? { cambio_ya_registrado: { hecho: cuando(new Date(cReg.t).toISOString()), va_a_recibir: textoRecibe(recibe) } } : {}) };
 }
 // Zona del que pregunta: la ciudad que tiene en su cuenta de ML (misma clasificación que Flex)
 const zonaUsuario = u => (u && (u.ciudad || u.provincia)) ? (/buenos aires|capital|caba/i.test(u.provincia || '') || !u.provincia
@@ -5499,7 +5508,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
     // key = sugerencia preparada (al abrir); sin key = el botón 🤖: pide una nueva
     // notaFija (z75): indicación armada por la app (🚚 Respuesta con esto) — no toca lo que escribiste en la caja
     const out = $('iaOut'), b = $('iaBtn');
-    const nota = notaFija || tomarNota(txt);
+    const nota = notaFija || (key ? '' : tomarNota(txt));      // z102: la que arranca sola no toca lo que estás escribiendo
     const j = key && !nota ? iaPara(key, datosFn) : null;
     if (nota) IA_NOTA = nota;
     // z52: la clave de ESTA charla se toma ahora (antes se leía al terminar, 20-50 s después: si ya estabas en otra
@@ -5603,6 +5612,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
             const textos = [...sel].sort().map(k => d.opciones[k].texto);
             cb.disabled = true; cb.textContent = '🔀 Combinando…';
             try {
+                if (!caso) caso = await casoListo(datosFn, k0);
                 const r = await sugerirIA({ ...caso, combinar: textos }, IA_NOTA);
                 if (r.opciones[0]) { txt.value = txt.dataset.ia = r.opciones[0].texto; txt.dispatchEvent(new Event('input')); toast('✓ Combinadas'); sel.clear(); }
             } catch (err) { toast('No se pudo combinar: ' + (err.message || err)); }
@@ -5622,7 +5632,8 @@ async function correrIA(datosFn, txt, key, notaFija) {
             if (!nota && k0) iaCache.poner(k0, d, caso);
         }
         if (out.isConnected && yo === IA_RUN) pintarRes(d);
-    } catch (e) { if (out.isConnected && yo === IA_RUN) out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; }
+        if (!caso) casoListo(datosFn, k0).then(c => { caso = c; if (IA_ACT && IA_ACT.txt === txt && IA_ACT.d === d) IA_ACT.caso = c; }).catch(() => {});      // z102: la armada por la app
+    } catch (e) { if (out.isConnected && yo === IA_RUN) { out.innerHTML = `<div class="error">😕 ${esc(e.message || e)}</div>`; ponerMarcarResp(out); } }
     if (yo === IA_RUN) { b.disabled = false; b.classList.remove('pensando'); }
 }
 // De fondo, al abrir una conversación: el stock real de TODO el artículo (para la IA y la grilla)
@@ -6047,8 +6058,9 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             if (antesDeSalir(info.ship)) cambioPrevio(cuenta, venta).then(pv => {
                 if (!pv || !b.isConnected) return;
                 const r = sugerirSobrePrevio(unidadesCompra(arts), pv.items, textosDesde(msgs, uid, pv.t));
-                if (r.cambio) { b.textContent = '✏️ Modificar cambio · lo pidió'; b.classList.remove('reg'); b.classList.add('pide'); b.dataset.mod = '1'; }
+                if (r.cambio) { b.textContent = '✏️ Modificar cambio · lo pidió'; b.classList.remove('reg'); b.classList.add('pide'); b.dataset.mod = '1'; botonPide(); }
             }).catch(() => {});
+            botonPide();
         }
         else if (esCharlaCambio(msgs, uid)) { b.textContent = '🔁 Registrar cambio · lo pidió'; b.classList.add('pide'); }
     }).catch(() => {});
@@ -6088,15 +6100,29 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     else INI_DATOS = { k: `${cuenta}|${venta}`, datosFn: () => casoMensaje(cuenta, venta, info, r) };      // z87: ✨ en Iniciar conversación
     IA_CON_STOCK = HABLA_STOCK.test(msgs.filter(m => String((m.from || {}).user_id) !== uid).slice(-3).map(m => m.text || '').join(' . '));
     const ult = ultimos(msgs, uid);
-    // le toca contestar a uno → las sugerencias arrancan solas (o ya estaban listas)
-    // z36: NO si ya está atendida (✓ respondida, 🗄 archivada, 🙈 ignorar, cerrada por ML) y la clienta no volvió a
-    // escribir después: ahí solo se piden tocando 🤖 / ✨
-    const cAb = convs.leer()[`${cuenta}|${venta}`] || {};
-    const tCli = Math.max(0, ...msgs.filter(m => String((m.from || {}).user_id) !== uid).map(m => new Date(cuandoMsg(m)).getTime() || 0));
-    const cubre = x => !!x && tCli <= x;
-    const atendida = cubre(respDe(cAb)) || (!cAb.manual && cubre(archDe(cAb))) || cubre(niDe(cuenta, venta)) || !!bloqueo(cAb.estado);
-    if (txt && $('iaBtn') && ult && !ult.yo && !ult.respondido && !atendida && claveStock())
-        correrIA(() => casoMensaje(cuenta, venta, info, r), txt, IA_KEY_ABIERTA);
+    // z102: UNA sola regla: si la lista la cuenta como "falta responder", acá SIEMPRE hay sugerencias + ✓ Marcar como respondida.
+    // (Antes 🙈 "ignorar mensajes", que se pone solo al registrar un cambio y es para quien prepara, la daba por atendida: no
+    // salía ni una cosa ni la otra, y la charla seguía como sin responder.) Marcada como respondida o archivada: solo con ✨.
+    const arrancar = async () => {
+        const out = $('iaOut'), k = `${cuenta}|${venta}`, c = convs.leer()[k] || {};
+        if (!out || !si.contains(out) || ABIERTA !== k) return;
+        if (!ult || ult.yo || ult.respondido || c.ult && (c.ult.yo || c.ult.respondido) || bloqueo(c.estado)) return;
+        out.innerHTML = ''; ponerMarcarResp(out);
+        if (!faltaResp(c) || (esArchivada(c) && !c.manual) || !txt || !$('iaBtn') || !claveStock()) return;
+        // ¿ya se registró el cambio que pidió y no escribió nada nuevo? → la confirmación, lista al toque
+        const pv = await Promise.race([cambioHecho(cuenta, venta).catch(() => null), sleep(3000)]);
+        if (!out.isConnected || ABIERTA !== k) return;
+        let key = IA_KEY_ABIERTA;
+        if (pv) {
+            key += '|cr' + pv.t;             // lo que la IA había pensado antes del cambio ya no sirve
+            const falta = sinContestar(msgs, uid), nuevo = falta.some(m => new Date(cuandoMsg(m)).getTime() > pv.t);
+            if (!nuevo && !PREGUNTA_ENVIO.test(falta.map(m => m.text || '').join(' . ')) && !iaCache.get(key))
+                iaCache.poner(key, respuestaCambio(info.nombre, recibeConCambio(arts, pv.items)), null);
+        }
+        correrIA(() => casoMensaje(cuenta, venta, info, r), txt, key);
+    };
+    CONV_ABIERTA.arrancar = arrancar;
+    arrancar().catch(er => console.warn('sugerencias', er));
 
     si.onclick = async e => {
         const t = e.target;
@@ -6737,6 +6763,44 @@ async function cambioPrevio(cuenta, venta) {
     const c = ((d && d.cambios) || []).find(x => String(x.venta) === String(venta) && String(x.cuenta).toLowerCase() === String(cuenta).toLowerCase());
     return c && c.items && c.items.length ? { items: c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })), t: Number(c.t) || 0 } : null;
 }
+// z102: lo mismo, para leer (no para modificar): un solo pedido para todo, y lo recién registrado acá vale YA (la lista de la
+// nube puede tardar un minuto en mostrarlo)
+const CAMBIO_ACA = new Map();      // "Cuenta|venta" → { items, t }
+let CAMBIOS_L = null;              // { t, p }
+async function cambioHecho(cuenta, venta) {
+    const aca = CAMBIO_ACA.get(`${cuenta}|${venta}`);
+    if (aca && Date.now() - aca.t < 300000) return aca.items.length ? aca : null;
+    if (!CAMBIOS_L || Date.now() - CAMBIOS_L.t > 20000) {
+        const x = { t: Date.now(), p: fetchT(`${ECOMM_PROXY}/ml-cambios-pre`, { cache: 'no-store' }, 10000).then(r => r.json()) };
+        x.p.catch(() => { if (CAMBIOS_L === x) CAMBIOS_L = null; }); CAMBIOS_L = x;
+    }
+    const d = await CAMBIOS_L.p, c = ((d && d.cambios) || []).find(x => String(x.venta) === String(venta) && String(x.cuenta).toLowerCase() === String(cuenta).toLowerCase());
+    return c && c.items && c.items.length ? { items: c.items.map(x => ({ de: String(x.de), a: String(x.a), q: Number(x.q) || 1 })), t: Number(c.t) || 0 } : null;
+}
+// z102: con el cambio YA registrado → qué va a recibir (lo que compró − lo que deja + lo que lleva), la respuesta lista
+// para confirmárselo (al toque, sin esperar a la IA) y el dato para la IA si después escribió otra cosa
+function recibeConCambio(arts, items) {          // → [{ n, c, t, q }] o null si no cierra la cuenta
+    const m = new Map(), poner = (sku, q, x) => { const e = (CAT && CAT.bySku[sku]) || {}, y = m.get(sku) || { n: e.titulo || (x || {}).n || '', c: e.color || (x || {}).c || '', t: String(e.talle || (x || {}).t || ''), q: 0 }; y.q += q; m.set(sku, y); };
+    (arts || []).forEach(a => a.sku && poner(String(a.sku), Number(a.q) || 1, a));
+    (items || []).forEach(x => { poner(String(x.de), -x.q); poner(String(x.a), x.q); });
+    const l = [...m.values()];
+    return l.some(x => x.q < 0 || (x.q && !x.n)) ? null : l.filter(x => x.q > 0);
+}
+const juntarY = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1];
+function textoRecibe(l) {
+    const v = x => `${x.q} ${x.c}${x.t && !/^(u|unico|unica|tu)$/i.test(sinAcento(x.t)) ? ' talle ' + x.t : ''}`.trim();
+    const g = new Map(); l.forEach(x => g.set(x.n, [...(g.get(x.n) || []), v(x)]));
+    return g.size === 1 ? juntarY([...g.values()][0]) : [...g].map(([n, vs]) => `${n}: ${juntarY(vs)}`).join(' / ');
+}
+function respuestaCambio(nombre, l) {
+    const n0 = String(nombre || '').trim().split(/\s+/)[0], n = n0.length > 1 && !/\d/.test(n0) ? ', ' + n0.charAt(0).toUpperCase() + n0.slice(1).toLowerCase() : '';
+    const larga = l && l.length ? `¡Listo${n}! Ya hicimos el cambio: vas a recibir ${textoRecibe(l)}. ¡Gracias a vos!` : '';
+    const corta = `¡Perfecto${n}! Ya quedó hecho el cambio que nos pediste. ¡Gracias a vos!`;
+    return { opciones: [...(larga && larga.length <= 340 ? [{ titulo: 'Confirmarle el cambio', texto: larga }] : []), { titulo: 'Confirmar, cortita', texto: corta }],
+        resumen: [], recomendacion: [], duda: null, es_cambio: true };
+}
+// lo último que escribió (lo que todavía no contestaste)
+const sinContestar = (msgs, uid) => { let i = msgs.length; while (i && String((msgs[i - 1].from || {}).user_id) !== uid) i--; return msgs.slice(i); };
 // cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
 function unidadesCompra(arts) {
     const opc = [];
@@ -7055,6 +7119,9 @@ async function abrirCambioPre_(args) {
             const bt = estaAbierta() ? $('cpreBtn') : null;
             if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
             else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
+            CAMBIO_ACA.set(kPend, { items: P.map(p => ({ de: String(p.d.sku), a: String(p.ll.sku), q: Number(p.q) || 1 })), t: Date.now() }); CAMBIOS_L = null;
+            if (bt) { delete bt.dataset.mod; botonPide(); }
+            if (estaAbierta() && CONV_ABIERTA.arrancar) CONV_ABIERTA.arrancar();      // z102: falta contestarle → la respuesta que confirma el cambio
             toast(!P.length ? '↩ Cambio deshecho: queda como lo compró' : S.prev ? '✅ Cambio modificado' : P.length > 1 ? `✅ ${P.length} cambios registrados` : '✅ Cambio realizado');
             S.corriendo = false; S.hecho = true; CAMBIO_PEND.delete(kPend); mitad.poner(kPend, null);
             if (navigator.vibrate) navigator.vibrate(40);
@@ -7293,7 +7360,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z101';
+const APP_VER = '2026-12-23z102';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
