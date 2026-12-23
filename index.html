@@ -725,6 +725,9 @@
         .pd-comp { font-size: 13px; color: var(--muted-2); margin: 0 0 6px; } .pd-comp b { color: var(--text); }
         .preg-stock table.st tr.sep th { position: static; text-align: left; color: var(--muted-2); font-size: 13px; font-weight: 700; padding: 8px 0 2px; } .pd-mas { display: block; width: 100%; height: 38px; margin-top: 6px; font-size: 14px; }
         .pide-c h6 + .st-wrap { margin-top: 2px; } .pide-c h6:not(:first-child) { margin-top: 12px; }
+        .camb-h { margin: 8px 0 0; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--border-bright); border-left: 4px solid var(--orange); background: var(--surface-2); font-size: 13.5px; line-height: 1.5; } .camb-h.si { border-left-color: var(--green); }
+        .camb-h .camb-q { font-weight: 700; color: var(--orange); margin-top: 2px; } .camb-h.si .camb-q { color: var(--green); } .camb-h .h-f { color: var(--muted-2); font-size: 12.5px; white-space: nowrap; }
+        .hist .tipo { font-size: 10px; } .hist .h-it .h-art { margin-top: 2px; }
         .pide-c [data-pidereg] { width: 100%; height: 40px; margin-top: 8px; }
         .cpre-tb { margin: 8px 0; } .cpre-tb table.st th small { display: block; color: var(--muted-2); font-size: 10.5px; font-weight: 600; }
         .cpre-todos { width: 100%; height: 34px; margin-top: 6px; font-size: 13px; }
@@ -3328,8 +3331,47 @@ async function contextoDe(cuenta, usuario, items) {
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-contexto?cuenta=${cuenta.toLowerCase()}&usuario=${encodeURIComponent(usuario)}&items=${encodeURIComponent(its)}`);
     const d = await r.json().catch(() => null);
     if (!d || !d.ok) return null;
+    d.compras = juntarCompras(d.compras);
     CTX.set(k, d);
     return d;
+}
+// z99: una compra de carrito viene como varias órdenes → UNA sola fila por venta, con cómo se envió (c.envio)
+function juntarCompras(L) {
+    const m = new Map();
+    (L || []).forEach(c => { const k = `${c.venta}|${c.estado === 'cancelled'}`, x = m.get(k);
+        if (!x) return m.set(k, { ...c, items: c.items ? [...c.items] : null, articulos: [...(c.articulos || [])] });
+        if (c.items) x.items = [...(x.items || []), ...c.items]; x.articulos.push(...(c.articulos || [])); x.reclamo = x.reclamo || c.reclamo; x.envio = x.envio || c.envio; });
+    return [...m.values()];
+}
+const artsCompra = c => c.items ? articulosDe([{ order_items: c.items }]) : [];
+const llegoCompra = c => { const e = c.envio; if (!e) return ''; const h = (e.status_history || {}).date_delivered;
+    return e.status === 'delivered' ? `✓ Entregado ${h ? haceDias(h) : ''}`.trim() : estadoEnvio(e).txt; };
+const chipsCompra = c => { const t = tipoEnvio(c.envio); return t ? ` <span class="tipo ${t.cls}">${esc(t.txt)}</span> <span class="h-f">${esc(llegoCompra(c))}</span>` : ''; };
+// La compra de la que habla el que pregunta: la última del MISMO artículo de la publicación; si no, la última de estos 30 días
+function compraDeQue(d, it) {
+    const L = ((d && d.compras) || []).filter(c => c.estado !== 'cancelled' && c.envio), mios = new Set(artsDePub(it).map(a => a.n));
+    return L.find(c => artsCompra(c).some(a => mios.has(a.n))) || L.find(c => Date.now() - new Date(c.fecha) < 30 * 864e5) || null;
+}
+// ══ z99: 🔁 ya compró y pregunta por acá cómo cambiar → cómo se le envió (de eso depende qué se le ofrece) + stock de lo que pide
+const RE_DEVOLVER = /devol|devuelv/i;
+async function pintarCambioPreg(q, d) {
+    const box = $('cambioPreg'), it = q.item || {}; if (!box) return;
+    if (!CAT) await cargarCatalogo().catch(() => {});
+    const c = compraDeQue(d, it); if (!c || ABIERTA !== 'preg|' + q.id) return;
+    const msgs = PREG.filter(x => x.usuario.id === q.usuario.id).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)))
+        .map(x => ({ from: { user_id: 'c' }, text: x.texto || '' }));
+    if (!msgs.length) msgs.push({ from: { user_id: 'c' }, text: q.texto || '' });
+    if (!esCharlaCambio(msgs, 'v') && !msgs.some(m => RE_DEVOLVER.test(m.text))) return;
+    const e = c.envio, flex = e.logistic_type === 'self_service', antes = !['delivered', 'shipped', 'not_delivered', 'cancelled'].includes(e.status);
+    const dias = (e.status_history || {}).date_delivered ? Math.floor((Date.now() - new Date(e.status_history.date_delivered)) / 864e5) : 0;
+    const que = antes ? 'Todavía no salió: que te escriba por la mensajería y lo cambiás antes de despachar'
+        : dias > 30 ? `Le llegó hace más de 30 días: que te escriba por la mensajería y lo ves`
+        : flex ? 'Cambio por mensajería gratis: que te escriba por la mensajería de la compra' : 'Sin mensajería gratis: lo devuelve por Mercado Libre desde su compra';
+    box.innerHTML = `<div class="camb-h ${flex || antes ? 'si' : 'no'}"><div>🔁 <b>Su compra</b> · ${esc(haceDias(c.fecha))}${chipsCompra(c)}</div><div class="camb-q">${esc(que)}</div></div><div id="pideBox"></div>`;
+    box.onclick = ev => { if (ev.target.closest('[data-pidemas]')) { const b = $('pideBox'); if (b) { b._mas = true; verMasPide(b); } } };
+    const p = pintarPide($('pideBox'), { cuenta: q.cuenta, arts: artsCompra(c), msgs, uid: 'v' });
+    pintarLoPreguntado(q, artsDePub(it));       // la misma tabla no va dos veces
+    await p;
 }
 function histHTML(d, nick, sinPregunta) {
     if (!d) return '';
@@ -3339,7 +3381,7 @@ function histHTML(d, nick, sinPregunta) {
     const f = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-AR', { timeZone: TZ, day: 'numeric', month: 'numeric', year: '2-digit' }); };
     return `<div class="hist"><h5>🕘 Historial de ${esc(nick || 'esta persona')}</h5>` +
         (comp.length ? `<div style="margin-bottom:4px"><b>Compras (${comp.length})</b></div>` + comp.slice(0, 6).map(c =>
-            `<div class="h-it"><span class="h-f"><span class="h-hace">${esc(haceDias(c.fecha))}</span> · ${esc(f(c.fecha))}${c.estado === 'cancelled' ? ' · cancelada' : ''}</span>` +
+            `<div class="h-it"><span class="h-f"><span class="h-hace">${esc(haceDias(c.fecha))}</span> · ${esc(f(c.fecha))}${c.estado === 'cancelled' ? ' · cancelada' : ''}</span>` + chipsCompra(c) +
             (c.reclamo ? ` <span class="h-rec">⚠ tuvo reclamo</span>` : '') +
             (c.items ? articulosDe([{ order_items: c.items }]).map(a => `<span class="h-art"><b>${esc(a.n)}</b>${a.c ? ` · ${esc(a.c)}` : ''}` +
                 `${a.t ? ` · <span class="tl">${esc(a.t)}</span>` : ''} · ×${a.q}</span>`).join('')
@@ -3349,9 +3391,13 @@ function histHTML(d, nick, sinPregunta) {
             (p.respuesta ? `<br><span class="h-r">↳ ${esc(p.respuesta)}</span>` : '') + `</div>`).join('') + `</details>` : '') + `</div>`;
 }
 const artsTexto = c => c.items ? articulosDe([{ order_items: c.items }]).map(a => `${a.q} x ${a.n} (color ${a.c || '-'}, talle ${a.t || '-'})`) : c.articulos;
+function envioCompraIA(e) {
+    const x = envioIA(e), h = (e.status_history || {}).date_delivered; delete x.destino;
+    return { ...x, ...(h ? { dias_desde_que_le_llego: Math.floor((Date.now() - new Date(h)) / 864e5) } : {}) };
+}
 const histParaIA = d => d ? {
     historial_preguntas: (d.preguntas || []).slice(0, 10).map(p => ({ fecha: p.fecha, publicacion: p.publicacion, pregunta: p.texto, respuesta: p.respuesta })),
-    compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, hace: haceDias(c.fecha), estado: c.estado, reclamo: c.reclamo, articulos: artsTexto(c) })),
+    compras_anteriores: (d.compras || []).slice(0, 8).map(c => ({ fecha: c.fecha, hace: haceDias(c.fecha), estado: c.estado, reclamo: c.reclamo, articulos: artsTexto(c), ...(c.envio ? { envio: envioCompraIA(c.envio) } : {}) })),
 } : {};
 async function sugerirIA(datos, nota) {
     // z54: si en lo escrito hay un link de ML, se le explica a la IA qué publicación es (pack x3, combo…)
@@ -3368,8 +3414,8 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v10', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
-try { localStorage.removeItem('mensajes_ia_v9'); } catch (e) {}      // z85: las guardadas con el stock viejo ("1: 3") no sirven
+const IA_LS = 'mensajes_ia_v11', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+try { localStorage.removeItem('mensajes_ia_v10'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -4376,6 +4422,8 @@ function loPreguntado(q, arts) {
 }
 function pintarLoPreguntado(q, arts) {
     const box = $('stockPreg'); if (!box) return;
+    const pd = $('pideBox'), yaEsta = pd && pd.innerHTML && pd._pide ? pd._pide.map(p => p.n) : [];
+    if (yaEsta.length && arts.every(a => yaEsta.includes(a.n))) { box.innerHTML = ''; return; }      // z99: ya está en 🔁 Su compra
     const lp = loPreguntado(q, arts); if (!lp) { box.innerHTML = ''; return; }
     const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
     const vivo = e => !!ECOM_VIVO.get(e.sku);
@@ -4579,7 +4627,8 @@ async function casoPregunta(q) {
             envio: (it.flex ? 'Flex (moto, en el día o al siguiente) y ' : '') + (it.logistica === 'cross_docking' ? 'colecta de Mercado Libre' : 'correo') },
         // stock real de cada prenda (si la publicación es un pack, de cada artículo del pack, TODOS sus colores)
         stock_por_articulo: sp ? sp.stock : { [it.titulo || 'publicación']: por },
-        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx), ...camIA(q) };
+        ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx),
+        ...(c => c ? { compra_de_la_que_habla: { articulos: artsTexto(c), envio: envioCompraIA(c.envio) } } : {})(compraDeQue(ctx, it)), ...camIA(q) };
 }
 function relPreg(it, texto) {
     try {
@@ -5711,14 +5760,14 @@ async function abrirPregunta(id) {
         (it.link ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" href="${esc(it.link)}">Ver publicación ↗</a>` : '') +
         `<button class="btn2 amarillo" data-stock style="flex:1">📦 Ver stock real</button></div></div><div id="stockBox"></div>` +
         (anteriores.length ? `<div class="ayuda" style="margin:2px 2px 6px">También preguntó: ${anteriores.map(t => `“${esc(t)}”`).join(' · ')}</div>` : '') +
-        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="stockPreg"></div><div id="camBox"></div>` +
+        `<div class="preg-txt">${esc(q.texto)}</div><div class="mt">${esc(cuando(q.fecha))}</div><div id="cambioPreg"></div><div id="stockPreg"></div><div id="camBox"></div>` +
         `<div id="histBox"><div class="cargando" style="padding:8px">Buscando el historial de ${esc(q.usuario.nick || 'esta persona')}…</div></div>` +
         `<div id="iaOut"></div></div>` + compositorHTML(2000, 'Escribí una respuesta…');
     abrirSub();
     const txt = $('msgTxt');
     txt.oninput = () => { $('msgCont').textContent = txt.value.length > 1200 ? `${txt.value.length}/2000` : ''; autoAlto(txt); };
     const ctxP = contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null);
-    ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); });
+    ctxP.then(d => { const b = $('histBox'); if (b && ABIERTA === 'preg|' + id) b.innerHTML = histHTML(d, q.usuario.nick, q.id); if (d && ABIERTA === 'preg|' + id) pintarCambioPreg(q, d).catch(() => {}); });
     IA_KEY_ABIERTA = 'preg|' + q.id; IA_CON_STOCK = HABLA_STOCK.test(q.texto || '');
     if (txt) IA_DATOS = { datosFn: () => casoPregunta(q), txt, key: IA_KEY_ABIERTA };
     // de fondo: stock real de todo el artículo; primero lo que nombra la pregunta (y se va pintando)
@@ -7226,7 +7275,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z98';
+const APP_VER = '2026-12-23z99';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
