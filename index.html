@@ -504,6 +504,7 @@
         button.cta.hd-cta { width: 30px; height: 30px; border-radius: 9px; font-size: 14px; border: 0; }
         button.hd-nom { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; }
         .hd-nom small { color: var(--muted-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #subIn .hd-nom .sil-m:not([hidden]) { display: inline; font-size: 13px; }
         .hd-mas { width: 34px; height: 34px; border: 0; background: none; color: var(--text); display: grid; place-items: center; border-radius: 50%; flex: none; margin-right: -6px; }
         .hd-menu { position: fixed; z-index: 380; top: calc(52px + env(safe-area-inset-top)); right: 10px; min-width: 230px; background: var(--surface-2); border: 1px solid var(--border-bright);
             border-radius: 14px; box-shadow: 0 12px 34px rgba(0,0,0,.45); padding: 6px 0; animation: menuIn .14s ease-out; }
@@ -679,6 +680,12 @@
         .oc-txt input { width: 18px; height: 18px; }
         .conf-bt button { flex: 1; height: 56px; border-radius: 16px; font-size: 17px; font-weight: 700; border: 1px solid var(--border-bright); }
         .conf-bt .editar { background: var(--surface-2); color: var(--text); }
+        .conf-bt a.si { display: grid; place-items: center; height: 56px; border-radius: 16px; font-weight: 700; text-decoration: none; }
+        .conf-bt .si.rojo, html.claro .conf-bt .si.rojo { background: #d32f2f; color: #fff; }
+        .bloq-est > div { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); font-size: 15px; }
+        .bloq-est .bq-t { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+        .bloq-est .no { color: #ef5350; font-weight: 700; } .bloq-est .ok { color: var(--muted-2); }
+        .sil-bt { width: 100%; height: 42px; margin: 6px 0 14px; }
         .conf-bt .si { flex: 1.4; background: var(--yellow); color: #000; border: none; font-size: 18px; }
         .ia-esp { position: relative; overflow: hidden; display: flex; gap: 12px; align-items: center; text-align: left; padding: 14px;
             background: linear-gradient(135deg, rgba(197,139,255,.10), rgba(255,230,0,.06)); border: 1px solid rgba(197,139,255,.35); border-radius: 16px; margin: 8px 0; }
@@ -1544,7 +1551,7 @@ async function archivar(cuenta, venta, arch) {
             body: JSON.stringify({ k: `${cuenta}|${venta}`, arch }) }, 15000);
         const j = await r.json();
         if (!j.ok) throw new Error(j.error || 'error');
-        const o = archNube(); o[`${cuenta}|${venta}`] = { arch, t: j.t }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+        const o = archNube(); o[`${cuenta}|${venta}`] = { ...(o[`${cuenta}|${venta}`] || {}), arch, t: j.t }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
         convs.poner({ cuenta, venta, archT: j.t });
     } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
 }
@@ -1588,6 +1595,23 @@ async function marcarStar(cuenta, venta, star) {
         const o = archNube(); o[`${cuenta}|${venta}`] = { ...(o[`${cuenta}|${venta}`] || {}), star, st: j.st }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
         convs.poner({ cuenta, venta, starT: j.st });
     } catch (e) { toast('⚠️ Quedó solo en este dispositivo (no se pudo guardar en la nube)'); }
+}
+// 🔕 z103 SILENCIADAS: los mensajes entran igual pero no avisan (ni suenan ni suman al numerito) y no están en Sin leer /
+// Recientes: van aparte, abajo ("🔕 Silenciadas"), hasta activarla de nuevo. Compartido por la nube; los avisos los frena mikra-historial.
+function silDe(c) {
+    const n = archNube()[kConv(c)];
+    return n && (n.slt || 0) > (c.silT || 0) ? n.sil || 0 : c.sil || 0;
+}
+const esSil = c => silDe(c) > 0;
+let VER_SIL = false;
+async function marcarSil(cuenta, venta, sil) {
+    convs.poner({ cuenta, venta, sil, silT: Date.now() });
+    const r = await fetchConClave(`${ECOMM_PROXY}/ml-archivados`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ k: `${cuenta}|${venta}`, sil }) }, 15000);
+    const j = await r.json();
+    if (!j.ok || !j.slt) throw new Error(j.error || 'error');
+    const o = archNube(); o[`${cuenta}|${venta}`] = { ...(o[`${cuenta}|${venta}`] || {}), sil, slt: j.slt }; localStorage.setItem(ARCH_LS, JSON.stringify(o));
+    convs.poner({ cuenta, venta, silT: j.slt });
 }
 // 🙈 "Mensajes sin importancia" (solo etiquetas SIN imprimir): quien prepara ve "ignorar mensajes" en /ventas
 // y la etiqueta sale sin el sobre, MIENTRAS el cliente no vuelva a escribir (lo revisa el worker en ML: /ml-noimp).
@@ -1782,7 +1806,7 @@ let VISTOS_LISTO = false, VISTA_ANT = '', HABIA_TARJ = false;
 const N_ANT = {};
 const firmaMsg = c => `m|${c.cuenta}|${c.venta}|${tCliente(c)}`, firmaPreg = q => `p|${q.id}`;
 function llegadas() {
-    const ms = Object.values(convs.leer()).filter(c => esSinLeer(c) && !recTapa(c) && (!FILTRO || c.cuenta === FILTRO));
+    const ms = Object.values(convs.leer()).filter(c => esSinLeer(c) && !esSil(c) && !recTapa(c) && (!FILTRO || c.cuenta === FILTRO));
     const ps = PREG.filter(q => (!FILTRO || q.cuenta === FILTRO) && new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 864e5);
     return { ms, ps };
 }
@@ -1818,7 +1842,7 @@ function trasPintar() {
     });
     RECIEN.forEach((t, f) => { if (ahora - t > 7000) RECIEN.delete(f); });
     // 2) cambió de pestaña / sección (o llegó la lista): entra suave, de a una
-    const vista = `${SECCION}|${TAB}|${VER_ARCH}|${VER_VIEJAS}|${FILTRO}`;
+    const vista = `${SECCION}|${TAB}|${VER_ARCH}|${VER_SIL}|${VER_VIEJAS}|${FILTRO}`;
     if (vista !== VISTA_ANT || (!HABIA_TARJ && cards.length))
         [...m.children].slice(0, 12).forEach((el, i) => { if (!el.classList.contains('nuevo')) el.style.animation = `vista .3s cubic-bezier(.2,.8,.2,1) ${i * 32}ms both`; });
     if (VISTA_ANT && vista !== VISTA_ANT) document.querySelectorAll('.llega').forEach(b => { b.classList.add('sale'); setTimeout(() => b.remove(), 280); });
@@ -2556,7 +2580,7 @@ function tarjeta(c, sinleer, star) {
     const zona = c.zona ? c.zona.replace('CABA - Otros', 'CABA').replace(/^(CABA|GBA \w+|Buenos Aires) - /, '') : '';
     const ia = sinleer && rt.iaKey ? (iaCache.get(rt.iaKey) ? `<span class="ia-lista">✨ lista</span>` : IA_EN_CURSO.has(rt.iaKey) ? `<span class="ia-lista" style="opacity:.6">✨ …</span>` : '') : '';
     const falta = faltaResp(c), mia = !!(ult && (ult.respondido || ult.yo));
-    const chips = ia + (LEIDO.has(`${c.cuenta}|${c.venta}`) ? `<span class="zona" title="Te aviso cuando lo lea" style="color:#4fc3f7">👁</span>` : '') + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (pidioCambio(c) && c.sinImp ? `<span class="zona" style="color:#4caf50">${CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) ? '✅ cambio hecho' : '🔁 cambio'}</span>` : '') +
+    const chips = ia + (esSil(c) ? `<span class="zona" title="Silenciada: no avisa">🔕</span>` : '') + (LEIDO.has(`${c.cuenta}|${c.venta}`) ? `<span class="zona" title="Te aviso cuando lo lea" style="color:#4fc3f7">👁</span>` : '') + (c.fotosAdj ? `<span class="zona">📷 ${c.fotosAdj}</span>` : '') + (pidioCambio(c) && c.sinImp ? `<span class="zona" style="color:#4caf50">${CAMBIOS_HECHOS.has(`${c.cuenta}|${c.venta}`) ? '✅ cambio hecho' : '🔁 cambio'}</span>` : '') +
         (c.sinImp && niDe(c.cuenta, c.venta) && tCliente(c) <= niDe(c.cuenta, c.venta) ? `<span class="zona" title="Mensajes sin importancia">🙈</span>` : '') + chipReclamo(c.rec) +
         (b ? `<span class="bloq lock">🔒</span>` : '') +
         (c.cancelada && est.txt !== 'Cancelada' ? '<span class="est bad">Cancelada</span>' : '') +
@@ -2603,14 +2627,16 @@ function pintar() {
     const todas0 = Object.values(convs.leer()).filter(pasa).sort((a, b) => tUlt(b) - tUlt(a));
     // ⭐ a seguir: siempre arriba (aunque tengan reclamo abierto o estén archivadas) y no se repiten abajo
     const stars = Object.values(convs.leer()).filter(c => (!FILTRO || c.cuenta === FILTRO) && esStar(c)).sort((a, b) => starDe(b) - starDe(a));
-    const todas = todas0.filter(c => !esStar(c));
+    // 🔕 z103: las silenciadas van aparte (buscando sí aparecen, como las archivadas)
+    const calladas = todas0.filter(c => !esStar(c) && esSil(c));
+    const todas = todas0.filter(c => !esStar(c) && !esSil(c));
     const sin = todas.filter(esSinLeer);
     $('nSin').textContent = sin.length || '';
     $('nSecMsg').textContent = sin.length || '';
     $('nSecPreg').textContent = PREG.filter(pasa).filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000).length || '';
     const ocultas = k => { const c = convs.leer()[k]; return !!c && recTapa(c) && !esStar(c); };
     // z70: el globito del ícono = lo mismo que adentro (sin leer, también las que dejaste "sin leer" a mano, + preguntas)
-    const sinAll = Object.values(convs.leer()).filter(c => !recTapa(c) && esSinLeer(c));
+    const sinAll = Object.values(convs.leer()).filter(c => !recTapa(c) && esSinLeer(c) && !esSil(c));
     const pregsAll = PREG.filter(q => new Date(q.fecha).getTime() >= Date.now() - PREG_DIAS * 86400000);
     ponerNumerito(sinAll.length + pregsAll.length);
     if (NATIVO) avLimpiarResueltos(sinAll, pregsAll);
@@ -2636,7 +2662,15 @@ function pintar() {
     const recientes = todas.filter(c => c.ult && !esSinLeer(c)).sort((a, b) => tRec(b) - tRec(a));
     const arch = recientes.filter(esArchivada);
     const lista = TAB === 'sinleer' ? sin : (VER_ARCH ? arch : recientes.filter(c => QF || !esArchivada(c))).slice(0, 80);   // buscando: también las archivadas
-    const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('');
+    if (VER_SIL && !calladas.length) VER_SIL = false;
+    if (VER_SIL && !QF) {
+        const l = calladas.sort((a, b) => esSinLeer(b) - esSinLeer(a) || tUlt(b) - tUlt(a));
+        html += `<button class="btn2 sil-bt" data-versil>← Volver</button><div class="star-tit">🔕 Silenciadas <b>${l.length}</b><small>no avisan · ⋮ adentro de la charla para activarla</small></div>` +
+            (l.map(c => tarjeta(c, esSinLeer(c))).join('') || '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>');
+        if (ponerLista(html)) trasPintar();
+        return;
+    }
+    const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('') + (QF ? calladas.map(c => tarjeta(c, esSinLeer(c))).join('') : '');
     const cStar = VER_ARCH ? '' : stars.map(c => tarjeta(c, esSinLeer(c), true)).join('');
     if (cStar) html += `<div class="star-sec"><div class="star-tit">⭐ A seguir <b>${stars.length}</b><small>quedan acá hasta que toques ✓ Resuelto</small></div>${cStar}</div>`;
     if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
@@ -2648,11 +2682,15 @@ function pintar() {
     else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
         html += `<button class="btn2" data-verarch style="width:100%;height:42px;margin:6px 0 14px">${VER_ARCH ? '← Volver a Recientes' : `🗄 Archivadas (${arch.length})`}</button>`;
+    if (calladas.length && !QF && !VER_ARCH) {
+        const nv = calladas.filter(esSinLeer).length;
+        html += `<button class="btn2 sil-bt" data-versil>🔕 Silenciadas (${calladas.length})${nv ? ` · <b>${nv} sin ver</b>` : ''}</button>`;
+    }
     if (ponerLista(html)) trasPintar();
 }
 async function todoLeido() {
     // z52: SOLO las que se ven en la lista (filtros, búsqueda, ⭐ y reclamos ocultos quedan como estaban)
-    const seVe = c => (!FILTRO || c.cuenta === FILTRO) && (!recTapa(c) || FIL.rec || QF) && !esStar(c) && pasaFiltros(c) &&
+    const seVe = c => (!FILTRO || c.cuenta === FILTRO) && (!recTapa(c) || FIL.rec || QF) && !esStar(c) && !esSil(c) && pasaFiltros(c) &&
         pasaQF(c.nick || `venta ${c.venta}`, c.ult && c.ult.texto, c.ult && c.ult.mio, c.resumen, c.venta);
     const l = Object.values(convs.leer()).filter(c => seVe(c) && esSinLeer(c));
     if (!l.length || !confirm(`¿Marcar como leídas las ${l.length} conversaciones? Pasan a Recientes (y si vuelven a escribir, vuelven acá).`)) return;
@@ -5315,7 +5353,7 @@ const TUTO = [
     ['🛠', 'Instruir a Claude', 'Si Claude se equivocó, escribí cómo es y tocá 🛠: queda como regla para siempre, en la PC y en el celu.'],
     ['❓', 'Dudas', 'Cuando Claude no está seguro (ej. qué talle corresponde), te pregunta con botones. Lo que elegís queda anotado y no vuelve a preguntar.'],
     ['📦', 'Datos de la venta', 'Arriba ves el stock de cada producto, cuándo se armó el paquete (🎥) y el estado del envío.'],
-    ['🗄', 'Ordenar', 'Archivar la saca de la lista hasta que vuelva a escribir. ● Dejar sin leer la deja pendiente.'],
+    ['🗄', 'Ordenar', 'Archivar la saca de la lista hasta que vuelva a escribir. ● Dejar sin leer la deja pendiente. 🔕 Silenciar: entran los mensajes pero no avisa, queda abajo en Silenciadas.'],
 ];
 function verTutorial(forzar) {
     if (!forzar && localStorage.getItem(TUTO_LS)) return;
@@ -5769,6 +5807,50 @@ async function stockReal(arts, textoCli) {
     return titulos.length ? { stock_disponible, colores_con_stock_por_talle, ...(Object.keys(lo_que_pide).length ? { lo_que_pide } : {}) }
         : { aviso: 'No se pudo leer el stock: no afirmes disponibilidad.' };
 }
+// 🗑 z103: eliminar la pregunta en Mercado Libre (no se puede deshacer → siempre pregunta antes)
+function eliminarPregunta(q) {
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><span class="cta ${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
+        `<span>¿Eliminar la pregunta de <b>${esc(q.usuario.nick || 'el comprador')}</b>?</span></div>` +
+        `<div class="conf-msg">${esc(q.texto)}</div><div class="conf-pie">Se borra de Mercado Libre y no se puede deshacer</div>` +
+        `<div class="conf-bt"><button class="editar" data-no>Cancelar</button><button class="si rojo" data-si>🗑 Eliminar</button></div></div>`;
+    o.onclick = async e => {
+        const b = e.target.closest('[data-si]');
+        if (e.target.closest('[data-no]') || e.target === o) return o.remove();
+        if (!b || b.disabled) return;
+        b.disabled = true; b.textContent = 'Eliminando…';
+        try {
+            const r = await fetchConClave(`${ECOMM_PROXY}/ml-preg-borrar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cuenta: q.cuenta.toLowerCase(), question_id: q.id }) }, 20000);
+            const d = await r.json().catch(() => null);
+            if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
+            PREG = PREG.filter(x => x.id !== q.id); PREG_YA.set(String(q.id), Date.now());
+            o.remove(); toast('🗑 Pregunta eliminada');
+            if (ABIERTA === 'preg|' + q.id) history.back(); else pintar();
+        } catch (er) { b.disabled = false; b.textContent = '🗑 Eliminar'; toast('No se pudo eliminar: ' + (er.message || er), 7000); }
+    };
+    document.body.appendChild(o);
+}
+// 🚫 z103: Mercado Libre deja VER por API si está bloqueado, pero no bloquear (cerrado): se muestra cómo está en las dos
+// cuentas y se abre su página de Preguntas, donde está la opción. Al volver a la app se actualiza solo.
+function bloquearComprador(q) {
+    const o = document.createElement('div'); o.className = 'conf';
+    o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b style="flex:1">🚫 Bloquear a ${esc(q.usuario.nick || 'el comprador')}</b><button class="hdr-btn" data-x>✕</button></div>` +
+        `<div class="bloq-est">${CUENTAS.map(c => `<div data-bq="${esc(c.nombre)}"><span class="cta ${esc(c.nombre)}">${esc(c.nombre.charAt(0))}</span><span class="bq-t">Mirando…</span></div>`).join('')}</div>` +
+        `<div class="ayuda" style="margin:10px 2px 14px;line-height:1.45">Mercado Libre no deja bloquear desde otra app. En su página, con la cuenta <b>${esc(q.cuenta)}</b>, buscá esta pregunta y en sus opciones elegí bloquear para preguntar o para comprar.<br>Hacelo <b>antes de eliminar la pregunta</b>: después ya no la vas a encontrar.</div>` +
+        `<div class="conf-bt"><a class="si" target="_blank" href="https://www.mercadolibre.com.ar/preguntas/vendedor">Abrir Preguntas de Mercado Libre ↗</a></div></div>`;
+    const mirar = () => CUENTAS.forEach(async c => {
+        const el = o.querySelector(`[data-bq="${c.nombre}"] .bq-t`);
+        let d = null;
+        try { d = await fetchConClave(`${ECOMM_PROXY}/ml-bloqueo?cuenta=${c.nombre.toLowerCase()}&usuario=${encodeURIComponent(q.usuario.id)}`, {}, 20000).then(r => r.json()); } catch (e) {}
+        const v = (x, que) => x == null ? `<span>${que}: no pude ver</span>` : x ? `<span class="no">🚫 No puede ${que}</span>` : `<span class="ok">Puede ${que}</span>`;
+        el.innerHTML = d && d.ok ? v(d.preguntas, 'preguntar') + v(d.compras, 'comprar') : '😕 No pude ver cómo está';
+    });
+    const alVolver = () => { if (!o.isConnected) return document.removeEventListener('visibilitychange', alVolver); if (!document.hidden) mirar(); };
+    document.addEventListener('visibilitychange', alVolver);
+    o.onclick = e => { if (e.target.closest('[data-x]') || e.target === o) o.remove(); };
+    document.body.appendChild(o); mirar();
+}
 async function abrirPregunta(id) {
     const q = PREG.find(x => String(x.id) === String(id)); if (!q) return;
     ABIERTA = 'preg|' + id; IA_NOTA = '';
@@ -5776,7 +5858,9 @@ async function abrirPregunta(id) {
     const it = q.item || {};
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
     $('subIn').innerHTML = `<div class="sub-hd"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
-        `<b>${esc(q.usuario.nick || 'Pregunta')}</b><button class="hdr-btn" data-cerrar>✕</button></div>` +
+        `<b>${esc(q.usuario.nick || 'Pregunta')}</b>` +
+        `<button class="hd-mas" data-mas aria-label="Más opciones" style="margin-right:0"><svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></button>` +
+        `<button class="hdr-btn" data-cerrar>✕</button></div>` +
         `<div class="cuerpo" id="cuerpo">` +
         `<div class="compra" style="padding:8px"><div class="preg-item" style="margin:0">${it.foto ? `<img src="${esc(it.foto)}" alt="">` : ''}` +
         `<span style="-webkit-line-clamp:3" title="${esc(it.titulo || '')}"><b style="color:var(--text)">${esc(nombreCat(it) || it.titulo || it.id)}</b>${pidePor(q) ? ` <span class="cat-p">· pregunta por ${esc(pidePor(q))}</span>` : ''}${it.precio ? ` · $${Number(it.precio).toLocaleString('es-AR')}` : ''}</span></div>` +
@@ -5818,6 +5902,14 @@ async function abrirPregunta(id) {
     if (claveStock()) correrIA(() => casoPregunta(q), txt, IA_KEY_ABIERTA);       // arranca sola (o ya estaba lista)
     $('subIn').onclick = async e => {
         const t = e.target;
+        { const mn = $('subIn').querySelector('.hd-menu'); if (mn) { mn.remove(); if (t.closest('[data-mas]')) return; } }
+        if (t.closest('[data-mas]')) {
+            $('subIn').insertAdjacentHTML('beforeend', `<div class="hd-menu"><button data-pborrar><span>🗑</span>Eliminar pregunta</button>` +
+                `<button data-pbloq><span>🚫</span>Bloquear comprador</button></div>`);
+            return;
+        }
+        if (t.closest('[data-pborrar]')) return eliminarPregunta(q);
+        if (t.closest('[data-pbloq]')) return bloquearComprador(q);
         if (t.closest('[data-cerrar]')) return history.back();
         if (t.closest('#iaBtn')) return correrIA(() => casoPregunta(q), txt);
         if (t.closest('#pubBtn')) {
@@ -5947,7 +6039,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     const c0 = convs.leer()[`${cuenta}|${venta}`] || {};
     const hd = (nom, sub) => `<div class="sub-hd"><button class="hd-atras" data-cerrar aria-label="Atrás"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>` +
         `<button class="cta ${esc(cuenta)} hd-cta" data-detalle title="${esc(cuenta)} · detalle de la venta">${esc(String(cuenta).charAt(0))}</button>` +
-        `<button class="hd-nom" data-detalle><b>${esc(nom || c0.nom || c0.nick || 'Conversación')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>` +
+        `<button class="hd-nom" data-detalle><b><span class="sil-m" ${esSil(convs.leer()[`${cuenta}|${venta}`] || c0) ? '' : 'hidden'}>🔕 </span>${esc(nom || c0.nom || c0.nick || 'Conversación')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>` +
         `<a class="hdr-btn ic amarillo" target="_blank" title="Cambiar" href="https://rafa0600.github.io/Cambios/?venta=${esc(venta)}">🔁</a>` +
         `<a class="hdr-btn ic" target="_blank" title="Ver en Mercado Libre" href="https://www.mercadolibre.com.ar/ventas/${esc(venta)}/detalle">↗</a>` +
         `<button class="hd-mas" data-mas aria-label="Más opciones"><svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></button></div>`;
@@ -6134,6 +6226,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             si.insertAdjacentHTML('beforeend', `<div class="hd-menu">` +
                 it('data-star', st ? '✓' : '⭐', st ? 'Resuelto (sacar de A seguir)' : 'A seguir (anclar arriba)') +
                 it('data-noleido', '●', 'Dejar sin leer') +
+                (esSil(cc) ? it('data-sil', '🔔', 'Activar avisos (está silenciada)') : it('data-sil', '🔕', 'Silenciar conversación')) +
                 (ar ? it('data-desarch', '↩', 'Desarchivar') : it('data-arch', '🗑', 'Archivar')) +
                 it('data-notaprep', '📝', 'Nota para preparado') +
                 it('data-recargar', '↻', 'Actualizar') +
@@ -6159,6 +6252,15 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             const on = !esStar(convs.leer()[`${cuenta}|${venta}`] || {});
             marcarStar(cuenta, venta, on ? Date.now() : 0);
             return toast(on ? '⭐ A seguir · queda arriba de todo hasta que toques ✓ Resuelto' : '✓ Resuelto · sale de A seguir');
+        }
+        if (t.closest('[data-sil]')) {
+            const on = !esSil(convs.leer()[`${cuenta}|${venta}`] || { cuenta, venta }), m = si.querySelector('.sil-m');
+            try {
+                await marcarSil(cuenta, venta, on ? Date.now() : 0);
+                toast(on ? '🔕 Silenciada · no te avisa más; queda abajo de la lista, en Silenciadas' : '🔔 Vuelve a avisarte y a la lista de siempre');
+            } catch (er) { convs.poner({ cuenta, venta, sil: on ? 0 : Date.now(), silT: Date.now() }); return toast('⚠️ No se pudo ' + (on ? 'silenciar' : 'activar') + ': ' + (er.message || er)); }
+            if (m && m.isConnected) m.hidden = !on;
+            return;
         }
         if (t.closest('[data-noleido]')) { convs.poner({ cuenta, venta, manual: true }); toast('● Queda en Sin leer'); return history.back(); }
         if (t.closest('[data-leido]')) {
@@ -7285,6 +7387,7 @@ $('sub').addEventListener('click', e => { if (e.target === $('sub')) history.bac
 $('main').addEventListener('click', e => {
     if (e.target.closest('[data-todoleido]')) return todoLeido();
     if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
+    if (e.target.closest('[data-versil]')) { VER_SIL = !VER_SIL; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
     if (e.target.closest('[data-respondidas]')) return verRespondidas();
     if (e.target.closest('[data-irsinresp]')) { FIL.resp = 'falta'; guardarFil(); TAB = 'recientes'; pintar(); return window.scrollTo(0, 0); }
@@ -7328,7 +7431,7 @@ document.querySelectorAll('.sec').forEach(b => b.onclick = () => {
     if (SECCION === 'preguntas' && (!PREG_T || Date.now() - PREG_T > 60000)) cargarPreguntas();
 });
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-    TAB = b.dataset.t;
+    TAB = b.dataset.t; VER_SIL = false;
     if (TAB === 'sinleer' && FIL.resp === 'falta') { FIL.resp = ''; guardarFil(); }      // Sin leer = sin ese filtro
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
     pintar();
@@ -7360,7 +7463,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z102';
+const APP_VER = '2026-12-23z103';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
