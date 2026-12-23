@@ -57,10 +57,13 @@
         .ent-op button { border: none; background: none; color: var(--text); font: inherit; }
         .ent-op [data-entop] { flex: 1; text-align: left; padding: 14px; font-size: 15.5px; line-height: 1.35; min-height: 52px; } .ent-op [data-entop]:active { background: var(--surface-2); }
         .ent-op [data-ented] { flex: none; width: 50px; border-left: 1px solid var(--border); font-size: 16px; }
-        .ent-otra { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
-        .ent-otra textarea { flex: 1; min-height: 52px; max-height: 200px; resize: none; padding: 14px; border-radius: 14px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font: inherit; font-size: 16px; line-height: 1.35; }
-        .ent-otra textarea:focus { outline: none; border-color: var(--yellow); }
-        .ent-otra button { flex: none; height: 52px; padding: 0 18px; border-radius: 14px; border: none; background: var(--yellow); color: #000; font: inherit; font-weight: 800; } .ent-otra button:disabled { opacity: .35; }
+        .ent-op small, .ent-ed > small { display: block; color: var(--muted-2); font-size: 12.5px; font-weight: 700; margin-bottom: 3px; } .ent-op.era { border-color: var(--yellow); }
+        .ent-ed { background: var(--surface); border: 1px solid var(--border-bright); border-radius: 14px; padding: 12px 14px 10px; margin-bottom: 8px; } .ent-ed:focus-within { border-color: var(--yellow); } .ent-ed.otra { margin-top: 14px; }
+        .ent-ed textarea { display: block; width: 100%; box-sizing: border-box; min-height: 26px; max-height: 260px; resize: none; padding: 0; border: none; background: none; color: var(--text); font: inherit; font-size: 16px; line-height: 1.4; } .ent-ed textarea:focus { outline: none; }
+        .ent-ed.ia textarea { opacity: .5; }
+        .ent-bts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; } .ent-ed.vacio-tx .ent-bts { display: none; }
+        .ent-bts button { height: 42px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border-bright); background: none; color: var(--text); font: inherit; font-size: 15px; } .ent-bts button:disabled { opacity: .5; } .ent-bts [hidden] { display: none; }
+        .ent-bts [data-entgu] { margin-left: auto; border: none; padding: 0 18px; background: var(--yellow); color: #000; font-weight: 800; }
         .ent-pie { display: flex; justify-content: space-between; margin-top: 10px; } .ent-pie button { height: 44px; padding: 0 12px; border: none; background: none; color: var(--muted-2); font: inherit; font-size: 15px; } .ent-pie button:disabled { visibility: hidden; }
         .ent-fin { text-align: center; padding: 36px 16px 20px; line-height: 1.5; color: var(--muted-2); } .ent-fin big { display: block; font-size: 40px; margin-bottom: 8px; } .ent-fin b { color: var(--text); font-size: 18px; }
         .ent-mas { display: block; margin: 16px auto 0; height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid var(--border-bright); background: var(--surface); color: var(--text); font: inherit; font-weight: 700; } .ent-mas:disabled { opacity: .6; }
@@ -2878,7 +2881,9 @@ async function escanear() {
 // ══ z96: 🎓 ENTRENAR — la PC leyó las preguntas y charlas viejas y pregunta lo que no tiene claro (RESPUESTAS IA\entrenar.py).
 // De a una, con 3 respuestas posibles: tocar una = guardada y sigue la próxima. La PC arma la regla y la usan todos.
 let ENT = null, ENT_T = null, ENT_I = null, ENT_VIAJE = 0;       // ENT_I = id de la que está en pantalla
-const entPend = () => (ENT ? ENT.filas : []).filter(f => f.estado === 'pendiente');
+// z97: primero lo que más se repite
+const entPend = () => (ENT ? ENT.filas : []).filter(f => f.estado === 'pendiente').sort((a, b) => (b.veces || 0) - (a.veces || 0));
+const entOp = x => typeof x === 'string' ? { titulo: '', texto: x } : { titulo: (x && x.titulo) || '', texto: (x && x.texto) || '' };
 const entTxt = () => { if (!ENT) return 'La IA te pregunta y vos le enseñás'; const n = entPend().length;
     return n ? `${n} ${n === 1 ? 'pregunta' : 'preguntas'} para contestar` : 'La IA te pregunta y vos le enseñás'; };
 async function entPost(body) {
@@ -2903,6 +2908,24 @@ function abrirEntrenar() {
         `<div class="aj-body"><div id="entCard"><div class="cargando">Cargando…</div></div><div id="entHechas"></div></div>`;
     const atras = [];                                            // para "‹ Anterior"
     const buscar = (f, id) => (ENT ? ENT.filas : []).find(x => x.id === (id || f));
+    const opcion = (f, i) => { const x = entOp(f.opciones[i]);
+        return `<div class="ent-op${f.respuesta === x.texto ? ' era' : ''}" data-k="${i}"><button data-entop="${i}">${x.titulo ? `<small>${esc(x.titulo)}</small>` : ''}${esc(x.texto)}</button><button data-ented="${i}" aria-label="Editar esta respuesta">✏️</button></div>`; };
+    // z97: se escribe ahí mismo (una opción o la tuya) y ✨ la ordena y la redacta mejor
+    const editor = (titulo, txt, otra) => `<div class="ent-ed${otra ? ' otra' : ''}">${titulo ? `<small>${esc(titulo)}</small>` : ''}<textarea rows="1" maxlength="1000" placeholder="${otra ? 'Otra respuesta, con tus palabras' : 'Escribí la respuesta'}">${esc(txt)}</textarea>` +
+        `<div class="ent-bts"><button data-entia>✨ Mejorar</button><button data-entmio hidden>↩ Como estaba</button>${otra ? '' : '<button data-entcan>Cancelar</button>'}<button data-entgu>Guardar</button></div></div>`;
+    const alto = tx => { if (!tx) return; tx.style.height = 'auto'; tx.style.height = Math.min(260, tx.scrollHeight) + 'px'; tx.closest('.ent-ed').classList.toggle('vacio-tx', !tx.value.trim() && tx.closest('.otra') !== null); };
+    const mejorar = async (ed, f) => {
+        const tx = ed.querySelector('textarea'), b = ed.querySelector('[data-entia]'), idea = tx.value.trim();
+        if (!idea) return toast('Escribí la idea y tocá ✨');
+        const bts = [...ed.querySelectorAll('button')], libre = x => { ed.classList.toggle('ia', !x); tx.readOnly = !x; bts.forEach(y => { y.disabled = !x; }); b.textContent = x ? '✨ Mejorar' : '✨ Mejorando…'; };
+        libre(false); tx.blur();
+        try {
+            const d = await sugerirIA({ tipo: 'mensaje', solo_pc: true, entrenar_mejorar: { tipo: f.tipo, tema: f.tema, pregunta: f.pregunta, ejemplos: f.ejemplos, borrador: idea } }, '');
+            if (!d.mejorada) throw new Error('no devolvió nada');
+            tx.value = d.mejorada; ed._mio = idea; ed.querySelector('[data-entmio]').hidden = false;
+        } catch (er) { toast('No se pudo mejorar: ' + (/no está prendida/.test(er.message) ? 'la PC de la IA no contestó' : er.message || er)); }
+        libre(true); alto(tx);
+    };
     const tarjeta = forzar => {
         const c = o.querySelector('#entCard'); if (!ENT) { c.innerHTML = '<div class="vacio">No se pudieron leer las preguntas. Revisá la conexión.</div>'; return; }
         const P = entPend(), tot = ENT.filas.filter(f => f.estado !== 'salteada').length, hechas = tot - P.length;
@@ -2926,13 +2949,10 @@ function abrirEntrenar() {
             `<div class="ent-meta"><span>${f.tipo === 'pregunta' ? '❓ Preguntas' : '💬 Mensajes'}</span>${f.veces > 1 ? `<span>· pasó unas ${f.veces} veces</span>` : ''}</div>` +
             `<div class="ent-p">${esc(f.pregunta)}</div>` +
             (f.ejemplos.length ? `<div class="ent-ej">${f.ejemplos.map(x => `<div>“${esc(x)}”</div>`).join('')}</div>` : '') +
-            f.opciones.map((x, i) => `<div class="ent-op"><button data-entop="${i}">${esc(x)}</button><button data-ented="${i}" aria-label="Editar esta respuesta">✏️</button></div>`).join('') +
-            `<div class="ent-otra"><textarea rows="1" placeholder="Otra respuesta, con tus palabras"></textarea><button data-entgu disabled>Guardar</button></div>` +
+            `<div id="entOps">` + f.opciones.map((x, i) => opcion(f, i)).join('') + `</div>` +
+            editor('', (f.respuesta && !f.opciones.some(x => entOp(x).texto === f.respuesta)) ? f.respuesta : '', true) +
             `<div class="ent-pie"><button data-entant ${atras.length ? '' : 'disabled'}>‹ Anterior</button><button data-entsal>Saltar ›</button></div>`;
-        const tx = c.querySelector('textarea');
-        if (f.respuesta) { tx.value = f.respuesta; }
-        const alto = () => { tx.style.height = 'auto'; tx.style.height = Math.min(200, tx.scrollHeight + 2) + 'px'; c.querySelector('[data-entgu]').disabled = !tx.value.trim(); };
-        tx.oninput = alto; alto();
+        alto(c.querySelector('.ent-ed textarea'));
     };
     const lista = () => {
         const l = (ENT ? ENT.filas : []).filter(f => /contestada|aprendida|error|deshacer/.test(f.estado) && f.id !== ENT_I).sort((a, b) => b.t - a.t);
@@ -2954,12 +2974,19 @@ function abrirEntrenar() {
         try { await entPost(body); } catch (e) { Object.assign(f, antes); todo(true); toast('No se pudo guardar: ' + (e.message || e)); }
     };
     const responder = v => { const f = buscar(ENT_I); v = String(v || '').trim(); if (!f || !v) return; atras.push(f.id); ENT_I = null; cambiar(f, { estado: 'contestada', respuesta: v }, { accion: 'responder', id: f.id, respuesta: v }); };
+    o.addEventListener('input', e => { if (e.target.matches('.ent-ed textarea')) alto(e.target); });
     o.onclick = async e => {
         const q = s => e.target.closest(s), f = buscar(ENT_I); let b;
         if (q('[data-atras]')) return history.back();
-        if ((b = q('[data-entop]')) && f) return responder(f.opciones[+b.dataset.entop]);
-        if ((b = q('[data-ented]')) && f) { const tx = o.querySelector('textarea'); tx.value = f.opciones[+b.dataset.ented]; tx.oninput(); tx.focus(); tx.setSelectionRange(tx.value.length, tx.value.length); return; }
-        if (q('[data-entgu]')) return responder(o.querySelector('textarea').value);
+        if ((b = q('[data-entop]')) && f) return responder(entOp(f.opciones[+b.dataset.entop]).texto);
+        if ((b = q('[data-ented]')) && f) {                      // se edita en su lugar
+            const i = +b.dataset.ented, x = entOp(f.opciones[i]); o.querySelector('#entOps').innerHTML = f.opciones.map((_, k) => k === i ? editor(x.titulo, x.texto) : opcion(f, k)).join('');
+            const tx = o.querySelector('#entOps textarea'); alto(tx); tx.focus(); tx.setSelectionRange(tx.value.length, tx.value.length); return;
+        }
+        if (q('[data-entcan]') && f) { o.querySelector('#entOps').innerHTML = f.opciones.map((_, k) => opcion(f, k)).join(''); return; }
+        if (q('[data-entia]') && f) return mejorar(q('.ent-ed'), f);
+        if (q('[data-entmio]')) { const ed = q('.ent-ed'), tx = ed.querySelector('textarea'); tx.value = ed._mio || tx.value; q('[data-entmio]').hidden = true; alto(tx); return; }
+        if (q('[data-entgu]')) return q('.ent-ed').querySelector('textarea').value.trim() ? responder(q('.ent-ed').querySelector('textarea').value) : toast('Escribí la respuesta');
         if (q('[data-entsal]') && f) { atras.push(f.id); ENT_I = null; return cambiar(f, { estado: 'salteada' }, { accion: 'saltar', id: f.id }); }
         const volver = id => { const x = buscar(id); if (!x) return; ENT_I = id; cambiar(x, { estado: 'pendiente' }, { accion: 'volver', id }); };
         if (q('[data-entant]')) return volver(atras.pop());
@@ -7159,7 +7186,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-22z96';
+const APP_VER = '2026-12-23z97';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
