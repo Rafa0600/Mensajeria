@@ -724,6 +724,15 @@
         .preg-stock h6 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
         .pd-comp { font-size: 13px; color: var(--muted-2); margin: 0 0 6px; } .pd-comp b { color: var(--text); }
         .preg-stock table.st tr.sep th { position: static; text-align: left; color: var(--muted-2); font-size: 13px; font-weight: 700; padding: 8px 0 2px; } .pd-mas { display: block; width: 100%; height: 38px; margin-top: 6px; font-size: 14px; }
+        /* z101: un solo talle → los colores en 2 o 3 columnas (no una tira larga) */
+        .st-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px 12px; }
+        .st-g .g1 { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; } .st-g .g1[hidden] { display: none; }
+        .st-g .g1 span { font-size: 13.5px; font-weight: 600; line-height: 1.15; min-width: 0; }
+        .st-g .g1 b { flex: none; min-width: 46px; height: 30px; line-height: 30px; text-align: center; border-radius: 8px; font-family: 'Space Mono', monospace; font-size: 15px; color: var(--green); background: rgba(0,230,118,.12); }
+        .st-g .g1.poco b { color: var(--orange); background: rgba(255,152,0,.12); } .st-g .g1.cero b { color: var(--red); background: rgba(255,77,94,.12); } .st-g .g1.nube b { opacity: .6; }
+        .g-tit { color: var(--muted-2); font-size: 13px; font-weight: 700; padding: 8px 0 4px; }
+        .nueva-v { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 290; height: 40px; padding: 0 16px; border: none; border-radius: 20px; background: var(--yellow); color: #1a1600; font-weight: 800; font-size: 14px; white-space: nowrap; box-shadow: 0 4px 18px rgba(0,0,0,.35); cursor: pointer; }
+        @media (max-width: 600px) { .nueva-v { top: calc(64px + env(safe-area-inset-top)); } }
         .pide-c h6 + .st-wrap { margin-top: 2px; } .pide-c h6:not(:first-child) { margin-top: 12px; }
         .camb-h { margin: 8px 0 0; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--border-bright); border-left: 4px solid var(--orange); background: var(--surface-2); font-size: 13.5px; line-height: 1.5; } .camb-h.si { border-left-color: var(--green); }
         .camb-h .camb-q { font-weight: 700; color: var(--orange); margin-top: 2px; } .camb-h.si .camb-q { color: var(--green); } .camb-h .h-f { color: var(--muted-2); font-size: 12.5px; white-space: nowrap; }
@@ -4261,6 +4270,8 @@ function pideDeCharla(arts, msgs, uid, links) {
     const arma = (n, linkeado) => {
         const g = grillaDe(n); if (!g.vs.length) return null;
         const comp = mios.filter(a => a.n === n), cC = [...new Set(comp.map(a => a.c))], cT = [...new Set(comp.map(a => String(a.t)))], x = pidio(g, tx, cC);
+        // z101: "me queda grande el 3XL, lo quiero en 2XL": el 3XL es el que ya tiene, lo que pide es 2XL (si nombra colores no se toca)
+        if (!x.cs.length && x.ts.some(z => !cT.includes(String(z)))) x.ts = x.ts.filter(z => !cT.includes(String(z)));
         const nuevo = x.cs.some(c => !cC.includes(c)) || x.ts.some(z => !cT.includes(String(z)));
         // sin nada nuevo nombrado: solo si pide el cambio ("me quedó chico"), no si pregunta a qué hora pasa la moto
         if (linkeado ? !x.cs.length && !x.ts.length : !nuevo && (!camb || PREGUNTA_ENVIO.test(tx))) return null;
@@ -4287,16 +4298,19 @@ function pideHTML(P) {
         const falta = !p.cs.length || p.cs.some(c => !toca.some(z => { const e = g.celda(c, z); return e && stkDe(e) > 0; }));
         const en = toca.slice(0, 2), suma = c => en.reduce((n, z) => { const e = g.celda(c, z); return n + (e ? Math.max(0, stkDe(e)) : 0); }, 0);
         const ot = (p.nuevo || p.cs.length) && falta ? g.colores.filter(c => !filas.includes(c) && suma(c) > 0).sort((a, b) => suma(b) - suma(a)) : null;
-        const TOPE = 6, sep = ot ? `<tr class="sep"><th colspan="${ts.length + 1}">${ot.length ? `${filas.length ? 'También hay' : 'Hay'} en ${esc(en.join(' y '))}` : `En ${esc(en.join(' y '))} no hay ningún otro color`}</th></tr>` : '';
-        const tabla = filas.length || ot ? `<div class="st-wrap"><table class="st ${ts.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${ts.map(z => `<th class="${toca.includes(String(z)) ? 'toca' : ''}">${esc(z)}</th>`).join('')}</tr></thead>` +
-            filas.map(c => fila(c)).join('') + sep + (ot || []).map((c, k) => fila(c, k >= TOPE)).join('') + `</table></div>` +
+        const una = ot && en.length === 1 && ot.length > 1, TOPE = una ? 8 : 6;
+        const gri = una ? `<div class="g-tit">${filas.length ? 'También hay' : 'Hay'} en ${esc(en[0])}</div><div class="st-g">${ot.map((c, k) => { const e = g.celda(c, en[0]), v = ECOM_VIVO.has(e.sku); usados.add(e.sku); if (!v) nube = true;
+            return celdaG(c, stkDe(e), v, k >= TOPE); }).join('')}</div>` : '';
+        const sep = ot && !una ? `<tr class="sep"><th colspan="${ts.length + 1}">${ot.length ? `${filas.length ? 'También hay' : 'Hay'} en ${esc(en.join(' y '))}` : `En ${esc(en.join(' y '))} no hay ningún otro color`}</th></tr>` : '';
+        const tabla = filas.length || ot ? (filas.length || !una ? `<div class="st-wrap"><table class="st ${ts.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${ts.map(z => `<th class="${toca.includes(String(z)) ? 'toca' : ''}">${esc(z)}</th>`).join('')}</tr></thead>` +
+            filas.map(c => fila(c)).join('') + sep + (una ? [] : ot || []).map((c, k) => fila(c, k >= TOPE)).join('') + `</table></div>` : '') + gri +
             (ot && ot.length > TOPE ? `<button class="btn2 pd-mas" data-pidemas>▾ Ver ${ot.length - TOPE} más</button>` : '') : '';
         return `<h6>📦 ${p.cs.length || p.ts.length ? 'Lo que pide' : 'Stock de lo que compró'} · <span>${esc(p.n)}</span></h6>` +
             (comp.length ? `<div class="pd-comp">Compró ${comp.map(a => `<b>${a.q} × ${esc(a.c)} ${esc(a.t)}</b>`).join(' · ')}</div>` : '') + tabla;
     }).join('');
     return { h: h + (nube ? `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>` : ''), skus: [...usados] };
 }
-const verMasPide = box => { box.querySelectorAll('tr.mas').forEach(r => { r.hidden = false; }); box.querySelectorAll('[data-pidemas]').forEach(b => b.remove()); };
+const verMasPide = box => { box.querySelectorAll('.mas').forEach(r => { r.hidden = false; }); box.querySelectorAll('[data-pidemas]').forEach(b => b.remove()); };
 async function pintarPide(box, { cuenta, arts, msgs, uid }) {
     const esMio = m => String((m.from || {}).user_id) === uid;
     const dibuja = P => { if (!box.isConnected) return []; const x = P.length ? pideHTML(P) : { h: '', skus: [] };
@@ -4418,6 +4432,7 @@ function loPreguntado(q, arts) {
     if (!cols.length && !tls.length && !parecidos.length) return null;
     return { celdas, cols, tls, parecidos };
 }
+const celdaG = (c, n, vivo, mas) => `<div class="g1 ${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''}${vivo ? '' : ' nube'}${mas ? ' mas" hidden' : '"'}><span>${esc(c)}</span><b>${Math.max(0, n)}</b></div>`;
 function pintarLoPreguntado(q, arts) {
     const box = $('stockPreg'); if (!box) return;
     const pd = $('pideBox'), yaEsta = pd && pd.innerHTML && pd._pide ? pd._pide.map(p => p.n) : [];
@@ -4431,6 +4446,11 @@ function pintarLoPreguntado(q, arts) {
     const tabla = filas => {          // filas: [[color, [celdas]]]  (celdas vacías = no hay ese talle → 0)
         if (!filas.length) return '';
         const ts = ordenT.filter(t => lp.tls.includes(t) || filas.some(([, es]) => es.some(e => String(e.talle) === t)));
+        const sum = ([, es]) => es.reduce((s, e) => s + Math.max(0, num(e)), 0);
+        filas = [...filas].sort((a, b) => sum(b) - sum(a));
+        if (ts.length === 1) {
+            return `<div class="st-g">${filas.map(([c, es]) => { const e = es.find(x => String(x.talle) === ts[0]); if (e && !vivo(e)) hayNube = true; return celdaG(c, e ? num(e) : 0, !e || vivo(e)); }).join('')}</div>`;
+        }
         return `<div class="st-wrap"><table class="st ${ts.length > 3 ? 'muchos' : ''}"><thead><tr><th></th>${ts.map(t => `<th>${esc(t)}</th>`).join('')}</tr></thead>` +
             filas.map(([c, es]) => `<tr><th>${esc(c)}</th>${!es.length && !lp.tls.length ? `<td class="cero fila" colspan="${Math.max(1, ts.length)}">sin stock</td>` : ts.map(t => {
                 const e = es.find(x => String(x.talle) === t);
@@ -4443,7 +4463,7 @@ function pintarLoPreguntado(q, arts) {
     let h = '';
     if (lp.cols.length) h += tabla(lp.cols.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
     else if (lp.tls.length) {
-        const cs = [...new Set(lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).map(e => e.color))].slice(0, 16);
+        const cs = [...new Set(lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).map(e => e.color))];
         h += tabla(cs.map(c => [c, enTalles(c)]));
     }
     lp.parecidos.forEach(p => {
@@ -4451,7 +4471,7 @@ function pintarLoPreguntado(q, arts) {
         if (t) h += `<div class="ps-no">“${esc(p.w)}…”: parecidos →</div>` + t;
     });
     if (h && hayNube) h += `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>`;
-    box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real de lo que pregunta</h6>${h}</div>` : '';
+    box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real${lp.tls.length ? ` en <span>${esc(lp.tls.join(' y '))}</span>` : ' de lo que pregunta'}</h6>${h}</div>` : '';
 }
 // ══ z74: 🚚 VAN A INGRESAR — cortes que están en el taller (los mismos del "🚚 En camino" de Análisis de Ventas) ══
 // Para decir "Negro no hay, pero en aprox. 10 días van a ingresar en estos colores". Elegís qué cortes cuentan y
@@ -7273,7 +7293,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z100';
+const APP_VER = '2026-12-23z101';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -7288,6 +7308,27 @@ async function versionNueva() {
         return !!m;
     } catch { return false; }
 }
+// z101: con una charla abierta (o usándola) la página no se recarga sola y se seguía viendo la versión vieja sin saberlo
+// → aviso arriba; al tocarlo se actualiza y vuelve a la MISMA charla, con lo que estabas escribiendo.
+let HAY_NUEVA = false;
+async function avisarNueva() {
+    if (HAY_NUEVA || document.visibilityState !== 'visible' || !(await versionNueva())) return;
+    HAY_NUEVA = true;
+    const b = document.createElement('button'); b.className = 'nueva-v'; b.textContent = '✨ Versión nueva · tocá para actualizar'; b.onclick = actualizarApp;
+    document.body.appendChild(b);
+}
+function actualizarApp() {
+    const k = ABIERTA, t = $('msgTxt') && $('msgTxt').value;
+    if (k && t && t.trim()) try { sessionStorage.setItem('mensajes_borrador', JSON.stringify({ k, t })); } catch (e) {}
+    if (!k) return location.reload();
+    location.replace('./?' + (k.startsWith('preg|') ? 'preg=' + encodeURIComponent('x|' + k.slice(5)) : 'abrir=' + encodeURIComponent(k)));
+}
+(async () => {          // lo que estabas escribiendo antes de actualizar
+    let b = null; try { b = JSON.parse(sessionStorage.getItem('mensajes_borrador')); sessionStorage.removeItem('mensajes_borrador'); } catch (e) {}
+    for (let i = 0; b && i < 80; i++) { await sleep(300); const x = $('msgTxt');
+        if (ABIERTA === b.k && x) { if (!x.value) { x.value = b.t; x.dispatchEvent(new Event('input')); } return; } }
+})();
+setInterval(() => { if (ABIERTA) avisarNueva(); }, 60000);
 let ULT_AVISO = 0;          // cuándo se tocó un aviso (en ese rato no se recarga la página por versión nueva)
 const puedeRecargar = () => !ABIERTA && Date.now() - ULT_TOQUE > 15000 && !document.querySelector('.conf') && !CAMBIO_PEND.size && Date.now() - ULT_AVISO > 20000;
 document.addEventListener('visibilitychange', async () => {
@@ -7297,7 +7338,8 @@ document.addEventListener('visibilitychange', async () => {
     // z93: el resto espera un poco (antes salía todo junto justo cuando tocabas algo) y no se recarga la página si la estás usando
     await sleep(1500); bajarArchivados(); cargarLeidos();
     await sleep(3000);
-    if (puedeRecargar() && await versionNueva() && puedeRecargar()) location.reload();
+    if (!puedeRecargar()) return avisarNueva();
+    if (await versionNueva()) { if (puedeRecargar()) location.reload(); else avisarNueva(); }
 });
 setInterval(() => document.querySelectorAll('[data-hace]').forEach(el => {
     const h = hace(el.dataset.hace); el.textContent = el.classList.contains('cv-hace') ? ' · ' + h : h;
@@ -7319,7 +7361,8 @@ setInterval(async () => {
     cargarMensajes(Date.now() - ULT_COMPLETO > 5 * 60000);          // cada 90 s lo nuevo; cada 5 min revisa las recientes
     if (Date.now() - PREG_T > 3 * 60000) pregDeFondo();
     bajarArchivados();
-    if (puedeRecargar() && await versionNueva() && puedeRecargar()) location.reload();      // hay versión nueva: se actualiza sola
+    if (!puedeRecargar()) return avisarNueva();
+    if (await versionNueva()) { if (puedeRecargar()) location.reload(); else avisarNueva(); }      // hay versión nueva: se actualiza sola
 }, 90000);
 
 // Abrir directo el chat de una venta desde otra app (Envíos Flex: 💬 Mensaje → ?venta=<venta o pack>&cuenta=Mikra)
