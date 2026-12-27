@@ -3459,8 +3459,8 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v11', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
-try { localStorage.removeItem('mensajes_ia_v10'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
+const IA_LS = 'mensajes_ia_v12', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -4506,17 +4506,23 @@ function pintarLoPreguntado(q, arts) {
                 return `<td class="${n <= 0 ? 'cero' : n < 5 ? 'poco' : ''} ${vivo(e) ? '' : 'nube'}">${n}</td>`;
             }).join('')}</tr>`).join('') + `</table></div>`;
     };
-    const enTalles = c => lp.celdas.filter(e => e.color === c && (!lp.tls.length || lp.tls.includes(String(e.talle))));
+    // z104: conjunto (remera + short) → una tabla por prenda (juntas, el stock de una tapaba el 0 de la otra)
+    const mix = camMixtos(q.item || {}).length ? [...new Set(lp.celdas.map(e => e.n))] : [];
+    const cuerpo = (cel, cols) => {
+    const enTalles = c => cel.filter(e => e.color === c && (!lp.tls.length || lp.tls.includes(String(e.talle))));
     let h = '';
-    if (lp.cols.length) h += tabla(lp.cols.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
-    else if (lp.tls.length) {
-        const cs = [...new Set(lp.celdas.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).map(e => e.color))];
+    if (cols.length) h += tabla(cols.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
+    else if (!lp.cols.length && lp.tls.length) {
+        const cs = [...new Set(cel.filter(e => lp.tls.includes(String(e.talle)) && num(e) > 0).map(e => e.color))];
         h += tabla(cs.map(c => [c, enTalles(c)]));
     }
     lp.parecidos.forEach(p => {
         const t = tabla(p.sim.map(c => [c, enTalles(c).filter(e => lp.tls.length || num(e) > 0)]));
         if (t) h += `<div class="ps-no">“${esc(p.w)}…”: parecidos →</div>` + t;
     });
+    return h;
+    };
+    let h = mix.length > 1 ? mix.map(n => { const cel = lp.celdas.filter(e => e.n === n), t = cuerpo(cel, lp.cols.filter(c => cel.some(e => e.color === c))); return t ? `<div class="ps-no">${esc(n)}</div>` + t : ''; }).join('') : cuerpo(lp.celdas, lp.cols);
     if (h && hayNube) h += `<div class="ps-pie">los números claritos son de la nube (Ecom no contestó todavía)</div>`;
     box.innerHTML = h ? `<div class="preg-stock"><h6>📦 Stock real${lp.tls.length ? ` en <span>${esc(lp.tls.join(' y '))}</span>` : ' de lo que pregunta'}</h6>${h}</div>` : '';
 }
@@ -4536,20 +4542,73 @@ async function enCamino() {
 }
 function camCfg() {
     let c = {}; try { c = JSON.parse(localStorage.getItem(CAM_LS) || '{}'); } catch (e) {}
-    return { dias: c.dias > 0 ? c.dias : 10, cortes: c.cortes || {} };       // cortes: {"443": true|false} lo que tocaste
+    return { dias: c.dias > 0 ? c.dias : 10, cortes: c.cortes || {}, t: c.t || 0 };       // cortes: {"443": true|false} lo que tocaste
 }
-function camGuardar(c) { try { localStorage.setItem(CAM_LS, JSON.stringify(c)); } catch (e) {} }
+function camGuardar(c) { c.t = Date.now(); try { localStorage.setItem(CAM_LS, JSON.stringify(c)); } catch (e) {} }
 const camEdad = f => Math.max(0, Math.round((Date.now() - new Date(String(f).slice(0, 10) + 'T12:00')) / 86400000));
 const camOn = (cfg, k) => k.corte in cfg.cortes ? !!cfg.cortes[k.corte] : !k.viejo;
 const listaY = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : (a[0] || '');
+// z104: pregunta si vuelve a entrar ("¿te va a volver a entrar algún pack de blanco y negro?")
+const RE_INGRESO = /ingres|repon|reposici|\bentr(a|an|ar|ara|aran|aria|arian|en)\b|van? a (volver|tener|haber|llegar|venir)|vas a (volver|tener|recibir)|vuelven? a|volver(a|an|as)? a|tendran?\b|tendras\b|de nuevo|mas adelante|proximamente|cuando (hay|tienen|tenes|vuelven?|vienen?|llegan?)\b/;
+const pideIngreso = q => RE_INGRESO.test(sinAcento(q.texto || ''));
+// Lo que pide, juntando lo que preguntó en dos veces ("¿vuelve a entrar blanco y negro?" + "perdón, en talle 105")
+function camPide(q, arts) {
+    const lp = loPreguntado(q, arts) || {}, it = q.item || {}, u = l => [...new Set(l)];
+    const otras = PREG.filter(x => x.id !== q.id && x.usuario.id === q.usuario.id && (x.item || {}).id === it.id).map(x => loPreguntado(x, arts)).filter(Boolean);
+    let cols = lp.cols && lp.cols.length ? lp.cols : u(otras.flatMap(o => o.cols)), tls = (lp.tls && lp.tls.length ? lp.tls : u(otras.flatMap(o => o.tls))).map(String);
+    // "¿cuándo vuelve a entrar?" sin nombrar nada, en una publicación de un solo color y talle: es ese
+    if (!cols.length && !tls.length && pideIngreso(q) && (it.skus || []).length === 1) { cols = u(arts.map(a => a.c)); tls = u(arts.map(a => String(a.t))); }
+    if (!cols.length && !tls.length) return null;
+    return { cols, tls, celdas: lp.celdas || u(arts.map(a => a.n)).flatMap(n => grillaDe(n).vs.map(e => ({ ...e, n }))) };
+}
+// Conjuntos (pack con prendas de artículos DISTINTOS: Remera + Short): para que haya, tienen que estar TODAS sus prendas
+function camMixtos(it) {
+    if (!CAT) return [];
+    const abre = s => ({ sku: String(s), cs: (CAT.packs[s] || []).map(x => CAT.bySku[x]).filter(Boolean) });
+    const mixto = v => new Set(v.cs.map(e => e.titulo)).size > 1;
+    const mios = (it.skus || []).map(abre).filter(mixto); if (!mios.length) return [];
+    // también los otros talles/colores del mismo conjunto (en las publicaciones nuevas cada uno es otra publicación)
+    const tit = new Set(mios.map(v => (CAT.bySku[v.sku] || {}).titulo).filter(Boolean));
+    const ya = new Set(mios.map(v => v.sku));
+    return mios.concat(Object.keys(CAT.packs).filter(s => !ya.has(s) && tit.has((CAT.bySku[s] || {}).titulo)).map(abre).filter(mixto));
+}
+const camNum = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+const camCortes = mios => [...new Set(mios.map(r => String(r.corte)))].map(corte => {
+    const rs = mios.filter(r => String(r.corte) === corte), fecha = rs.map(r => r.fecha).sort()[0];
+    return { corte, fecha, u: rs.reduce((s, r) => s + Number(r.u || 0), 0), edad: camEdad(fecha), viejo: camEdad(fecha) > ENCAMINO_VIEJO };
+}).sort((a, b) => a.edad - b.edad);
+function camCalcMixto(rows, vs, tls, cols, cfg, ing) {
+    const cum = (v, c, t) => (c == null || v.cs.some(e => e.color === c)) && (t == null || v.cs.some(e => String(e.talle) === t));
+    const hay = v => v.cs.every(e => camNum(e) > 0), nom = v => (CAT.bySku[v.sku] || {}).color || [...new Set(v.cs.map(e => e.color))].join(' y ');
+    const sin = new Set();
+    (cols.length ? cols : [null]).forEach(c => (tls.length ? tls : [null]).forEach(t => {
+        let l = vs.filter(v => cum(v, c, t));
+        if (c != null && l.some(v => nom(v) === c)) l = l.filter(v => nom(v) === c);      // pide "negro": el conjunto Negro, no "Rojo / Negro"
+        if (l.some(hay) && !(ing && c != null && t == null)) return;
+        l.filter(v => !hay(v)).forEach(v => sin.add(v));
+    }));
+    const faltan = v => v.cs.filter(e => camNum(e) <= 0), fs = new Set([...sin].flatMap(faltan).map(e => e.sku));
+    const mios = rows.filter(r => fs.has(String(r.sku)) && Number(r.u) > 0), cortes = camCortes(mios);
+    const activos = new Set(cortes.filter(k => camOn(cfg, k)).map(k => k.corte)), por = new Map();
+    mios.filter(r => activos.has(String(r.corte))).forEach(r => por.set(String(r.sku), (por.get(String(r.sku)) || 0) + Number(r.u)));
+    const g = new Map(), det = new Map(), u = l => [...new Set(l)];
+    [...sin].filter(v => faltan(v).every(e => por.has(e.sku))).forEach(v => {
+        const k = nom(v), o = g.get(k) || { c: k, ts: [], pidio: false }; g.set(k, o);
+        o.ts.push(...u(v.cs.map(e => String(e.talle)))); o.pidio = o.pidio || v.cs.some(e => cols.includes(e.color));
+        faltan(v).forEach(e => det.set(e.sku, { n: e.titulo, c: e.color, t: e.talle, u: por.get(e.sku) }));
+    });
+    const disp = u(vs.filter(v => hay(v) && (!tls.length || tls.some(t => cum(v, null, t)))).map(nom));
+    const viene = [...g.values()].map(o => ({ ...o, txt: !tls.length && disp.includes(o.c) ? `${o.c} en ${camTalles(u(o.ts))}` : o.c }));
+    return { cortes, activos, viene, otros: [], yaHay: [], disp, det: [...det.values()],
+        tengo: cols.filter(c => disp.includes(c) && !viene.some(v => v.c === c)),
+        noViene: cols.filter(c => vs.some(v => cum(v, c, null)) && !disp.includes(c) && !viene.some(v => v.pidio && (v.c === c || nrmPal(v.c).includes(nrmPal(c))))) };
+}
+const camTalles = ts => `talle${ts.length > 1 ? 's' : ''} ${listaY([...ts].sort((a, b) => talleOrden(a) - talleOrden(b)))}`;
 // rows del /encamino → qué viene, qué ya hay y qué pidió que no viene. tls/cols = lo que nombra la pregunta.
-function camCalc(rows, titulos, tls, cols, cfg) {
-    const num = e => { const v = ECOM_VIVO.get(e.sku); return v && v[1] != null ? v[1] : (e.stock != null ? Number(e.stock) : 0); };
+function camCalc(rows, titulos, tls, cols, cfg, ing) {
+    const num = camNum;
     const mios = rows.filter(r => titulos.includes(r.titulo) && Number(r.u) > 0);
-    const cortes = [...new Map(mios.map(r => [String(r.corte), null])).keys()].map(corte => {
-        const rs = mios.filter(r => String(r.corte) === corte), fecha = rs.map(r => r.fecha).sort()[0];
-        return { corte, fecha, u: rs.reduce((s, r) => s + Number(r.u || 0), 0), edad: camEdad(fecha), viejo: camEdad(fecha) > ENCAMINO_VIEJO };
-    }).sort((a, b) => a.edad - b.edad);
+    const cortes = camCortes(mios);
     const activos = new Set(cortes.filter(k => camOn(cfg, k)).map(k => k.corte));
     const stockDe = r => { const e = (CAT && CAT.bySku[r.sku]) || grillaDe(r.titulo).celda(r.color, r.talle); return e ? num(e) : 0; };
     const porColor = new Map();          // color → Map(talle → hay stock ahora)
@@ -4564,22 +4623,28 @@ function camCalc(rows, titulos, tls, cols, cfg) {
         // z76: sin talle, un color que ya tiene stock en algún talle NO se nombra (es "disponible"): solo los que hoy no hay
         // (antes iba "se reponen Azul Marino (S, M y 2XL)…": demasiada información)
         const algo = !tls.length && titulos.some(n => { const g = grillaDe(n); return g.talles.some(t => { const e = g.celda(c, t); return e && num(e) > 0; }); });
-        if (algo) return yaHay.push(c);
+        // z104: salvo que pregunte justo si ese color vuelve a entrar: van los talles que hoy no hay
+        if (algo && !(ing && cols.includes(c))) return yaHay.push(c);
+        if (algo) return viene.push({ c, txt: `${c} en ${camTalles(faltan)}`, pidio: true });
         viene.push({ c, nuevo: true, txt: c, pidio: cols.includes(c) });
     });
     viene.sort((a, b) => (b.pidio - a.pidio) || a.c.localeCompare(b.c, 'es'));
     const disp = [...new Set(titulos.flatMap(n => { const g = grillaDe(n);
         return g.colores.filter(c => (tls.length ? tls : g.talles).some(t => { const e = g.celda(c, String(t)) || g.celda(c, t); return e && num(e) > 0; })); }))];
     const noViene = cols.filter(c => !porColor.has(c) && !disp.includes(c));
-    return { cortes, activos, viene, yaHay, disp, noViene };
+    // z104: si lo que pidió viene, se nombra solo eso (los demás van aparte, sin sumarlos al mensaje)
+    const pid = viene.filter(v => v.pidio), tengo = pid.length ? cols.filter(c => disp.includes(c) && !pid.some(v => v.c === c)) : [];
+    return { cortes, activos, viene: pid.length ? pid : viene, otros: pid.length ? viene.filter(v => !v.pidio).map(v => v.c) : [], yaHay, disp, noViene, tengo, det: [] };
 }
 // La frase para el mensaje
 function camFrase(x, tls, dias, conDisp) {
     const pre = tls.length ? `En talle ${listaY(tls)}` : '';
     const nu = x.viene.map(v => v.txt);
+    // z104: pack de blanco y negro → "En talle 105 tenemos Negro, y en aproximadamente 10 días va a ingresar Blanco."
+    if (x.tengo.length && nu.length && !conDisp) return `${pre ? pre + ' tenemos' : 'Tenemos'} ${listaY(x.tengo)}, y en aproximadamente ${dias} días ${nu.length > 1 ? 'van' : 'va'} a ingresar ${listaY(nu)}.`;
     const d = conDisp && x.disp.length ? `${pre ? pre + ' tenemos' : 'Tenemos'} disponibles ${listaY(x.disp)}. ` : '';
     if (!nu.length) return d.trim();
-    return d + `${d ? 'Y en' : pre ? pre + ', en' : 'En'} aproximadamente ${dias} días van a ingresar ${nu.length > 1 ? 'en los colores' : 'en'} ${listaY(nu)}.`;
+    return d + `${d ? 'Y en' : pre ? pre + ', en' : 'En'} aproximadamente ${dias} días ${nu.length > 1 ? 'van a ingresar en los colores' : 'va a ingresar'} ${listaY(nu)}.`;
 }
 // Mete la frase antes del saludo de cierre ("Cualquier consulta…", "Esperamos su compra", "Saludos") si lo hay
 function camInsertar(txt, frase) {
@@ -4602,31 +4667,34 @@ function camHaceFalta(lp) {
 function camNota(c) {
     const { x, tls, dias } = c;
     const nu = x.viene.map(v => v.txt);
-    return (`Decile que eso no hay ahora, pero que en aproximadamente ${dias} días ${tls.length ? `en talle ${listaY(tls)} ` : ''}van a ingresar ` +
-        `${nu.length > 1 ? 'los colores' : 'el color'} ${listaY(nu)}. Frase corta: solo esos colores, sin detallar talles por color ni "se reponen", sin fecha exacta. ` +
+    if (x.tengo.length) return (`Decile que ${tls.length ? `en talle ${listaY(tls)} ` : ''}tenemos ${listaY(x.tengo)} y que en aproximadamente ${dias} días ${nu.length > 1 ? 'van' : 'va'} a ingresar ${listaY(nu)}. ` +
+        'Frase corta, sin fecha exacta y sin listar otros colores.').slice(0, 490);
+    return (`Decile que eso no hay ahora, pero que en aproximadamente ${dias} días ${tls.length ? `en talle ${listaY(tls)} ` : ''}` +
+        `${nu.length > 1 ? 'van a ingresar los colores' : 'va a ingresar el color'} ${listaY(nu)}. Frase corta: solo esos colores, sin detallar talles por color ni "se reponen", sin fecha exacta. ` +
         'Si querés, nombrá también los colores que hay disponibles.').slice(0, 490);
 }
 async function pintarCamino(q, arts) {
     const box = $('camBox'); if (!box) return;
-    const id = 'preg|' + q.id;
-    if (!HABLA_STOCK.test(q.texto || '')) { box.innerHTML = ''; return; }
+    const id = 'preg|' + q.id, ing = pideIngreso(q);
+    if (!ing && !HABLA_STOCK.test(q.texto || '')) { box.innerHTML = ''; return; }
     let rows; try { rows = await enCamino(); } catch (e) { return; }
     if (ABIERTA !== id || !box.isConnected) return;
-    const titulos = [...new Set(arts.map(a => a.n))];
-    const lp = loPreguntado(q, arts);
+    const lp = camPide(q, arts); if (!lp) { box.innerHTML = ''; return; }
+    const { tls, cols } = lp, cfg = camCfg(), mix = camMixtos(q.item || {});
+    const x = mix.length ? camCalcMixto(rows, mix, tls, cols, cfg, ing) : camCalc(rows, [...new Set(arts.map(a => a.n))], tls, cols, cfg, ing);
     // z75: solo si pregunta por algo que NO hay (color sin stock, o talle sin stock). "¿Qué colores tenés?" no.
-    if (!camHaceFalta(lp)) { box.innerHTML = ''; return; }
-    const tls = lp.tls.map(String), cols = lp.cols;
-    const cfg = camCfg(), x = camCalc(rows, titulos, tls, cols, cfg);
-    if (!x.cortes.length) { box.innerHTML = ''; return; }
+    // z104: o si pregunta si vuelve a entrar algo que hoy falta en algún talle; en un conjunto, si le falta alguna prenda
+    if (!x.cortes.length || !(mix.length || camHaceFalta(lp) || (ing && x.viene.some(v => v.pidio)))) { box.innerHTML = ''; return; }
     const conDisp = !!box.dataset.disp;
     box.innerHTML = `<div class="cam"><h6>🚚 Van a ingresar<span class="cam-d">en aprox. <button data-camd="-1">−</button><b>${cfg.dias}</b><button data-camd="1">+</button> días</span></h6>` +
         `<div class="cam-cs">${x.cortes.map(k => `<button class="cam-c ${x.activos.has(k.corte) ? 'on' : ''} ${k.viejo ? 'viejo' : ''}" data-camc="${esc(k.corte)}" ` +
             `title="${k.viejo ? 'Hace más de ' + ENCAMINO_VIEJO + ' días en el taller: arranca apagado' : 'Tocá para sacarlo o ponerlo'}">${x.activos.has(k.corte) ? '✓ ' : ''}#${esc(k.corte)} · hace ${k.edad} d · ${k.u} u</button>`).join('')}</div>` +
         (x.noViene.length ? `<div class="cam-no">${esc(listaY(x.noViene))}: no viene en ${x.activos.size === 1 ? 'ese corte' : 'estos cortes'}</div>` : '') +
         `<div class="cam-v">${tls.length ? `En talle <b style="color:var(--text)">${esc(listaY(tls))}</b> ` : ''}${x.viene.length
-            ? `van a ingresar: <b>${esc(x.viene.map(v => v.txt).join(', '))}</b>` : x.activos.size ? 'no ingresa nada que no haya ya.' : '— ningún corte elegido —'}</div>` +
-        (x.yaHay.length ? `<div class="cam-y">Ya hay (no se nombra): ${esc(x.yaHay.join(', '))}</div>` : '') +
+            ? `${x.viene.length > 1 ? 'van' : 'va'} a ingresar: <b>${esc(x.viene.map(v => v.txt).join(', '))}</b>` : x.activos.size ? 'no ingresa nada que no haya ya.' : '— ningún corte elegido —'}</div>` +
+        (x.det.length ? `<div class="cam-y">Falta y viene: ${esc(x.det.slice(0, 4).map(d => `${d.n} ${d.c} ${d.t} (${d.u} u)`).join(' · '))}${x.det.length > 4 ? '…' : ''}</div>` : '') +
+        (x.otros.length ? `<div class="cam-y">También vienen (no se nombran): ${esc(x.otros.join(', '))}</div>` : '') +
+        (x.yaHay.length && !x.viene.some(v => v.pidio) ? `<div class="cam-y">Ya hay (no se nombra): ${esc(x.yaHay.join(', '))}</div>` : '') +
         (x.viene.length ? `<label class="cam-chk"><input type="checkbox" data-camdisp ${conDisp ? 'checked' : ''}> Nombrar también lo disponible${x.disp.length ? ` (${esc(x.disp.slice(0, 6).join(', '))}${x.disp.length > 6 ? '…' : ''})` : ''}</label>` +
             `<div class="cam-bt"><button class="btn2" data-camtxt>✍️ Sumar al mensaje</button><button class="btn2 ia-btn" data-camia>🤖 Respuesta con esto</button></div>` : '') + `</div>`;
     box._cam = { x, tls, dias: cfg.dias, conDisp };
@@ -4643,11 +4711,27 @@ async function pintarCamino(q, arts) {
     };
 }
 // Lo que recibe la IA (solo si tocaste "🤖 Respuesta con esto" en esa pregunta)
+// z104: si no lo tocaste, va igual la lista de lo que hoy está en 0 y viene en camino (la regla de cuándo decirlo está en las instrucciones)
+async function camLista(q) {
+    const c = camCfg(), cfg = c.t ? { cam_cfg: { dias: c.dias, cortes: c.cortes, t: c.t } } : {};
+    try {
+        const rows = await Promise.race([enCamino(), sleep(3000).then(() => null)]); if (!rows) return cfg;
+        if (!CAT) await cargarCatalogo().catch(() => {});
+        const tit = [...new Set(artsDePub(q.item || {}).map(a => a.n))], mios = rows.filter(r => tit.includes(r.titulo) && Number(r.u) > 0);
+        const on = new Set(camCortes(mios).filter(k => camOn(c, k)).map(k => k.corte)), viene = mios.filter(r => { const e = CAT.bySku[r.sku]; return on.has(String(r.corte)) && (!e || camNum(e) <= 0); });
+        if (!viene.length) return cfg;
+        const art = {}; viene.forEach(r => { const a = art[r.titulo] = art[r.titulo] || {}, l = a[r.color] = a[r.color] || []; if (!l.includes(String(r.talle))) l.push(String(r.talle)); });
+        Object.values(art).forEach(a => Object.keys(a).forEach(k => { a[k] = camTalles(a[k]); }));
+        const vs = new Set(viene.map(r => String(r.sku))), conj = camMixtos(q.item || {}).filter(v => { const f = v.cs.filter(e => camNum(e) <= 0); return f.length && f.every(e => vs.has(e.sku)); })
+            .map(v => `${(CAT.bySku[v.sku] || {}).color || v.cs[0].color} talle ${(CAT.bySku[v.sku] || {}).talle || v.cs[0].talle}`);
+        return { ...cfg, van_a_ingresar: { en_aproximadamente_dias: c.dias, hoy_sin_stock_y_viene: art, ...(conj.length ? { conjuntos_que_vuelven_a_estar: [...new Set(conj)].slice(0, 40) } : {}) } };
+    } catch (e) { return cfg; }
+}
 function camIA(q) {
     const b = $('camBox');
     if (CAM_IA !== String(q.id) || !b || !b._cam || !b._cam.x.viene.length) return {};
     const { x, tls, dias } = b._cam;
-    return { van_a_ingresar: { en_aproximadamente_dias: dias, ...(tls.length ? { en_talle: tls.join(', ') } : {}), colores: x.viene.map(v => v.txt),
+    return { van_a_ingresar: { en_aproximadamente_dias: dias, ...(x.tengo.length ? { ya_hay_de_lo_que_pidio: x.tengo } : {}), ...(tls.length ? { en_talle: tls.join(', ') } : {}), colores: x.viene.map(v => v.txt),
         instruccion: `Lo que pide no hay ahora. Decile lo que hay (si algo sirve) y que en aproximadamente ${dias} días van a ingresar ESTOS colores${tls.length ? ' en ese talle' : ''} (solo estos; no prometas fecha exacta ni otros colores).` } };
 }
 // Artículos RELACIONADOS (mismo nombre de base: "Biker Dama C/Bolsillos" ↔ "… Chaya") con sus talles con stock y,
@@ -4684,7 +4768,7 @@ async function casoPregunta(q) {
     const anteriores = PREG.filter(x => x.usuario.id === q.usuario.id && x.id !== q.id).map(x => x.texto);
     const por = {};
     (it.variantes || []).forEach(v => { if (v.disponibles > 0) (por[v.color || '-'] = por[v.color || '-'] || []).push(v.talle); });
-    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it, q.texto || '').catch(() => null)]);
+    const [ctx, sp] = await Promise.all([contextoDe(q.cuenta, q.usuario.id, [it.id]).catch(() => null), stockPub(it, q.texto || '').catch(() => null)]), cam = await camLista(q);
     return { tipo: 'pregunta', cuenta: q.cuenta.toLowerCase(), qid: String(q.id), pregunta: q.texto, nickname: q.usuario.nick, item_id: it.id,
         zona_del_que_pregunta: zonaUsuario(q.usuario) || 'no se sabe',
         otras_preguntas_suyas_ahora: anteriores,
@@ -4693,7 +4777,7 @@ async function casoPregunta(q) {
         // stock real de cada prenda (si la publicación es un pack, de cada artículo del pack, TODOS sus colores)
         stock_por_articulo: sp ? sp.stock : { [it.titulo || 'publicación']: por },
         ...(sp ? { la_publicacion_trae: sp.vende } : {}), ...relPreg(it, q.texto), ...histParaIA(ctx),
-        ...(c => c ? { compra_de_la_que_habla: { articulos: artsTexto(c), envio: envioCompraIA(c.envio) } } : {})(compraDeQue(ctx, it)), ...camIA(q) };
+        ...(c => c ? { compra_de_la_que_habla: { articulos: artsTexto(c), envio: envioCompraIA(c.envio) } } : {})(compraDeQue(ctx, it)), ...cam, ...camIA(q) };
 }
 function relPreg(it, texto) {
     try {
@@ -7463,7 +7547,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-23z103';
+const APP_VER = '2026-12-27z104';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
