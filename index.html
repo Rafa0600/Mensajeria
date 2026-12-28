@@ -3459,8 +3459,8 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v12', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
-try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
+const IA_LS = 'mensajes_ia_v13', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); localStorage.removeItem('mensajes_ia_v12'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
     get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
@@ -5573,6 +5573,15 @@ function dirNuevaDe(d) {
     const m = l && l.match(/\b(?:a|en|hacia)\s+((?:av\.?\s+|avenida\s+)?[A-Za-zÁÉÍÓÚÑáéíóúñü.' ]{3,40}?\s*\d{2,5}\b.*)$/i);
     return m ? m[1].trim() : '';
 }
+// z106: "Compró:" lo escribe la app con la compra real de ML (la IA puso "2 ×" en una compra de 1)
+function conCompraReal(res) {
+    const info = infoAbierta(), ords = (info && info.orders) || [];
+    if (!CAT || !ords.length || !(res || []).some(x => /^\s*compr[oó]\s*:/i.test(x))) return res || [];
+    const vivas = ords.filter(o => o.status !== 'cancelled'), a = articulosDe(vivas.length ? vivas : ords);
+    if (!a.length) return res;
+    const real = 'Compró: ' + a.slice(0, 4).map((x, k) => `${x.q} × ${k && a[k - 1].n === x.n ? '' : x.n + ' '}${x.c || ''} ${x.t || ''}`.replace(/\s+/g, ' ').trim()).join(' + ') + (a.length > 4 ? ` + ${a.length - 4} más` : '');
+    return res.map(x => /^\s*compr[oó]\s*:/i.test(x) ? real : x);
+}
 function infoAbierta() { return CONV_ABIERTA ? INFO.get(`${CONV_ABIERTA.cuenta}|${CONV_ABIERTA.venta}`) : null; }
 function dirNuevaHTML(d) {
     const nueva = dirNuevaDe(d), info = infoAbierta(), sh = info && info.ship;
@@ -5646,7 +5655,7 @@ async function correrIA(datosFn, txt, key, notaFija) {
     const pintarRes = d => {
         if (IA_ACT && IA_ACT.txt === txt) Object.assign(IA_ACT, { caso, d, pintar: nd => { if (out.isConnected) pintarRes(nd); } });
         out.innerHTML = `<div class="ia">` +
-            ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${d.resumen.map(x => `<div class="rl">${renglon(x)}</div>`).join('')}</div>` : '') +
+            ((d.resumen || []).length ? `<div class="ia-caja que"><h6>📋 Qué pasa</h6>${conCompraReal(d.resumen).map(x => `<div class="rl">${renglon(x)}</div>`).join('')}</div>` : '') +
             dirNuevaHTML(d) +
             ((d.recomendacion || []).length ? `<div class="ia-caja conv"><h6>💡 Conviene</h6>${d.recomendacion.map(x => `<div class="rl">${renglon(x)}</div>`).join('')}</div>` : '') +
             (d.duda ? `<div class="ia-duda">❓ <b>${esc(d.duda.pregunta)}</b>` +
@@ -7547,7 +7556,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-27z104';
+const APP_VER = '2026-12-28z106';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
