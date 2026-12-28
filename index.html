@@ -1716,7 +1716,7 @@ async function revisar(c, completo) {
     if (info && !(info.orders || []).length) info = null;
     if (!info && (esSinLeer({ ...c, ...datos }) || !c.est || !c.nick || (completo && !final))) info = await infoVenta(c.cuenta, c.venta).catch(() => null);
     // z52: en la vuelta completa, el estado del envío se actualiza (cada 20 min como mucho): antes quedaba el del principio
-    else if (info && completo && !final && info.ship && info.ship.id && Date.now() - (info._shipT || 0) > 20 * 60000) {
+    else if (info && completo && !final && info.ship && info.ship.id && Date.now() - (info._shipT || 0) > (datos.ult && !datos.ult.yo ? 4 : 20) * 60000) {      // z107: sin contestar → cada 4 min
         const sh = await mlGet(ctaDe(c.cuenta), `/api/shipments/${info.ship.id}`).catch(() => null);
         info._shipT = Date.now(); if (sh) info.ship = sh;
     }
@@ -1729,7 +1729,7 @@ async function revisar(c, completo) {
         convs.poner(datos); return;
     }
     convs.poner(datos);
-    RT.set(k, { r: m, info, iaKey: claveMsj(c.cuenta, c.venta, m.msgs) });
+    RT.set(k, { r: m, info, iaKey: claveMsj(c.cuenta, c.venta, m.msgs, info) });
 }
 // completo = también revisa las conversaciones de los últimos 10 días (por si el cliente volvió a escribir)
 // Charlas compartidas en la nube (mikra-historial): las que algún equipo (o el aviso de cada minuto) vio SIN LEER.
@@ -1773,8 +1773,10 @@ function aplicarSnap(x) {
     const orders = x.i.orders || [], o0 = orders[0] || {}, b = o0.buyer || {};
     const info = { orders, ship: x.i.ship || null, nick: b.nickname || '', buyerId: String(b.id || ''), nombre: nomCompleto(b), fecha: o0.date_created || '' };
     const m = { cta, uid: String(x.m.uid), msgs, estado: x.m.estado || null, maxLargo: x.m.maxLargo || 350 };
-    const iaKey = claveMsj(x.cuenta, x.venta, msgs);
-    if (x.ia && x.ia.d && x.ia_k === iaKey && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null);
+    const i0 = INFO.get(k), lu = s => new Date((s && s.last_updated) || 0).getTime() || 0;
+    if (i0 && i0.ship && info.ship && lu(i0.ship) > lu(info.ship)) { info.ship = i0.ship; info._shipT = i0._shipT; }      // z107: el envío de este equipo es más nuevo
+    const iaKey = claveMsj(x.cuenta, x.venta, msgs, info);
+    if (x.ia && x.ia.d && x.ia_k === iaKey && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null, Number(x.ia.gen) || Number(x.t) || 0);
     // lo que ya tiene este equipo es más nuevo (lo trajo de ML después) → no se pisa
     const rt = RT.get(k);
     if (rt && rt.r && rt.r.msgs.length > msgs.length) return false;
@@ -3459,13 +3461,13 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v13', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
-try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); localStorage.removeItem('mensajes_ia_v12'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
+const IA_LS = 'mensajes_ia_v14', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); localStorage.removeItem('mensajes_ia_v12'); localStorage.removeItem('mensajes_ia_v13'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
-    get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL ? o : null; },
-    poner(k, d, caso) {
-        const o = iaCache.leer(); o[k] = { d, caso, t: Date.now() };
+    get(k) { const o = iaCache.leer()[k]; return o && Date.now() - o.t < IA_TTL && (k.startsWith('preg|') || !vencioIA(o.d, o.t, Date.now())) ? o : null; },
+    poner(k, d, caso, t) {          // t = cuándo se pensó (las de la nube pueden ser de hace rato)
+        const o = iaCache.leer(); o[k] = { d, caso, t: t || Date.now() };
         // z52: tope aparte para preguntas y mensajes (muchas preguntas preparadas por la nube borraban las de los mensajes)
         const ks = Object.keys(o).sort((a, b) => o[b].t - o[a].t), esP = x => x.startsWith('preg|');
         ks.filter(esP).slice(60).forEach(x => delete o[x]);
@@ -3473,7 +3475,28 @@ const iaCache = {
         try { localStorage.setItem(IA_LS, JSON.stringify(o)); } catch (e) {}
     },
 };
-const claveMsj = (cuenta, venta, msgs) => { const u = msgs[msgs.length - 1] || {}; return `${cuenta}|${venta}|${msgs.length}|${u.id || cuandoMsg(u)}`; };
+// 28-12: "huella" del ENVÍO que va en la clave de la respuesta preparada: si el paquete salió, se entregó, se canceló, no había
+// nadie o cambió la fecha, la respuesta vieja ya no sirve y se hace otra. IGUAL en la app (Mensajeria.html) y en la nube (mikra-historial).
+function huellaEnvio(ship, orders) {
+    const os = orders || [], s = (ship && ship.status) || '', sub = String((ship && ship.substatus) || '');
+    if (s === 'cancelled' || (os.length && os.every(o => o.status === 'cancelled'))) return 'canc';
+    if (!s) return '-';
+    const prep = /^(ready_to_ship|handling|pending)$/.test(s);
+    const x = s !== 'shipped' ? '' : /rescheduled/.test(sub) ? 'repro' : sub === 'receiver_absent' ? 'aus' : '';
+    const est = prep || s === 'shipped' ? String(((ship.shipping_option || {}).estimated_delivery_time || {}).date || '').slice(0, 10) : '';
+    return [prep ? 'prep' : s, x, est].filter(Boolean).join('.');
+}
+// Una respuesta que nombra el día ("se despacha hoy", "llega mañana") vence al cambiar el día o al pasar el corte (14/15 hs) o las 21
+const RE_DIA = /(^|[^a-záéíóúñ])(hoy|mañana|ayer|lunes|martes|mi[ée]rcoles|jueves|viernes|s[áa]bado|domingo)(?![a-záéíóúñ])/i;
+function franjaIA(t) {
+    const d = new Date(t - 3 * 3600e3), h = d.getUTCHours();        // hora argentina
+    return d.toISOString().slice(0, 10) + (h >= 21 ? 'd' : h >= 15 ? 'c' : h >= 14 ? 'b' : 'a');
+}
+function vencioIA(d, gen, ahora) {
+    if (!d || !gen || franjaIA(gen) === franjaIA(ahora)) return false;
+    return RE_DIA.test([...(d.opciones || []).map(o => o.texto || ''), ...(d.resumen || []), ...(d.recomendacion || [])].join(' · '));
+}
+const claveMsj = (cuenta, venta, msgs, info) => { const u = msgs[msgs.length - 1] || {}; return `${cuenta}|${venta}|${msgs.length}|${u.id || cuandoMsg(u)}|e:${huellaEnvio(info && info.ship, info && info.orders)}`; };
 const IA_EN_CURSO = new Map();     // clave → { p, t0 }
 function iaPara(key, datosFn) {
     const c = iaCache.get(key);
@@ -3600,6 +3623,8 @@ function envioIA(s) {
         e.entregado = isNaN(dd) ? fechaTxt(hist.date_delivered)
             : `${fechaTxt(dd.toLocaleDateString('sv-SE', { timeZone: TZ }))} ${dd.toLocaleTimeString('es-AR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false })}`;
     }
+    if (s.status === 'shipped' && s.substatus === 'receiver_absent') e.novedad = 'el repartidor fue y no había nadie';
+    if (s.status === 'shipped' && /rescheduled/.test(s.substatus || '')) e.novedad = 'la entrega se reprogramó';
     if (s.status === 'delivered') e.cambio_moto_se_hace = diaDespacho('self_service');   // corte 14 hs, como "Confirmar cambio (moto)"
     return e;
 }
@@ -5632,6 +5657,34 @@ async function medirDirNueva(out) {
     km.innerHTML = txt + `<br><a class="btn2" target="_blank" rel="noopener" href="${esc(mapa)}">🗺 Ver recorrido en Google Maps</a>`;
 }
 
+// ══ z107: el ENVÍO cambió (salió, se entregó, no había nadie…) mientras la respuesta ya estaba armada → se hace otra sola.
+// Se mira al abrir la charla, cada 2 min mientras está abierta y al volver a la ventana.
+const firmaEnv = info => info ? `${huellaEnvio(info.ship, info.orders)}~${estadoEnvio(info.ship, (info.orders || [])[0]).txt}` : '';
+async function refrescarEnvio(cuenta, venta, info) {
+    const sh0 = info && info.ship, k = `${cuenta}|${venta}`;
+    if (!sh0 || !sh0.id || /^(delivered|cancelled)$/.test(sh0.status) || Date.now() - (info._shipT || 0) < 60000) return;
+    const sh = await mlGet(ctaDe(cuenta), `/api/shipments/${sh0.id}`).catch(() => null);
+    info._shipT = Date.now(); if (!sh || !sh.status) return;
+    info.ship = sh;
+    if (sh.status === 'cancelled') { INFO.delete(k); await infoVenta(cuenta, venta).catch(() => INFO.set(k, info)); }      // cancelada: también cambian las órdenes
+}
+async function vigilarEnvio(alAbrir) {
+    const C = CONV_ABIERTA; if (!C || !C.info) return false;
+    const k = `${C.cuenta}|${C.venta}`, ahora = () => INFO.get(k) || C.info;
+    if (ABIERTA !== k) return false;
+    await refrescarEnvio(C.cuenta, C.venta, ahora());
+    if (ABIERTA !== k || CONV_ABIERTA !== C || firmaEnv(ahora()) === C.env) return false;
+    const t = $('msgTxt'), b = $('iaBtn'), i = ahora();
+    if (!alAbrir && b && b.classList.contains('pensando')) return false;       // está pensando algo tuyo: en la próxima vuelta
+    const nueva = firmaEnv(i).split('~')[0] !== C.env.split('~')[0], mio = t ? textoPropio(t) : '';
+    if (nueva && t && !mio) t.value = '';                 // la sugerencia vieja sin tocar no queda en la caja
+    if (!alAbrir || mio) toast(`🚚 El envío cambió: ${estadoEnvio(i.ship, (i.orders || [])[0]).txt}` + (nueva && mio ? ' · revisá lo que escribiste' : ''));
+    abrirConversacion(C.cuenta, C.venta, true);
+    return true;
+}
+setInterval(() => { if (document.visibilityState === 'visible' && CONV_ABIERTA) vigilarEnvio().catch(() => {}); }, 120000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CONV_ABIERTA) vigilarEnvio().catch(() => {}); });
+
 let CONV_ABIERTA = null;            // { cuenta, venta } de la conversación abierta
 let IA_KEY_ABIERTA = null;          // clave de la conversación abierta (para guardar la que se pide a mano)
 const key2 = () => IA_KEY_ABIERTA;
@@ -6148,7 +6201,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     if (yaEsta && yaEsta.r && yaEsta.info && (yaEsta.info.orders || []).length) {
         info = yaEsta.info; r = yaEsta.r;
         mensajesDe(cuenta, venta, true).then(r2 => {            // abrirla = leída también en ML
-            RT.set(`${cuenta}|${venta}`, { ...yaEsta, r: r2, iaKey: claveMsj(cuenta, venta, r2.msgs) });
+            RT.set(`${cuenta}|${venta}`, { ...yaEsta, r: r2, iaKey: claveMsj(cuenta, venta, r2.msgs, yaEsta.info) });
             if (ABIERTA === `${cuenta}|${venta}` && claveMsj(cuenta, venta, r2.msgs) !== claveMsj(cuenta, venta, r.msgs)) abrirConversacion(cuenta, venta, true);
         }).catch(() => {});
     } else
@@ -6221,7 +6274,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     { const u = msgs[msgs.length - 1];
       convs.poner({ cuenta, venta, ...(info.orders.length ? resumenInfo(info) : {}), ult: ultimos(msgs, uid), fotosAdj: fotosDe(msgs, uid), pideCambio: esCharlaCambio(msgs, uid), estado, n: 0, manual: false, visto: Date.now(),
           t: (u && new Date(cuandoMsg(u)).getTime()) || (antes || {}).t || Date.now() });
-      RT.set(`${cuenta}|${venta}`, { r, info, iaKey: claveMsj(cuenta, venta, msgs) });
+      RT.set(`${cuenta}|${venta}`, { r, info, iaKey: claveMsj(cuenta, venta, msgs, info) });
       estadoReclamo(cuenta, estado, info, (antes || {}).rec).then(rec => convs.poner({ cuenta, venta, rec })).catch(() => {}); }
     alFondo();
     { const cb = $('casoBar'); if (cb) pintarCasoBar(cb, { venta, info }); }      // z83: caso de Flex arriba
@@ -6279,7 +6332,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => autoAlto(txt);
     if (txt && escrito && !txt.value) { txt.value = escrito; txt.dispatchEvent(new Event('input')); }
-    IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs); CONV_ABIERTA = { cuenta, venta };
+    IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs, info); CONV_ABIERTA = { cuenta, venta, info, env: firmaEnv(info) };
     pintarAdj();                         // z42: si volvió a dibujar la misma charla, las fotos siguen
     if (txt) IA_DATOS = { datosFn: () => casoMensaje(cuenta, venta, info, r), txt, key: IA_KEY_ABIERTA };
     else INI_DATOS = { k: `${cuenta}|${venta}`, datosFn: () => casoMensaje(cuenta, venta, info, r) };      // z87: ✨ en Iniciar conversación
@@ -6294,6 +6347,9 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
         if (!ult || ult.yo || ult.respondido || c.ult && (c.ult.yo || c.ult.respondido) || bloqueo(c.estado)) return;
         out.innerHTML = ''; ponerMarcarResp(out);
         if (!faltaResp(c) || (esArchivada(c) && !c.manual) || !txt || !$('iaBtn') || !claveStock()) return;
+        // z107: primero cómo está el envío AHORA (si salió / se entregó, vigilarEnvio vuelve a dibujar y se hace otra respuesta)
+        const mov = await Promise.race([vigilarEnvio(true).catch(() => false), sleep(2500)]);
+        if (mov || !out.isConnected || ABIERTA !== k) return;
         // ¿ya se registró el cambio que pidió y no escribió nada nuevo? → la confirmación, lista al toque
         const pv = await Promise.race([cambioHecho(cuenta, venta).catch(() => null), sleep(3000)]);
         if (!out.isConnected || ABIERTA !== k) return;
@@ -7556,7 +7612,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-28z106';
+const APP_VER = '2026-12-28z107';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
