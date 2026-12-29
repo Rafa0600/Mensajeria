@@ -5972,7 +5972,7 @@ function eliminarPregunta(q) {
             if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
             PREG = PREG.filter(x => x.id !== q.id); PREG_YA.set(String(q.id), Date.now());
             o.remove(); toast('🗑 Pregunta eliminada');
-            if (ABIERTA === 'preg|' + q.id) history.back(); else pintar();
+            if (ABIERTA === 'preg|' + q.id) { vaciarCaja(); history.back(); } else pintar();
         } catch (er) { b.disabled = false; b.textContent = '🗑 Eliminar'; toast('No se pudo eliminar: ' + (er.message || er), 7000); }
     };
     document.body.appendChild(o);
@@ -5999,6 +5999,7 @@ function bloquearComprador(q) {
 }
 async function abrirPregunta(id) {
     const q = PREG.find(x => String(x.id) === String(id)); if (!q) return;
+    if (ABIERTA && ABIERTA !== 'preg|' + id && sinMandar()) { if (!(await preguntarDescartar())) return; vaciarCaja(); }      // z108
     ABIERTA = 'preg|' + id; IA_NOTA = '';
     history.pushState({ conv: true }, '');
     const it = q.item || {};
@@ -6082,6 +6083,7 @@ async function abrirPregunta(id) {
                 if (!d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
                 PREG = PREG.filter(x => x.id !== q.id); PREG_YA.set(String(q.id), Date.now());
                 toast('✓ Respondida');
+                txt.value = '';
                 if (ABIERTA === 'preg|' + id) history.back();     // z52: si ya te fuiste a otra, no te la cierra
             } catch (err) { b.disabled = false; b.textContent = '➤'; toast('No se pudo responder: ' + (err.message || err), 7000); }
         }
@@ -6171,9 +6173,10 @@ function verPrep(filas) {
     detalle(yo, false);
 }
 async function abrirConversacion(cuenta, venta, recargar, sinPush) {
+    if (!recargar && ABIERTA && ABIERTA !== `${cuenta}|${venta}` && sinMandar()) { if (!(await preguntarDescartar())) return; vaciarCaja(); }      // z108
     // z52: si se vuelve a dibujar la MISMA charla (escribió de nuevo, ↻, aviso), lo que estabas escribiendo no se borra
     const tPrev = $('msgTxt'), escrito = tPrev && CONV_ABIERTA && ABIERTA === `${cuenta}|${venta}` &&
-        CONV_ABIERTA.cuenta === cuenta && String(CONV_ABIERTA.venta) === String(venta) ? tPrev.value : '';
+        CONV_ABIERTA.cuenta === cuenta && String(CONV_ABIERTA.venta) === String(venta) ? tPrev.value : '', iaPrev = escrito ? tPrev.dataset.ia || '' : '';
     ABIERTA = `${cuenta}|${venta}`;
     if (!recargar) IA_NOTA = '';         // z52: la indicación ✍️ de otra charla no se usa acá (🔀 Combinar la usaba)
     const sub = $('sub'), si = $('subIn');
@@ -6331,7 +6334,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
     si.querySelectorAll('[data-adj]').forEach(b => { if (/\.(jpe?g|png|webp|gif|heic|bmp)\b/i.test(`${b.dataset.adj} ${b.textContent}`)) verAdjunto(ctaDe(cuenta), b); });
     const txt = $('msgTxt');
     if (txt) txt.oninput = () => autoAlto(txt);
-    if (txt && escrito && !txt.value) { txt.value = escrito; txt.dispatchEvent(new Event('input')); }
+    if (txt && escrito && !txt.value) { txt.value = escrito; if (iaPrev) txt.dataset.ia = iaPrev; txt.dispatchEvent(new Event('input')); }
     IA_KEY_ABIERTA = claveMsj(cuenta, venta, msgs, info); CONV_ABIERTA = { cuenta, venta, info, env: firmaEnv(info) };
     pintarAdj();                         // z42: si volvió a dibujar la misma charla, las fotos siguen
     if (txt) IA_DATOS = { datosFn: () => casoMensaje(cuenta, venta, info, r), txt, key: IA_KEY_ABIERTA };
@@ -7526,13 +7529,65 @@ window.addEventListener('popstate', () => {
     const fg = document.querySelector('.fg'), cf = [...document.querySelectorAll('.conf')].pop();
     if ((fg || cf) && $('sub').classList.contains('open')) {
         if (fg) fg.remove();
-        else { const x = cf.querySelector('[data-x], [data-no]'); if (x) x.click(); else cf.dispatchEvent(new MouseEvent('click', { bubbles: true })); if (cf.isConnected) cf.remove(); }
+        else { const x = cf.querySelector('[data-x], [data-no]'); if (x) x.click(); else cf.dispatchEvent(new MouseEvent('click', { bubbles: true })); if (cf.isConnected && !cf.dataset.toco) cf.remove(); }
         history.pushState({ conv: true }, '');
         return;
     }
-    if ($('sub').classList.contains('open')) cerrarSub();
+    if (!$('sub').classList.contains('open')) return;
+    if (sinMandar()) {            // z108: hay algo escrito → la charla queda y se pregunta
+        history.pushState({ conv: true }, '');
+        const k = ABIERTA;
+        return preguntarDescartar().then(si => { if (si && ABIERTA === k) { vaciarCaja(); history.back(); } });
+    }
+    cerrarSub();
 });
-$('sub').addEventListener('click', e => { if (e.target === $('sub')) history.back(); });
+// ══ z108: LO ESCRITO NO SE PIERDE. Tocar al costado, ← / atrás, abrir otra charla o cerrar la ventana con algo tuyo sin
+// mandar → pregunta. Una sugerencia sin tocar no cuenta (se vuelve a armar sola).
+function sinMandar() {
+    const t = $('msgTxt'), b = $('msgEnviar'), s = $('sub');
+    if (!t || !s.classList.contains('open') || s.classList.contains('cierra') || (b && b.textContent === '…')) return null;    // '…' = se está mandando
+    const texto = textoPropio(t), fotos = FOTOS_K && FOTOS_K === ABIERTA ? FOTOS_ADJ.length : 0;
+    return texto || fotos ? { texto, fotos } : null;
+}
+function vaciarCaja() {
+    const t = $('msgTxt'); if (t) { t.value = ''; autoAlto(t); }
+    if (FOTOS_K && FOTOS_K === ABIERTA) limpiarAdj();
+}
+function preguntarDescartar(que) {
+    if (document.querySelector('.conf.descartar')) return Promise.resolve(false);
+    const s = que || sinMandar() || { texto: '', fotos: 0 };
+    return new Promise(res => {
+        const o = document.createElement('div'); o.className = 'conf descartar';
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>${s.titulo || '✏️ Tenés un mensaje sin mandar'}</b></div>` +
+            `<div class="conf-msg">${esc(s.texto)}${s.fotos ? `${s.texto ? '\n' : ''}📎 ${s.fotos} archivo${s.fotos > 1 ? 's' : ''}` : ''}</div>` +
+            `<div class="conf-pie">Si salís, se borra</div>` +
+            `<div class="conf-bt"><button class="editar" data-si>🗑 Descartar</button><button class="si" data-no>Seguir escribiendo</button></div></div>`;
+        o.onclick = e => {
+            if (e.target.closest('[data-si]')) { o.remove(); return res(true); }
+            if (e.target.closest('[data-no]') || e.target === o) { o.remove(); if (!que && $('msgTxt')) $('msgTxt').focus(); res(false); }
+        };
+        document.body.appendChild(o);
+        o.querySelector('[data-no]').focus();
+    });
+}
+// dónde se apretó: si marcás texto con el mouse y soltás afuera, eso no es "tocar al costado"
+let APRETO = null;
+document.addEventListener('pointerdown', e => { APRETO = e.target; }, true);
+$('sub').addEventListener('click', e => { if (e.target === $('sub') && APRETO === e.target) history.back(); });
+// lo mismo en los carteles donde se escribe (Iniciar conversación, nota para preparado)
+const CARTEL_TXT = '.ini-txt, .np-ta';
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches(CARTEL_TXT)) e.target.closest('.conf').dataset.toco = '1'; }, true);
+document.addEventListener('click', e => {
+    const o = e.target.closest && e.target.closest('.conf'); if (!o || !o.dataset.toco) return;
+    const afuera = e.target === o, ta = o.querySelector(CARTEL_TXT);
+    if (!ta || !ta.value.trim() || !(afuera || e.target.closest('[data-x]'))) return;
+    e.stopPropagation();
+    if (afuera && e.isTrusted && APRETO !== o) return;
+    preguntarDescartar({ texto: ta.value.trim(), titulo: ta.matches('.np-ta') ? '✏️ Tenés una nota sin guardar' : '' })
+        .then(si => { if (si) { delete o.dataset.toco; o.click(); } else if (ta.isConnected) ta.focus(); });
+}, true);
+let ACTUALIZANDO = false;          // "✨ Versión nueva" ya guarda lo escrito
+if (!NATIVO) window.addEventListener('beforeunload', e => { if (!ACTUALIZANDO && (sinMandar() || document.querySelector('.conf[data-toco]'))) { e.preventDefault(); e.returnValue = ''; } });
 $('main').addEventListener('click', e => {
     if (e.target.closest('[data-todoleido]')) return todoLeido();
     if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
@@ -7612,7 +7667,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-28z107';
+const APP_VER = '2026-12-29z108';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
@@ -7639,6 +7694,7 @@ async function avisarNueva() {
 function actualizarApp() {
     const k = ABIERTA, t = $('msgTxt') && $('msgTxt').value;
     if (k && t && t.trim()) try { sessionStorage.setItem('mensajes_borrador', JSON.stringify({ k, t })); } catch (e) {}
+    ACTUALIZANDO = true;
     if (!k) return location.reload();
     location.replace('./?' + (k.startsWith('preg|') ? 'preg=' + encodeURIComponent('x|' + k.slice(5)) : 'abrir=' + encodeURIComponent(k)));
 }
@@ -7765,7 +7821,7 @@ if (NATIVO) {
     if (APPP && APPP.addListener) APPP.addListener('backButton', ev => {
         const sub = $('sub').classList.contains('open'), cf = [...document.querySelectorAll('.conf')].pop();
         if (cf && !sub) {           // cartel/hoja suelta (Filtrar…) → se cierra
-            const x = cf.querySelector('[data-listo], [data-x], [data-no]'); if (x) x.click(); if (cf.isConnected) cf.remove(); return;
+            const x = cf.querySelector('[data-listo], [data-x], [data-no]'); if (x) x.click(); if (cf.isConnected && !cf.dataset.toco) cf.remove(); return;
         }
         if (ev && ev.canGoBack) return history.back();
         if (APPP.minimizeApp) APPP.minimizeApp().catch(() => APPP.exitApp()); else APPP.exitApp();
