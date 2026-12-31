@@ -1788,7 +1788,8 @@ function aplicarSnap(x) {
     const i0 = INFO.get(k), lu = s => new Date((s && s.last_updated) || 0).getTime() || 0;
     if (i0 && i0.ship && info.ship && lu(i0.ship) > lu(info.ship)) { info.ship = i0.ship; info._shipT = i0._shipT; }      // z107: el envío de este equipo es más nuevo
     const iaKey = claveMsj(x.cuenta, x.venta, msgs, info);
-    if (x.ia && x.ia.d && x.ia_k === iaKey && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null, Number(x.ia.gen) || Number(x.t) || 0);
+    // z111: las que la nube preparó ANTES del cambio de instrucciones ("te enviamos", sin asegurar lo que compró) no se usan: se piden de nuevo
+    if (x.ia && x.ia.d && x.ia_k === iaKey && (Number(x.ia.gen) || Number(x.t) || 0) >= 1798753413000 && !iaCache.get(iaKey)) iaCache.poner(iaKey, x.ia.d, x.ia.caso || null, Number(x.ia.gen) || Number(x.t) || 0);
     // lo que ya tiene este equipo es más nuevo (lo trajo de ML después) → no se pisa
     const rt = RT.get(k);
     if (rt && rt.r && rt.r.msgs.length > msgs.length) return false;
@@ -3504,7 +3505,7 @@ async function sugerirIA(datos, nota) {
 // se piden de fondo apenas se cargan, y al abrir cualquier conversación arranca sola.
 // Quedan guardadas en el celu con una clave que incluye el último mensaje: si el cliente
 // escribe algo nuevo, la vieja ya no sirve y se pide otra.
-const IA_LS = 'mensajes_ia_v15', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
+const IA_LS = 'mensajes_ia_v16', IA_TTL = 12 * 3600 * 1000, IA_PRECARGA = 5;
 try { localStorage.removeItem('mensajes_ia_v10'); localStorage.removeItem('mensajes_ia_v11'); localStorage.removeItem('mensajes_ia_v12'); localStorage.removeItem('mensajes_ia_v13'); } catch (e) {}      // z99: las guardadas antes no sabían si la compra fue Flex o Colecta
 const iaCache = {
     leer() { try { return JSON.parse(localStorage.getItem(IA_LS) || '{}'); } catch (e) { return {}; } },
@@ -4518,8 +4519,8 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
         envio: preguntoEnvio ? { ...envio, zona: zonaDe(info.ship) }
             : envio.cambio_moto_se_hace ? { estado: envio.estado, tipo: envio.tipo, entregado: envio.entregado, cambio_moto_se_hace: envio.cambio_moto_se_hace }
             : { estado: envio.estado || est.txt, tipo: envio.tipo || (tipo && tipo.ia) || '',
-                // la fecha de despacho va, salvo que esté POSTERGADA (faltan días): si no preguntó, mejor no nombrarla
-                ...(envio.se_despacha && !despachoPostergado(info.ship) ? { se_despacha: envio.se_despacha } : {}) },
+                // z111: la fecha real va SIEMPRE (sin ella la IA la inventaba: "mañana" y salía el lunes); si falta mucho, avisada para que no la nombre
+                ...(envio.se_despacha ? { se_despacha: envio.se_despacha } : {}), ...(envio.despacho_postergado ? { despacho_postergado: true } : {}) },
         comprador_pregunto_por_envio: preguntoEnvio,
         ...stock, ...histParaIA(ctx), ...rec,
         ...(recibe ? { cambio_ya_registrado: { hecho: cuando(new Date(cReg.t).toISOString()), va_a_recibir: textoRecibe(recibe) } } : {}) };
@@ -7759,7 +7760,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-31z110';
+const APP_VER = '2026-12-31z111';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
