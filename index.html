@@ -15,7 +15,7 @@
         :root {
             --bg: #080810; --surface: #0f0f1a; --surface-2: #16162a; --surface-3: #1d1d36;
             --border: #1c1c2e; --border-bright: #2a2a40;
-            --text: #e0e0f0; --muted: #6a6a85; --muted-2: #8a8aa5;
+            --text: #e0e0f0; --muted: #8b8ba8; --muted-2: #a0a0bb;
             --yellow: #FFE600; --green: #00e676; --blue: #40c4ff; --red: #ff4d5e;
             --purple: #c58bff; --orange: #ffaa44;
             --mikra: #2f7bff; --chaya: #e0408a;
@@ -135,6 +135,7 @@
         .btn-fil i { font-style: normal; font-family: 'Space Mono', monospace; font-size: 11px; background: var(--yellow); color: #000;
             border-radius: 9px; padding: 0 6px; line-height: 17px; }
         .btn-fil i:empty, .btn-fil[hidden] { display: none; }
+        .sep-rec { margin: 14px 4px 8px; font-size: 13px; font-weight: 700; color: var(--muted-2); } .sep-rec b { color: var(--text); margin-left: 4px; }
         .fil-act { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
         .fil-act button { height: 28px; border-radius: 16px; border: 1px solid rgba(255,230,0,.5); background: rgba(255,230,0,.07);
             color: var(--yellow); font-size: 12px; font-weight: 700; padding: 0 10px; }
@@ -251,7 +252,7 @@
         .cta { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; flex: none; }
         .cta.Mikra { background: var(--mikra); } .cta.Chaya { background: var(--chaya); }
         .cv-nick { font-size: 15px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .cv-hora { font-size: 11.5px; color: var(--muted-2); flex: none; }
+        .cv-hora { font-size: 12px; color: var(--muted-2); flex: none; }
         .cv-n { font-family: 'Space Mono', monospace; font-size: 12px; font-weight: 700; background: var(--yellow); color: #000;
             border-radius: 20px; padding: 1px 8px; flex: none; }
         .cv-msg { margin-top: 6px; font-size: 13.5px; line-height: 1.4; color: var(--text); overflow: hidden;
@@ -561,7 +562,7 @@
         .msg.el .burb { background: var(--surface-3); border-bottom-left-radius: 5px; }
         .msg.yo .burb { background: rgba(255,230,0,.13); border: 1px solid rgba(255,230,0,.25); border-bottom-right-radius: 5px; }
         .msg.nuevo .burb { box-shadow: 0 0 0 2px rgba(255,230,0,.45); }
-        .mt { font-size: 10.5px; color: var(--muted); margin: 3px 5px 0; }
+        .mt { font-size: 12px; color: var(--muted); margin: 3px 5px 0; }
         .mt-hace { color: var(--text); font-weight: 700; }
         .cv-hace { font-size: 11px; color: var(--yellow, #ffe600); font-weight: 700; }
         .adj { margin-top: 4px; border: 1px solid var(--border-bright); background: var(--surface-2); color: var(--blue); border-radius: 10px;
@@ -849,7 +850,7 @@
         .cam-chk { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 13px; }
         .cam-bt { display: flex; gap: 6px; margin-top: 6px; } .cam-bt .btn2 { flex: 1; height: 40px; }
         .ia-lista { font-size: 11px; font-weight: 700; color: var(--yellow); white-space: nowrap; }
-        .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
+        .toast { width: max-content; max-width: min(92vw, 520px); position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 300;
             background: #24243f; color: var(--text); border: 1px solid var(--border-bright); border-radius: 14px; padding: 11px 14px;
             font-size: 14px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.6); max-width: 92vw; }
         .btn-fil i.cq-n { background: #ff9100; }
@@ -900,7 +901,7 @@
         html.claro {
             --bg: #f3f4f8; --surface: #ffffff; --surface-2: #eef0f5; --surface-3: #e6e9f0;
             --border: #e2e4eb; --border-bright: #cdd1db;
-            --text: #1b1c2a; --muted: #7a7d8f; --muted-2: #5d6072;
+            --text: #1b1c2a; --muted: #676a7c; --muted-2: #565969;
             --yellow: #c9a400; --green: #0f9d58; --blue: #0b8ad8; --red: #e0283d;
             --purple: #7b4fd6; --orange: #d97a00;
             color-scheme: light;
@@ -1103,7 +1104,10 @@ async function fetchT(url, opts = {}, ms = 15000) {
         // la carga quedaba trabada para siempre y no entraban mensajes nuevos hasta cerrar la app)
         clearTimeout(t); t = setTimeout(() => ctrl.abort(), Math.max(ms, 30000));
         return r;
-    } catch (e) { clearTimeout(t); throw e; }
+    } catch (e) {         // z109: el motivo en castellano (antes salía "signal is aborted without reason" / "Failed to fetch")
+        clearTimeout(t);
+        const x = new Error(e && e.name === 'AbortError' ? 'tardó demasiado en contestar' : 'no hay conexión a internet'); x.red = true; throw x;
+    }
 }
 function toast(msg, ms = 4000) {
     document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -2591,13 +2595,12 @@ function tarjeta(c, sinleer, star) {
         `<div class="cv-top"><span class="cta ${esc(c.cuenta)}" title="${esc(c.cuenta)}">${esc(String(c.cuenta).charAt(0))}</span>` +
         `<span class="cv-nick">${star ? '⭐ ' : ''}${esc(nick)}</span>` +
         (star ? `<button class="cv-resuelto" data-resuelto title="Sacarla de A seguir">✓ Resuelto</button>` : '') +
-        (falta ? `<span class="cv-ic falta">Sin responder</span>` : '') +
         (ult && ult.fecha ? `<span class="cv-hora">${esc(cuando(ult.fecha))}<small class="cv-hace" data-hace="${esc(ult.fecha)}"> · ${esc(hace(ult.fecha))}</small></span>` : '') +
         (sinleer ? `<span class="cv-n">${c.n || '●'}</span>` : '') + `</div>` +
         (!ult ? `<div class="cv-msg yo" style="opacity:.6">cargando…</div>`
             : mia ? `<div class="cv-msg mia">${tildes(ult.leido)}${esc(ult.respondido && ult.mio ? ult.mio : ult.texto || '')}</div>`   // lo último es tuyo: ✓ enviado / ✓✓ lo leyó
             : `<div class="cv-msg">${esc(ult.texto || '')}</div>`) +
-        `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span></div>` +
+        `<div class="cv-pie">${fotos}<span class="tx">${esc(c.resumen || '')}</span>${falta ? '<span class="cv-ic falta">Sin responder</span>' : ''}</div>` +
         `<div class="cv-chips">${tipo ? `<span class="tipo ${tipo.cls}">${tipo.txt}</span>` : ''}${zona ? `<span class="zona">📍 ${esc(zona)}</span>` : ''}${chips}</div></div>`;
 }
 // z93: la lista NO se redibuja si no cambió nada, ni mientras tenés el dedo / mouse apretado encima (si se redibujaba
@@ -2658,7 +2661,7 @@ function pintar() {
     if (activos.length || FILTRO) html += `<div class="fil-act">` + (FILTRO ? `<button data-quitarcta>${esc(FILTRO)} ✕</button>` : '') + activos.map(g => `<button data-quitar="${g}">${esc(FIL_OPS[g][1].find(x => x[0] === FIL[g])[1])} ✕</button>`).join('') + `</div>`;
     const num = (QF.match(/\d{8,}/) || [])[0];
     if (num) html += `<button class="btn2 amarillo" data-buscarnum="${num}" style="width:100%;height:42px;margin:0 0 10px">🔎 Abrir la venta / envío ${num}</button><div id="resBuscar"></div>`;
-    if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}. Tocá ↻.</div>`;
+    if (ERRORES.length) html += `<div class="error">😕 No pude leer ${esc(ERRORES.join(' y '))}.<br><button class="btn2" data-reintentar style="margin-top:10px;height:44px;padding:0 16px">↻ Probar de nuevo</button></div>`;
     // Recientes: el último mensaje O la última vez que la abriste, lo más nuevo arriba
     const tRec = c => Math.max(tUlt(c), c.abierto || 0);
     const recientes = todas.filter(c => c.ult && !esSinLeer(c)).sort((a, b) => tRec(b) - tRec(a));
@@ -2675,13 +2678,16 @@ function pintar() {
     const cards = lista.map(c => tarjeta(c, TAB === 'sinleer')).join('') + (QF ? calladas.map(c => tarjeta(c, esSinLeer(c))).join('') : '');
     const cStar = VER_ARCH ? '' : stars.map(c => tarjeta(c, esSinLeer(c), true)).join('');
     if (cStar) html += `<div class="star-sec"><div class="star-tit">⭐ A seguir <b>${stars.length}</b><small>quedan acá hasta que toques ✓ Resuelto</small></div>${cStar}</div>`;
-    if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
+    const enRec = QF && TAB === 'sinleer' ? recientes.map(c => tarjeta(c, false)).filter(Boolean).slice(0, 40) : [];      // z109: buscar mira en las dos pestañas
+    const enRecHTML = enRec.length ? `<div class="sep-rec">En Recientes <b>${enRec.length}</b></div>` + enRec.join('') : '';
+    if (!cards && QF) html += enRecHTML || (TAB === 'sinleer' || lista.length ? `<div class="vacio"><big>🔎</big>Nada con “${esc($('qf').value.trim())}”.</div>` : '');
+    else if (!cards) html += CARGANDO && !lista.length ? '<div class="cargando">Buscando mensajes…</div>'
         : lista.length ? '<div class="vacio"><big>🔎</big>Nada con estos filtros.</div>'
         : TAB === 'sinleer' ? ((n => `<div class="vacio"><big>✅</big>No hay mensajes sin leer.<br>` +
             (n ? `<button class="btn2" data-irsinresp style="margin-top:14px;height:40px;padding:0 16px;color:var(--orange);font-weight:800">💬 Ver sin responder (${n})</button><br>` : '') +
             `<button class="btn2" data-irrecientes style="margin-top:10px;height:40px;padding:0 16px">🕘 Ver recientes</button></div>`)(todas.filter(c => faltaResp(c) && !esArchivada(c)).length))
         : '<div class="vacio"><big>🕘</big>Acá quedan las conversaciones ya leídas.</div>';
-    else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">✓ Marcar todo como leído</button>` : '');
+    else html += cards + (TAB === 'sinleer' ? `<button class="btn2" data-todoleido style="width:100%;height:42px;margin:6px 0 14px">${QF || activos.length || FILTRO ? '✓ Marcar estas como leídas' : '✓ Marcar todo como leído'}</button>` : '') + enRecHTML;
     if (TAB !== 'sinleer' && (arch.length || VER_ARCH))
         html += `<button class="btn2" data-verarch style="width:100%;height:42px;margin:6px 0 14px">${VER_ARCH ? '← Volver a Recientes' : `🗄 Archivadas (${arch.length})`}</button>`;
     if (calladas.length && !QF && !VER_ARCH) {
@@ -2690,12 +2696,24 @@ function pintar() {
     }
     if (ponerLista(html)) trasPintar();
 }
+function confirmar({ titulo, detalle = '', pie = '', boton }) {        // z109: cartel de la app en vez del de Chrome
+    return new Promise(res => {
+        const o = document.createElement('div'); o.className = 'conf';
+        o.innerHTML = `<div class="conf-in"><div class="conf-hd"><b>${esc(titulo)}</b></div><div class="conf-msg">${esc(detalle)}</div><div class="conf-pie">${esc(pie)}</div>` +
+            `<div class="conf-bt"><button class="editar" data-no>Cancelar</button><button class="si" data-si>${esc(boton)}</button></div></div>`;
+        const fin = v => { o.remove(); res(v); };
+        o.onclick = e => { if (e.target.closest('[data-si]')) fin(true); else if (e.target.closest('[data-no]') || e.target === o) fin(false); };
+        document.body.appendChild(o); o.querySelector('[data-si]').focus();
+    });
+}
 async function todoLeido() {
     // z52: SOLO las que se ven en la lista (filtros, búsqueda, ⭐ y reclamos ocultos quedan como estaban)
     const seVe = c => (!FILTRO || c.cuenta === FILTRO) && (!recTapa(c) || FIL.rec || QF) && !esStar(c) && !esSil(c) && pasaFiltros(c) &&
-        pasaQF(c.nick || `venta ${c.venta}`, c.ult && c.ult.texto, c.ult && c.ult.mio, c.resumen, c.venta);
+        pasaQF((c.nom || c.nick || `venta ${c.venta}`) + ' ' + (c.nick || ''), c.ult && c.ult.texto, c.ult && c.ult.mio, c.resumen, c.venta);      // z109: igual que la tarjeta (buscando por nombre, el botón no hacía nada)
     const l = Object.values(convs.leer()).filter(c => seVe(c) && esSinLeer(c));
-    if (!l.length || !confirm(`¿Marcar como leídas las ${l.length} conversaciones? Pasan a Recientes (y si vuelven a escribir, vuelven acá).`)) return;
+    if (!l.length) return toast('No hay nada para marcar');
+    if (!(await confirmar({ titulo: l.length === 1 ? '¿Marcar esta conversación como leída?' : `¿Marcar ${l.length} conversaciones como leídas?`,
+        detalle: l.map(c => c.nom || c.nick || `venta ${c.venta}`).join('\n'), pie: 'Pasan a Recientes. Si vuelven a escribir, vuelven acá.', boton: '✓ Marcar leídas' }))) return;
     const o = convs.leer(), ahora = Date.now();
     l.forEach(c => { const x = o[kConv(c)]; if (x) { x.visto = ahora; x.manual = false; x.n = 0; } });
     convs.guardar(o); pintar(); toast('✓ Todo leído');
@@ -3164,19 +3182,29 @@ async function mandarMensaje(cuenta, venta, texto, buyerId, adjuntos) {
     const r = await fetchConClave(`${ECOMM_PROXY}/ml-mensaje`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cuenta: cuenta.toLowerCase(), venta, texto, buyer_id: buyerId || '', ...(adjuntos && adjuntos.length ? { adjuntos } : {}) }) });
     let d = null; try { d = await r.json(); } catch (e) {}
-    if (!r.ok || !d || !d.ok) throw new Error((d && d.error) || ('respondió ' + r.status));
+    if (!r.ok || !d || !d.ok) { const x = new Error((d && d.error) || ('respondió ' + r.status)); x.red = !d; throw x; }
     return d;
+}
+// z109: se cortó internet justo al mandar: el mensaje pudo haber salido igual. Se mira en ML (true / false / null = no se pudo mirar)
+async function yaSalio(cuenta, venta, texto, desde) {
+    const lim = x => String(x || '').replace(/\s+/g, ' ').trim();
+    try {
+        await sleep(1500);
+        const { uid, msgs } = await mensajesDe(cuenta, venta);
+        return msgs.some(m => String((m.from || {}).user_id) === uid && lim(m.text) === lim(texto) && new Date(cuandoMsg(m)).getTime() >= desde - 120000);
+    } catch (e) { return null; }
 }
 async function estadoAppML() {
     try {
-        const d = await fetchT(`${ECOMM_PROXY}/ml-estado`).then(r => r.json());
+        const re = await fetchT(`${ECOMM_PROXY}/ml-estado`), d = await re.json();
+        if (!re.ok || !d || d.app_cargada === undefined) throw new Error('no respondió');
         const faltan = CUENTAS.map(c => c.nombre).filter(n => !(d[n.toLowerCase()] || {}).autorizada);
         APP_ML = { app: !!d.app_cargada, faltan: d.app_cargada ? faltan : ['Mikra', 'Chaya'],
                    listo: !!d.app_cargada && !faltan.length, cuentas: d };
-    } catch (e) { APP_ML = null; }
+    } catch (e) { setTimeout(estadoAppML, 20000); }         // z109: no se pudo preguntar ≠ falta conectar: queda lo que ya sabía y se prueba de nuevo
     pintar();
 }
-const puedeMandar = cuenta => !!(APP_ML && APP_ML.app && (APP_ML.cuentas[cuenta.toLowerCase()] || {}).autorizada);
+const puedeMandar = cuenta => !APP_ML || !!(APP_ML.app && (APP_ML.cuentas[cuenta.toLowerCase()] || {}).autorizada);
 
 // ══ PREGUNTAS (sin responder, de las dos cuentas) ══════════════════════════════
 // Se leen y se responden por el worker con la app "Mikra Mensajes" (la app de solo
@@ -3291,7 +3319,7 @@ async function traerRespondidas() {
         }
     }
 }
-function verRespondidas() {
+function verRespondidas(busca) {
     // z52: cada vez que se abre se trae de nuevo (antes quedaba lo de la primera vez: las respuestas nuevas no aparecían)
     RESP.lista = []; RESP.off = {}; RESP.fin = {};
     const o = document.createElement('div');
@@ -3302,6 +3330,7 @@ function verRespondidas() {
         `<div class="resp-lista" style="overflow:auto;flex:1"><div class="cargando">Buscando…</div></div></div>`;
     const l = o.querySelector('.resp-lista'), res = o.querySelector('#respRes'), inp = o.querySelector('#respQ');
     let CARG = false;
+    if (busca) inp.value = busca;
     inp.oninput = () => pintarR(CARG);
     const pintarR = cargando => {
         const desde = Date.now() - RESP.dias * 86400000;
@@ -3340,14 +3369,20 @@ function verRespondidas() {
 function pintarPreguntas() {
     const pasa = c => !FILTRO || c.cuenta === FILTRO;
     let html = '';
+    if (FILTRO) html += `<div class="fil-act"><button data-quitarcta>${esc(FILTRO)} ✕</button></div>`;      // z109: que se note que estás viendo una sola cuenta
     if (PREG_FALTA_APP) html += `<div class="aviso-app">❓ Para ver y responder las preguntas falta conectar la app de Mercado Libre "Mikra Mensajes" (en Mikra la app de siempre no tiene permiso de preguntas).</div>`;
-    if (PREG_ERR) html += `<div class="error">😕 ${esc(PREG_ERR)} Tocá ↻.</div>`;
+    if (PREG_ERR) html += `<div class="error">😕 ${esc(PREG_ERR)}<br><button class="btn2" data-reintentar style="margin-top:10px;height:44px;padding:0 16px">↻ Probar de nuevo</button></div>`;
     const limite = Date.now() - PREG_DIAS * 86400000;
     const todas = PREG.filter(pasa), viejas = todas.filter(q => new Date(q.fecha).getTime() < limite);
     const l = VER_VIEJAS ? todas : todas.filter(q => new Date(q.fecha).getTime() >= limite);
     if (!l.length) html += PREG_CARGANDO && !PREG_T ? '<div class="cargando">Buscando preguntas sin responder…</div>'
-        : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder.<br><button class="btn2" data-respondidas style="margin-top:14px;height:40px;padding:0 16px">💬 Ver últimas respuestas</button></div>');
-    html += l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo, nombreCat(q.item))).map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
+        : (PREG_FALTA_APP ? '' : '<div class="vacio"><big>✅</big>No hay preguntas sin responder' + (FILTRO ? ' en ' + esc(FILTRO) : '') + '.<br>' +
+            ((n, otra) => n ? `<button class="btn2" data-quitarcta style="margin-top:14px;height:44px;padding:0 16px;color:var(--orange);font-weight:800">❓ Hay ${n} en ${esc(otra)}</button><br>` : '')(
+                FILTRO ? PREG.filter(q => q.cuenta !== FILTRO && new Date(q.fecha).getTime() >= limite).length : 0, (CUENTAS.find(c => c.nombre !== FILTRO) || {}).nombre) + '<button class="btn2" data-respondidas style="margin-top:14px;height:40px;padding:0 16px">💬 Ver últimas respuestas</button></div>');
+    const vis = l.filter(q => pasaQF(q.usuario.nick, q.texto, q.item.titulo, nombreCat(q.item)));
+    if (l.length && !vis.length) html += `<div class="vacio"><big>🔎</big>Ninguna pregunta sin responder con “${esc($('qf').value.trim())}”.<br>` +
+        `<button class="btn2" data-respondidas="qf" style="margin-top:14px;height:44px;padding:0 16px">💬 Buscar en las ya respondidas</button></div>`;
+    html += vis.map(q => `<div class="conv ${esc(q.cuenta)} falta-r" data-preg="${esc(q.id)}">` +
         `<div class="cv-top"><span class="cta ${esc(q.cuenta)}" title="${esc(q.cuenta)}">${esc(String(q.cuenta).charAt(0))}</span>` +
         `<span class="cv-nick">${esc(q.usuario.nick || 'Usuario')}</span>` +
         `<span class="cv-hora">${esc(cuando(q.fecha))}<small class="cv-hace" data-hace="${esc(q.fecha)}"> · ${esc(hace(q.fecha))}</small></span></div>` +
@@ -6479,17 +6514,24 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
             const nAdj = FOTOS_K === `${cuenta}|${venta}` ? FOTOS_ADJ.length : 0;
             if (!texto && !nAdj) return toast('Escribí el mensaje');
             if (texto.length > maxLargo) return toast(`Muy largo para mandar: ${texto.length}/${maxLargo}`);
-            if (!(await confirmarEnvio({ cuenta, para: info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.pdf ? 'pdf:' + a.nombre : a.url) : [] }))) { txt.focus(); return; }
+            if (!(await confirmarEnvio({ cuenta, para: info.nombre || info.nick, texto, fotos: nAdj ? FOTOS_ADJ.map(a => a.pdf ? 'pdf:' + a.nombre : a.url) : [] }))) { txt.focus(); return; }
             const b = $('msgEnviar'); b.disabled = true; b.textContent = '…';
             // z52: las fotos que confirmaste (si agregás otra mientras sube, esa no se manda ni se borra)
             const fotosEnv = nAdj ? FOTOS_ADJ.slice() : [];
+            let tMando = 0;
             try {
                 const adjIds = fotosEnv.length ? await subirAdjuntos(cuenta, fotosEnv) : [];
+                tMando = Date.now();
                 await mandarMensaje(cuenta, venta, texto, buyerId, adjIds);
             } catch (err) {
-                b.disabled = false; b.textContent = '➤';
-                toast('No se pudo mandar: ' + (err.message || err), 7000);
-                return;
+                const dudoso = !!(err.red && tMando), salio = dudoso && texto ? await yaSalio(cuenta, venta, texto, tMando) : null;
+                if (!salio) {
+                    b.disabled = false; b.textContent = '➤';
+                    toast(!dudoso ? 'No se pudo mandar: ' + (err.message || err)
+                        : salio === false ? '📵 Se cortó internet y el mensaje no aparece en la charla. Mirala antes de mandarlo de nuevo.'
+                        : '📵 Se cortó internet al mandar. Puede haber salido igual: mirá la charla antes de mandarlo de nuevo.', 9000);
+                    return;
+                }
             }
             // z52: YA SE MANDÓ. De acá en adelante nada puede decir "no se pudo mandar" (antes, si salías de la charla
             // mientras se mandaba, saltaba ese cartel aunque había salido, y la charla seguía como sin responder)
@@ -7593,7 +7635,8 @@ $('main').addEventListener('click', e => {
     if (e.target.closest('[data-verarch]')) { VER_ARCH = !VER_ARCH; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-versil]')) { VER_SIL = !VER_SIL; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-viejas]')) { VER_VIEJAS = !VER_VIEJAS; return pintar(); }
-    if (e.target.closest('[data-respondidas]')) return verRespondidas();
+    { const br = e.target.closest('[data-respondidas]'); if (br) return verRespondidas(br.dataset.respondidas === 'qf' ? $('qf').value.trim() : ''); }
+    if (e.target.closest('[data-reintentar]')) return refrescar();
     if (e.target.closest('[data-irsinresp]')) { FIL.resp = 'falta'; guardarFil(); TAB = 'recientes'; pintar(); return window.scrollTo(0, 0); }
     if (e.target.closest('[data-irrecientes]')) { const t = document.querySelector('.tab[data-t="recientes"]'); if (t) t.click(); return window.scrollTo(0, 0); }
     const fq = e.target.closest('[data-quitar]');
@@ -7667,7 +7710,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-29z108';
+const APP_VER = '2026-12-31z109';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
