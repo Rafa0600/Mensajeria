@@ -6848,6 +6848,21 @@ function notaCambio(d, ll, q) {
     // la cantidad SIEMPRE (si no, parece que se cambian todas las del mismo talle)
     return [`✅ ${tipo} · ${q} ${q === 1 ? 'unidad' : 'unidades'}`, item, `${de} ➜ ${a}`].filter(Boolean).join(' | ');
 }
+// z113: la nota de ML se corta a los 300 caracteres. Con muchos cambios quedaba por la mitad y el script de Ventas aplicaba solo esos.
+// 1) como siempre · 2) corta, que el script PRINCIPAL lee igual (sin repetir el artículo) · 3) todo junto en un texto · nunca cortada.
+const NOTA_MAX = 300;
+function notaCambios(P, unArticulo) {
+    const largas = P.map(p => notaCambio(p.d, p.ll, p.q)), una = largas.join(' ‖ ');
+    if (una.length <= NOTA_MAX) return una;
+    const L = P.map((p, i) => { const x = largas[i].split(' | '), [de, a] = x[x.length - 1].split(' ➜ '), tipo = x[0].replace(/^✅ /, '').split(' · ')[0];
+        const t = p.d.t ?? p.d.talle ?? '', c = p.d.c ?? p.d.color ?? '';
+        return { tipo, de, a, q: p.q, n: p.d.n || p.d.titulo || '', it: tipo === 'CAMBIO DE COLOR' ? 'Talle ' + t : tipo === 'CAMBIO DE TALLE' ? c : '' }; });
+    const corta = '✅ ' + L.map(x => [x.tipo + (x.q > 1 ? ` ·${x.q} unidad` : ''), x.it, `${x.de} ➜ ${x.a}`].filter(Boolean).join(' | ')).join(' ‖ ');
+    if (unArticulo && corta.length <= NOTA_MAX) return corta;
+    const junta = conN => { const g = new Map(); L.forEach(x => { const k = [x.tipo, x.n, x.it, x.de].join('|'); if (!g.has(k)) g.set(k, { ...x, q: 0, as: [] }); const y = g.get(k); y.q += x.q; y.as.push(`${x.q} ${x.a}`); });
+        return '✅ ' + [...g.values()].map(x => [`${x.tipo} · ${x.q} unidades`, [conN && x.tipo !== 'CAMBIO DE ARTÍCULO' ? x.n : '', x.it].filter(Boolean).join(' · '), `${x.de} ➜ ${x.as.join(' + ')}`].filter(Boolean).join(' | ')).join(' ‖ '); };
+    return [junta(true), junta(false)].find(x => x.length <= NOTA_MAX) || '';
+}
 const esNotaCambio = t => /^(🔁|✅) CAMBIO/.test(String(t || ''));
 async function postStock(items) {
     const r = await fetchConClave(`${ECOMM_PROXY}/bulk-update-stock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(items) });
@@ -7464,6 +7479,8 @@ async function abrirCambioPre_(args) {
         const P = pares();
         S.corriendo = true; S.error = false; S.log = S.log ? S.log + '<div>↻ Reintentando…</div>' : ''; pintar();
         try {
+            const texto = notaCambios(P, new Set(arts.map(a => a.n)).size === 1);       // antes de mover nada
+            if (S.nota && P.length && !texto) throw new Error('Son tantos cambios que la nota de la venta no entra completa en Mercado Libre. Destildá "Poner la nota" y mandá el ticket a la oficina.');
             // 1) que todavía no haya salido (recién consultado a ML) y que no esté ya registrado — todo a la vez
             CAMBIO_REG.delete(kPend);
             const empezado = S.ecomOk.size || S.dudas.size || S.pasos.size;     // ya se hizo una parte: lo hecho no se repite
@@ -7521,7 +7538,6 @@ async function abrirCambioPre_(args) {
                 if (mal) throw new Error('Ecom: ' + (mal.reason && mal.reason.message || mal.reason));
             }
             // 3) nota en la venta + lista de cambios en la nube + "ignorar mensajes": todo a la vez
-            const texto = P.map(p => notaCambio(p.d, p.ll, p.q)).join(' ‖ ');
             const pNota = !S.nota || S.pasos.has('nota') ? null : (async () => {
                 const r = await fetchConClave(`${ECOMM_PROXY}/ml-nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(P.length ? { cuenta: cuenta.toLowerCase(), venta, texto, prefijo: '✅ CAMBIO' }
@@ -7550,7 +7566,7 @@ async function abrirCambioPre_(args) {
             const r3 = await Promise.allSettled([pNube, pNoImp, pNota]);
             const mal3 = r3.find(x => x.status === 'rejected');
             if (mal3) throw mal3.reason;
-            if (P.length) CAMBIO_REG.set(kPend, texto); else CAMBIO_REG.delete(kPend);
+            if (P.length) CAMBIO_REG.set(kPend, texto || '✅ CAMBIO'); else CAMBIO_REG.delete(kPend);
             const bt = estaAbierta() ? $('cpreBtn') : null;
             if (bt && P.length) { bt.textContent = '✅ Cambio registrado'; bt.classList.add('reg'); bt.classList.remove('pide'); }
             else if (bt) { bt.textContent = '🔁 Registrar cambio'; bt.classList.remove('reg'); }
@@ -7850,7 +7866,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-31z112';
+const APP_VER = '2026-12-31z113';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
