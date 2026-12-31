@@ -754,6 +754,12 @@
         .camb-h .camb-q { font-weight: 700; color: var(--orange); margin-top: 2px; } .camb-h.si .camb-q { color: var(--green); } .camb-h .h-f { color: var(--muted-2); font-size: 12.5px; white-space: nowrap; }
         .hist .tipo { font-size: 10px; } .hist .h-it .h-art { margin-top: 2px; }
         .pide-c [data-pidereg] { width: 100%; height: 40px; margin-top: 8px; }
+        .cm { margin: 8px 0 6px; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--yellow) 12%, transparent); } .cm.cli { background: var(--surface-2); }
+        .cm small { color: var(--muted-2); font-size: 12.5px; } .cm p { margin: 2px 0 0; font-size: 15px; line-height: 1.4; }
+        .cm-e { margin: 6px 0; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; line-height: 1.35; } .cm-e.ok { color: var(--green); background: color-mix(in srgb, var(--green) 13%, transparent); } .cm-e.mal { color: var(--orange); background: color-mix(in srgb, var(--orange) 13%, transparent); }
+        .vl-c { margin-top: 10px; } .vl-t { display: flex; align-items: baseline; justify-content: space-between; font-size: 17px; } .vl-t small { font-size: 12.5px; color: var(--muted-2); } .vl-n, .vl-d { color: var(--muted-2); font-size: 13px; } .vl-d { margin: 6px 0 4px; }
+        .vl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 16px; } .vl b { min-width: 20px; font-size: 18px; } .vl span { font-weight: 600; } .vl em { font-style: normal; font-weight: 700; color: var(--muted-2); }
+        .vl i { margin-left: auto; font-style: normal; font-size: 13.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; } .vl u { flex-basis: 100%; text-decoration: none; color: var(--orange); font-size: 13px; font-weight: 700; }
         .cpre-tb { margin: 8px 0; } .cpre-tb table.st th small { display: block; color: var(--muted-2); font-size: 10.5px; font-weight: 600; }
         .cpre-todos { width: 100%; height: 34px; margin-top: 6px; font-size: 13px; }
         .cpre-res.uno { padding: 8px 12px; } .cr-n { font-size: 12.5px; color: var(--muted-2); margin-bottom: 2px; display: flex; } .cr-n span { margin-left: auto; }
@@ -4378,17 +4384,24 @@ function txPendientes(msgs, esMio) {
     const cli = msgs.filter(m => !esMio(m)), pend = msgs.slice(msgs.map(esMio).lastIndexOf(true) + 1).length;
     return cli.slice(-Math.min(8, Math.max(3, pend))).map(m => m.text || '');
 }
+// z112: si en lo que escribió hay una lista COMPLETA ("quedaría así: …"), vale desde ahí (lo de antes ya lo cambió)
+function desdeLista(arts, txs) {
+    const us = unidadesCompra(arts), ns = [...new Set(us.map(a => a.n))]; if (ns.length !== 1) return txs;
+    for (let i = txs.length - 1; i > 0; i--) if (listaCompleta(us, txs[i])) return txs.slice(i);
+    return txs;
+}
 // z110: LO QUE PIDE YA RESUELTO en un talle: cuántas de cada color, cuáles se pueden mandar y cuántas faltan.
 // → { t, filas: [{ c, q (null = no dijo cuántas), hay, da }], total, da, faltan } (total null si no dijo cuántas de TODAS)
 function resumenPedido(g, cs, t, tx, num) {
     const ws = nrmPal(tx).trim().split(' ');
-    const filas = cs.map(c => { const e = g.celda(c, t), hay = e ? Math.max(0, num(e)) : 0, q = cantColor(c, ws); return { c, q, hay, e, da: q == null ? null : Math.min(q, hay) }; });
+    const li = new Map(); leerLista(g, tx).items.forEach(x => { if (!li.has(x.c)) li.set(x.c, x.q); });
+    const filas = cs.map(c => { const e = g.celda(c, t), hay = e ? Math.max(0, num(e)) : 0, q = li.get(c) || cantColor(c, ws); return { c, q, hay, e, da: q == null ? null : Math.min(q, hay) }; });
     const todas = filas.every(f => f.q != null), suma = k => filas.reduce((n, f) => n + f[k], 0);
     return { t, filas, total: todas ? suma('q') : null, da: todas ? suma('da') : null, faltan: todas ? suma('q') - suma('da') : null };
 }
 function pideDeCharla(arts, msgs, uid, links) {
     if (!CAT) return [];
-    const txs = txPendientes(msgs, m => String((m.from || {}).user_id) === uid), tx = txs.join(' . ');
+    const txs = desdeLista(arts, txPendientes(msgs, m => String((m.from || {}).user_id) === uid)), tx = txs.join(' . ');
     const camb = esCharlaCambio(msgs, uid), mios = arts.filter(a => a.sku && CAT.bySku[a.sku]);
     const arma = (n, linkeado) => {
         const g = grillaDe(n); if (!g.vs.length) return null;
@@ -4503,7 +4516,7 @@ async function casoMensaje(cuenta, venta, info, r, completo) {
     const esMio = m => String((m.from || {}).user_id) === uid;
     const diaDe = m => new Date(cuandoMsg(m)).toLocaleDateString('sv-SE', { timeZone: TZ });
     const preguntoEnvio = PREGUNTA_ENVIO.test(msgs.filter(m => !esMio(m)).map(m => m.text || '').join(' '));
-    const cliTxt = txPendientes(msgs, esMio).join(' . ');
+    const cliTxt = desdeLista(arts, txPendientes(msgs, esMio)).join(' . ');
     const [stock, ctx, rec, links, cReg] = await Promise.all([stockReal(arts, cliTxt), contextoDe(cuenta, buyerId, info.orders.flatMap(o => (o.order_items || []).map(x => (x.item || {}).id))).catch(() => null),
         recIA(msgs, uid, buyerId).catch(() => ({})), stockDeLinks(cuenta, msgs, esMio, cliTxt).catch(() => null), cambioHecho(cuenta, venta).catch(() => null)]);
     const recibe = cReg && recibeConCambio(arts, cReg.items);      // z102: la IA sabe que el cambio ya está hecho
@@ -6607,7 +6620,7 @@ async function abrirConversacion(cuenta, venta, recargar, sinPush) {
                 await abrirConversacion(cuenta, venta, true);
                 if (!sigue()) return;
                 if (pregCambio) await ofrecerCambio({ cuenta, venta, arts, ship: info.ship, orders: info.orders, nick: info.nick, nombre: info.nombre,
-                    textos: textosCambio(msgs, uid, texto) });
+                    textos: textosCambio(msgs, uid, texto), msgs, uid, enviado: texto || '' });
                 else if (pregNoImp && await preguntarNoImp()) {
                     try { await marcarNoImp(cuenta, venta, Date.now()); const nb = $('noimpBtn'); if (nb) nb.outerHTML = btnNoImp(true);
                         toast('🙈 Listo: quien prepara no tiene que leer los mensajes'); }
@@ -6998,6 +7011,60 @@ function paresPorColor(g, tx, tiene) {
     }); });
     return r;
 }
+// z112: LISTA CON CANTIDADES de un mensaje: "2 blancas + 1 blanco brilloso + 3 negras… todo XL" → [{ c, t, q }] (t '' = no lo dijo).
+// El nombre de color más largo gana y las palabras van seguidas: "1 verde normal (no fluor)" es Verde, no Verde Fluor.
+const NUMS_L = { ...NUMS, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+function leerLista(g, texto) {
+    const tx = nrmPal(String(texto || '').split(/(?<=[.!?\n])\s+/).filter(f => !/\bcompr(aste|[eé]|amos)\b/i.test(f)).join(' ')).replace(/ ([2-6]) xl /g, ' $1xl ');
+    const ws = tx.trim().split(' ').filter(Boolean), cols = g.colores.map(c => ({ c, k: nrmPal(c).trim().split(' ').filter(Boolean) })).filter(x => x.k.length)
+        .sort((a, b) => b.k.length - a.k.length || b.c.length - a.c.length);
+    const num = w => /^\d{1,2}x?$/.test(w || '') ? parseInt(w, 10) : NUMS_L[w] || 0, talle = w => g.talles.find(z => nrmTalle(z) === nrmTalle(w || ''));
+    const color = i => cols.find(x => i + x.k.length <= ws.length && x.k.every((w, j) => ws[i + j] === w)) || cols.find(x => i + x.k.length <= ws.length && x.k.every((w, j) => palIgual(ws[i + j], w)));
+    const items = []; let ini = 0, sinQ = 0;
+    for (let i = 0; i < ws.length; i++) {
+        const m = num(ws[i]) ? null : color(i); if (!m) continue;
+        let q = 0; for (let j = i - 1; j >= ini && j >= i - 4; j--) { q = num(ws[j]); if (q || !/^(de|en|del|color|x|remeras?|prendas?|unidad|unidades|u|talle|xs|s|m|l|xl|[2-6]xl)$/.test(ws[j])) break; }
+        let f = i + m.k.length, z = '';
+        if (!q) { const x = /^x(\d{1,2})$/.exec(ws[f] || ''); if (x) { q = +x[1]; f++; } else if (ws[f] === 'x' && num(ws[f + 1])) { q = num(ws[f + 1]); f += 2; } }
+        for (let j = f; j < Math.min(f + 3, ws.length); j++) {
+            if (/^(en|talle|t|normal|comun)$/.test(ws[j])) continue;
+            const s = talle(ws[j]); if (s != null && !(num(ws[j]) && color(j + 1))) { z = String(s); f = j + 1; } break;
+        }
+        if (q) items.push({ c: m.c, t: z, q }); else if (ws[i - 1] !== 'no') sinQ++;
+        i = f - 1; ini = f;
+    }
+    const ts = nombrados(g, texto).ts;
+    if (ts.length === 1) items.forEach(x => { x.t = x.t || String(ts[0]); });
+    return { items, sinQ, total: items.reduce((n, x) => n + x.q, 0) };
+}
+// la lista pasada a SKU ({ sku: cantidad }) si es COMPLETA: nombra tantas prendas como compró y todo existe. Si no, null.
+function listaCompleta(us, texto) {
+    if (!us.length) return null;
+    const g = grillaDe(us[0].n), l = leerLista(g, texto), tU = [...new Set(us.map(a => String(a.t)))], m = {};
+    if (!l.items.length || l.total !== us.reduce((n, a) => n + a.q, 0)) return null;
+    for (const x of l.items) { const z = x.t || (tU.length === 1 ? tU[0] : ''), e = z && g.celda(x.c, g.talles.find(k => String(k) === z)); if (!e) return null; m[e.sku] = (m[e.sku] || 0) + x.q; }
+    return m;
+}
+// reparte la lista entre las unidades: las que ya son de lo pedido quedan como están → { índice: sku que lleva }
+function repartirLista(us, m) {
+    const f = { ...m }, ll = {}, libres = us.filter(a => { const k = String(a.sku); if (f[k] >= a.q) { f[k] -= a.q; return false; } return true; });
+    const bolsa = Object.entries(f).flatMap(([k, n]) => Array(n).fill(k));
+    libres.forEach(a => { if (bolsa.length) ll[a.i] = bolsa.shift(); });
+    return ll;
+}
+// z112: arma TODO el cambio con lo último acordado en la charla (tu mensaje o el del comprador, el más nuevo con la lista completa)
+function cambioDeCharla(opc, msgs, uid, enviado, desde) {
+    const seq = (msgs || []).map(m => ({ yo: String((m.from || {}).user_id) === uid, tx: m.text || '', t: new Date(cuandoMsg(m)).getTime() || 0 })).filter(x => x.tx.trim());
+    if (enviado && !(seq.length && seq[seq.length - 1].yo && seq[seq.length - 1].tx.trim() === enviado.trim())) seq.push({ yo: true, tx: enviado, t: Date.now() });
+    const kYo = seq.map(x => x.yo).lastIndexOf(true), ns = articulosAludidos(opc, seq.slice(-4).map(x => x.tx));
+    const r = { mio: kYo >= 0 ? seq[kYo].tx : '', despues: seq.slice(kYo + 1).map(x => x.tx), us: [], ll: null, miLista: null, cliLista: null };
+    if (ns.length !== 1 || opc.some(a => a.n === ns[0] && a.q !== 1)) return r;
+    r.us = opc.map((a, i) => ({ ...a, i })).filter(a => a.n === ns[0]);
+    const L = seq.map(x => !desde || x.t > desde ? listaCompleta(r.us, x.tx) : null);
+    r.miLista = kYo >= 0 ? L[kYo] : null;
+    for (let i = L.length - 1; i >= 0; i--) if (L[i]) { if (!r.ll) { r.ll = repartirLista(r.us, L[i]); r.de = seq[i].yo ? 'yo' : 'cli'; } if (!seq[i].yo && !r.cliLista) r.cliLista = L[i]; }
+    return r;
+}
 function sugerirLlevas(opc, textos) {
     const out = {}, txs = (textos || []).filter(t => String(t || '').trim());
     const pal = t => nrmPal(t).trim().split(' ');
@@ -7151,7 +7218,7 @@ const sinContestar = (msgs, uid) => { let i = msgs.length; while (i && String((m
 function unidadesCompra(arts) {
     const opc = [];
     (arts || []).filter(a => a.sku && CAT && CAT.bySku[a.sku]).forEach(a => { const q = Number(a.q) || 1;
-        if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
+        if (q > 1 && q <= 40) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));      // z112: era 8 y un pack de 10 no se podía repartir
         else opc.push(Object.assign({}, a, { q })); });
     return opc;
 }
@@ -7247,10 +7314,7 @@ async function abrirCambioPre_(args) {
     const base = arts.filter(a => a.sku && CAT && CAT.bySku[a.sku]);
     if (!base.length) return toast('No encontré lo que compró en el catálogo');
     // cada prenda ×2, ×3… se parte en unidades: una puede quedar y la otra cambiar ("1 blanco y 1 negro")
-    const opc = [];
-    base.forEach(a => { const q = Number(a.q) || 1;
-        if (q > 1 && q <= 8) for (let u = 1; u <= q; u++) opc.push(Object.assign({}, a, { q: 1, u, uq: q }));
-        else opc.push(Object.assign({}, a, { q })); });
+    const opc = unidadesCompra(base);
     const impresa = !sinImprimir(ship);
     const S = { k: 0, ll: prev ? {} : sugerirLlevas(opc, textos || []), ecom: true, nota: true, ticket: impresa, hecho: false, ecomOk: new Set(), prev,
         dudas: new Map(), pasos: new Set(), mitad: md && md.movs ? md : null };
@@ -7264,6 +7328,30 @@ async function abrirCambioPre_(args) {
         S.ll = r.ll; S.sugChat = r.cambio;
         const p = Object.keys(S.ll); if (p.length) S.k = +p[0];
     }
+    // z112: ya armado con lo último acordado en la charla; se muestra resumido y con tu mensaje al lado
+    const CH = cambioDeCharla(opc, msgs, uid, args.enviado, prev ? prevT : 0);
+    if (CH.ll && !S.mitad) { S.ll = { ...S.ll, ...Object.fromEntries(CH.us.map(a => [a.i, ''])), ...CH.ll }; S.auto = opc.length > 2; if (prev) S.sugChat = true; }
+    const compo = () => { const m = {}; CH.us.forEach(a => { const k = String(S.ll[a.i] || a.sku); m[k] = (m[k] || 0) + a.q; }); return m; };
+    const difLista = (A, B) => [...new Set([...Object.keys(A), ...Object.keys(B)])].filter(k => (A[k] || 0) !== (B[k] || 0));
+    const nomSku = k => { const e = CAT.bySku[k] || {}; return `${e.color || k} ${e.talle || ''}`.trim(); };
+    const cartelMsj = () => {
+        if (!CH.mio && !CH.ll) return '';
+        const c = compo(), nT = Object.values(c).reduce((a, b) => a + b, 0), lin = [];
+        if (CH.miLista) { const d = difLista(CH.miLista, c);
+            lin.push(d.length ? `<div class="cm-e mal">⚠️ No coincide con tu mensaje: ${d.map(k => `${esc(nomSku(k))}: le dijiste <b>${CH.miLista[k] || 0}</b>, acá hay <b>${c[k] || 0}</b>`).join(' · ')}</div>`
+                : `<div class="cm-e ok">✓ Coincide con tu mensaje: ${nT} de ${nT} prendas</div>`);
+            const x = CH.cliLista && difLista(CH.cliLista, CH.miLista);
+            if (x && x.length) lin.push(`<div class="cm-e mal">⚠️ El comprador había pedido distinto: ${x.map(k => `${esc(nomSku(k))}: pidió <b>${CH.cliLista[k] || 0}</b>, le dijiste <b>${CH.miLista[k] || 0}</b>`).join(' · ')}</div>`);
+        } else if (CH.ll && CH.de === 'cli') lin.push(`<div class="cm-e mal">Lo armé con lo que pidió el comprador${CH.mio ? ': tu mensaje no trae la lista completa' : ''}. Revisalo.</div>`);
+        return (CH.mio ? `<div class="cm"><small>Lo último que le mandaste</small><p>${esc(CH.mio)}</p></div>` : '') +
+            (CH.despues.length ? `<div class="cm cli"><small>${CH.mio ? 'Después te escribió' : 'Lo que escribió'}</small><p>${CH.despues.slice(-3).map(esc).join('<br>')}</p></div>` : '') + lin.join('');
+    };
+    // lo que va a ir en el paquete, renglón por renglón
+    const vaALlevar = P => { const n = S.prev ? new Map(delta(P)) : movs(P), c = compo();
+        const fila = k => { const e = CAT.bySku[k] || {}, d = n.get(k) || 0, s = stk(k), q = c[k] || 0;
+            return `<div class="vl${q ? '' : ' no'}"><b>${q}</b><span>${esc(e.color || k)}</span><em>${esc(e.talle || '')}</em><i>${s == null ? '…' : d ? `${s} → ${s + d}` : s}</i>${d < 0 && s != null && s + d < 0 ? '<u>⚠️ no alcanza el stock</u>' : ''}</div>`; };
+        return `<div class="vl-c"><div class="vl-t"><b>Va a llevar ${Object.values(c).reduce((a, b) => a + b, 0)} prendas</b><small>stock Ecom</small></div><div class="vl-n">${esc(CH.us[0].n)}</div>${Object.keys(c).sort((a, b) => c[b] - c[a]).map(fila).join('')}</div>` +
+            `<div class="vl-d">En vez de ${[...new Map(CH.us.map(a => [a.sku, a])).values()].map(a => `${CH.us.filter(x => x.sku === a.sku).reduce((z, x) => z + x.q, 0)} ${esc(a.c)} ${esc(a.t)}`).join(' + ')}</div>`; };
     // movimientos de Ecom por SKU (− sale del depósito, + vuelve): lo nuevo menos lo ya registrado
     const movs = P => { const m = new Map(), add = (k, n) => m.set(k, (m.get(k) || 0) + n);
         P.forEach(p => { add(p.ll.sku, -p.q); add(p.d.sku, +p.q); }); return m; };
@@ -7315,18 +7403,19 @@ async function abrirCambioPre_(args) {
             (S.prev ? `<div class="cpre-imp">✏️ Estás modificando el cambio ya registrado. ${S.sugChat ? '<b>🤖 Ya marqué lo que pidió en el chat: revisalo</b> y si hace falta tocá cada prenda.' : 'Tocá cada prenda y elegí lo nuevo.'} En Ecom se mueve solo la diferencia.` +
                 (() => { const dl = delta(P); return dl.length ? `<br><b>En Ecom:</b> ${dl.map(([k, n]) => `${esc(descVar(CAT.bySku[k] || { sku: k }))} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b>`).join(' · ')}` : '<br>Todavía no cambiaste nada.'; })() + `</div>` : '') +
             (impresa ? `<div class="cpre-imp">🖨 La etiqueta ya está impresa: el paquete puede estar armado, hay que cambiar la prenda adentro.</div>` : '') +
-            `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ` <small>${opc.some(a => a.uq) ? 'una tarjeta por unidad · ' : ''}tocá cada una y elegí qué lleva</small>` : ''}</div>` +
+            (S.hecho || S.corriendo ? '' : cartelMsj()) + (S.auto ? vaALlevar(P) + (S.hecho || S.corriendo ? '' : `<button class="btn2 cpre-todos" data-mano>${S.mano ? '▴ Listo, ocultar' : '✏️ Cambiar algo a mano'}</button>`) : '') +
+            (S.auto && !S.mano ? '' : `<div class="cpre-l">📤 Deja (lo que compró)${opc.length > 1 ? ` <small>${opc.some(a => a.uq) ? 'una tarjeta por unidad · ' : ''}tocá cada una y elegí qué lleva</small>` : ''}</div>` +
             `<div class="cpre-dejas">${opc.map((a, i) => { const l = S.ll[i] && CAT.bySku[S.ll[i]];
                 return `<button class="cpre-it${i === S.k ? ' on' : ''}${l ? ' listo' : ''}" data-k="${i}">${a.img ? `<img src="${esc(a.img)}" alt="">` : ''}<span><b>${esc(a.c)} · T: ${esc(a.t)}${a.uq ? ` <i class="cpre-u">${a.u} de ${a.uq}</i>` : ''}</b>` +
-                    `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)}` : esc(a.n) + (opc.length > 1 ? ' · no cambia' : '')}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`; }).join('')}</div>` +
+                    `<small>${l ? `➜ ${esc(l.color)} · T: ${esc(l.talle)}` : esc(a.n) + (opc.length > 1 ? ' · no cambia' : '')}${a.q > 1 ? ' · ×' + a.q : ''}</small></span></button>`; }).join('')}</div>`) +
             (S.hecho ? `<div class="cpre-ok">✅ ${S.prev ? (P.length ? 'Cambio modificado' : 'Cambio deshecho') : 'Cambio realizado'}</div>` : '') +
             (new Set(P.map(p => p.d.n)).size > 1 ? `<div class="cpre-imp">⚠️ Esto cambia <b>${new Set(P.map(p => p.d.n)).size} artículos distintos</b> (${esc([...new Set(P.map(p => p.d.n))].join(' y '))}). Revisá que la clienta haya pedido cambiar los dos.</div>` : '') +
-            (P.length || S.hecho || S.corriendo ? '' : `<div class="cpre-res vacio">Tocá en la tabla el color / talle que lleva 👇</div>`) + (S.hecho || S.corriendo ? '' : tabla()) + (P.length ? resumen(P) : '') +
+            (P.length || S.hecho || S.corriendo || S.auto ? '' : `<div class="cpre-res vacio">Tocá en la tabla el color / talle que lleva 👇</div>`) + (S.hecho || S.corriendo || (S.auto && !S.mano) ? '' : tabla()) + (P.length && !S.auto ? resumen(P) : '') +
             `<div class="cpre-est" id="cpreEst">${S.log || ''}</div>` +
             // z47: el botón queda ARRIBA (sin bajar hasta el fondo); mientras hace el cambio se puede cerrar y sigue solo
             (S.hecho ? `<div class="conf-bt"><button class="editar" data-x>Cerrar</button><button class="si" data-reimp ${S.ticketCorriendo ? 'disabled' : ''}>${S.ticketCorriendo ? '🎫 Imprimiendo…' : '🎫 Reimprimir ticket'}</button></div>`
                 : S.corriendo ? `<div class="conf-bt"><button class="editar" data-x>Cerrar · sigue solo</button><button class="si" disabled>⏳ Haciendo el cambio…</button></div>`
-                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div>`) +
+                : `<div class="conf-bt"><button class="editar" data-x>Cancelar</button><button class="si" data-ok ${(S.prev ? delta(P).length : P.length) && (S.ecom || S.nota || S.ticket) ? '' : 'disabled'}>${S.error ? '↻ Reintentar' : S.prev ? (P.length ? '✓ Guardar el cambio nuevo' : '↩ Deshacer el cambio') : S.auto ? '✓ Confirmar cambio' : `✓ Registrar ${P.length > 1 ? P.length + ' cambios' : 'cambio'}`}</button></div>`) +
             (S.hecho || S.corriendo ? '' :
                 `<label class="cpre-chk"><input type="checkbox" data-ecom ${S.ecom ? 'checked' : ''} ${S.ecomOk.size || S.dudas.size ? 'disabled' : ''}> Hacer el cambio en Ecom <small>(Cambio − / Cambio +)</small></label>` +
                 `<label class="cpre-chk"><input type="checkbox" data-nota ${S.nota ? 'checked' : ''}> Poner la nota en la venta de ML</label>` +
@@ -7491,6 +7580,7 @@ async function abrirCambioPre_(args) {
         if (t.closest('[data-x]') || t === o) return cerrar();
         if (S.corriendo) return;
         if (t.closest('[data-todos]')) { S.todos = !/menos/.test(t.closest('[data-todos]').textContent); return pintar(); }
+        if (t.closest('[data-mano]')) { S.mano = !S.mano; return pintar(); }
         const yaMovio = () => { if ((S.ecomOk.size || S.dudas.size) && !S.hecho && !S.mitad) { toast('Ya se movió parte del stock en Ecom: tocá Reintentar (no cambies la elección)'); return true; } };
         const k = t.closest('[data-k]'); if (k) { if (yaMovio()) return; S.k = +k.dataset.k; pintar(); vivo(); return; }
         const ll = t.closest('[data-lleva]');
@@ -7760,7 +7850,7 @@ function refrescar() {
 })();
 // las preguntas se cargan solas (el numerito aparece sin entrar), si este celu ya tiene la clave
 const pregDeFondo = () => { if (claveStock() && !PREG_CARGANDO && Date.now() - PREG_T > 60000) cargarPreguntas(); };
-const APP_VER = '2026-12-31z111';
+const APP_VER = '2026-12-31z112';
 // ¿Hay versión nueva publicada? z52: antes bajaba la página ENTERA (~280 KB) cada 90 s y al volver a la app ANTES
 // de buscar los mensajes. Ahora: primero un HEAD (solo encabezados, sin la página) y se baja entera solo si cambió.
 let _etagOk = '';
